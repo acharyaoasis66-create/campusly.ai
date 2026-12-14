@@ -10,6 +10,8 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  PenSquare,
+  Plus,
   Search,
   Settings,
   Sun,
@@ -26,6 +28,7 @@ import {
 } from '../services/campuslyService';
 import type { AppRoute, CampusEvent, Conversation, NotificationItem } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { CommandPalette } from './CommandPalette';
 import { CommunitiesView } from './CommunitiesView';
 import { EventsView } from './EventsView';
 import { ExploreView } from './ExploreView';
@@ -34,23 +37,20 @@ import { MessagesView } from './MessagesView';
 import { NotificationsView } from './NotificationsView';
 import { OpportunitiesView } from './OpportunitiesView';
 import { PipMascot } from './PipMascot';
+import { PostComposer } from './PostComposer';
 import { ProfileView } from './ProfileView';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SettingsView } from './SettingsView';
 import { StudyView } from './StudyView';
 
-function BrandMark() {
+function EditorialWordmark({ size = 'md' }: { size?: 'sm' | 'md' }) {
   return (
-    <span className="w-7 h-7 rounded-lg bg-[#2553FF] text-white flex items-center justify-center shadow-sm shrink-0">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path
-          d="M16.5 7.5A6.5 6.5 0 1 0 16.5 16.5"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-        <circle cx="17.5" cy="12" r="2.2" fill="#F9632B" />
-      </svg>
+    <span
+      className={`font-display font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap ${
+        size === 'sm' ? 'text-[22px]' : 'text-[25px]'
+      }`}
+    >
+      campusly<span className="text-[#2553FF] dark:text-[#6E92FF]">.</span>
     </span>
   );
 }
@@ -72,10 +72,32 @@ export function AppShell() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [quickComposeOpen, setQuickComposeOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [upcomingEvents, setUpcomingEvents] = useState<CampusEvent[]>([]);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  };
+
+  // Global Cmd+K / Ctrl+K shortcut for Quick Jump Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!profile) return;
@@ -164,23 +186,22 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen bg-[#F6F5F0] dark:bg-[#0A0D13] text-[#121417] dark:text-[#F2F4F8]">
-      {/* Compact Mobile Top Bar (52px) */}
-      <header className="lg:hidden sticky top-0 z-30 h-[52px] px-4 bg-[#F6F5F0]/90 dark:bg-[#0A0D13]/90 backdrop-blur-md border-b border-slate-900/[0.07] dark:border-white/[0.07] flex items-center justify-between gap-4">
+      {/* Compact Mobile Top Bar (52px, stays within 15% sticky budget with bottom bar) */}
+      <header className="lg:hidden sticky top-0 z-30 h-[52px] px-4 bg-[#F6F5F0]/90 dark:bg-[#0A0D13]/90 backdrop-blur-md border-b border-slate-900/[0.08] dark:border-white/[0.08] flex items-center justify-between gap-4">
         <button
           type="button"
           onClick={() => setRoute('feed')}
-          className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0"
+          className="min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <BrandMark />
-          <span>Campusly</span>
+          <EditorialWordmark size="sm" />
         </button>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
-            onClick={() => setRoute('explore')}
-            aria-label="Search Campusly"
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/5"
+            onClick={() => setCommandOpen(true)}
+            aria-label="Quick search and jump"
+            className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/5 active:scale-95 transition-transform cursor-pointer"
           >
             <Search className="w-5 h-5" />
           </button>
@@ -188,11 +209,11 @@ export function AppShell() {
             type="button"
             onClick={() => setRoute('notifications')}
             aria-label="Notifications"
-            className="relative min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/5"
+            className="relative min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/5 active:scale-95 transition-transform cursor-pointer"
           >
             <Bell className="w-5 h-5" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#F9632B] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#F9632B] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                 {unreadNotificationsCount}
               </span>
             )}
@@ -201,7 +222,7 @@ export function AppShell() {
             type="button"
             onClick={() => openProfile(profile.uid)}
             aria-label="Open profile"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
           >
             <Avatar src={profile.avatarUrl} name={profile.displayName} size="xs" />
           </button>
@@ -212,21 +233,20 @@ export function AppShell() {
       <div className="max-w-[1380px] mx-auto px-3 sm:px-6 lg:grid lg:grid-cols-12 lg:gap-8">
         {/* Desktop Left Navigation Rail */}
         <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between sticky top-0 h-screen py-5">
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div className="px-2 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setRoute('feed')}
-                className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-[#121417] dark:text-white whitespace-nowrap"
+                className="inline-flex items-center whitespace-nowrap cursor-pointer"
               >
-                <BrandMark />
-                <span>Campusly</span>
+                <EditorialWordmark />
               </button>
               <button
                 type="button"
                 onClick={handleToggleTheme}
                 aria-label="Toggle light or dark theme"
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] transition-colors"
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
               >
                 {resolvedTheme === 'dark' ? (
                   <Sun className="w-4 h-4 text-amber-400" />
@@ -249,7 +269,7 @@ export function AppShell() {
                       if (id === 'communities') setSelectedCommunityId(null);
                       setRoute(id);
                     }}
-                    className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl text-[13.5px] flex items-center justify-between gap-2 transition-all duration-150 whitespace-nowrap ${
+                    className={`w-full min-h-[40px] px-3.5 py-2 rounded-xl text-[13.5px] flex items-center justify-between gap-2 transition-all duration-150 whitespace-nowrap cursor-pointer ${
                       active
                         ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417] font-semibold shadow-sm'
                         : 'text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-900/[0.055] dark:hover:bg-white/[0.06] hover:text-[#121417] dark:hover:text-white'
@@ -262,9 +282,7 @@ export function AppShell() {
                     {badge !== undefined && badge > 0 && (
                       <span
                         className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums ${
-                          active
-                            ? 'bg-[#2553FF] text-white'
-                            : 'bg-[#F9632B] text-white'
+                          active ? 'bg-[#2553FF] text-white' : 'bg-[#F9632B] text-white'
                         }`}
                       >
                         {badge}
@@ -274,6 +292,15 @@ export function AppShell() {
                 );
               })}
             </nav>
+
+            <button
+              type="button"
+              onClick={() => setQuickComposeOpen(true)}
+              className="w-full min-h-[42px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <PenSquare className="w-4 h-4" />
+              <span>New post</span>
+            </button>
           </div>
 
           <div className="space-y-2.5">
@@ -281,7 +308,7 @@ export function AppShell() {
             <button
               type="button"
               onClick={() => openProfile(profile.uid)}
-              className="w-full p-2.5 rounded-2xl campus-card flex items-center gap-2.5 text-left hover:border-[#2553FF]/35 dark:hover:border-[#4B74FF]/40 transition-colors"
+              className="w-full p-2.5 rounded-2xl campus-card flex items-center gap-2.5 text-left hover:border-[#2553FF]/35 dark:hover:border-[#4B74FF]/40 transition-colors cursor-pointer"
             >
               <Avatar src={profile.avatarUrl} name={profile.displayName} size="sm" />
               <div className="min-w-0 flex-1">
@@ -353,16 +380,26 @@ export function AppShell() {
         {/* Desktop Right Context Rail */}
         {route !== 'messages' && (
           <aside className="hidden xl:block xl:col-span-3 py-6 space-y-5 sticky top-0 h-screen overflow-y-auto">
-            <form onSubmit={handleGlobalSearchSubmit} className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={globalSearchQuery}
-                onChange={(e) => setGlobalSearchQuery(e.target.value)}
-                placeholder="Search Campusly..."
-                className="w-full min-h-[42px] pl-10 pr-3.5 py-2 text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121722] focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
-              />
-            </form>
+            <div className="space-y-2">
+              <form onSubmit={handleGlobalSearchSubmit} className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={globalSearchQuery}
+                  onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                  placeholder="Search Campusly..."
+                  className="w-full min-h-[42px] pl-10 pr-14 py-2 text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121722] focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCommandOpen(true)}
+                  aria-label="Open Quick Jump"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md border border-slate-900/10 dark:border-white/10 text-[10px] font-mono text-slate-500 dark:text-slate-400 hover:text-[#2553FF] cursor-pointer"
+                >
+                  ⌘K
+                </button>
+              </form>
+            </div>
 
             {/* Upcoming Campus Events Widget */}
             <div className="campus-card rounded-2xl p-4.5 space-y-3.5">
@@ -373,7 +410,7 @@ export function AppShell() {
                 <button
                   type="button"
                   onClick={() => setRoute('events')}
-                  className="text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline"
+                  className="text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline cursor-pointer"
                 >
                   View all
                 </button>
@@ -396,7 +433,7 @@ export function AppShell() {
                         key={evt.id}
                         type="button"
                         onClick={() => setRoute('events')}
-                        className="w-full text-left flex items-center gap-3 group"
+                        className="w-full text-left flex items-center gap-3 group cursor-pointer"
                       >
                         <div className="w-10 h-10 rounded-xl bg-[#F4F2EC] dark:bg-[#192130] border border-slate-900/[0.06] dark:border-white/[0.06] flex flex-col items-center justify-center shrink-0">
                           <span className="text-[9px] font-bold uppercase tracking-wider text-[#2553FF] dark:text-[#6E92FF] leading-none">
@@ -430,7 +467,7 @@ export function AppShell() {
                 <button
                   type="button"
                   onClick={() => setRoute('study')}
-                  className="w-full py-2.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium"
+                  className="w-full py-2.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium cursor-pointer"
                 >
                   <span>Study Spaces & Q&A</span>
                   <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
@@ -438,7 +475,7 @@ export function AppShell() {
                 <button
                   type="button"
                   onClick={() => setRoute('opportunities')}
-                  className="w-full py-2.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium"
+                  className="w-full py-2.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium cursor-pointer"
                 >
                   <span>Internships & Hackathons</span>
                   <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
@@ -446,7 +483,7 @@ export function AppShell() {
                 <button
                   type="button"
                   onClick={() => setRoute('communities')}
-                  className="w-full pt-2.5 pb-0.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium"
+                  className="w-full pt-2.5 pb-0.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium cursor-pointer"
                 >
                   <span>Student Communities</span>
                   <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
@@ -457,60 +494,88 @@ export function AppShell() {
         )}
       </div>
 
-      {/* Mobile Bottom Navigation Bar (56px, hidden inside open chat so composer stays above keyboard) */}
+      {/* Mobile Thumb-Zone Bottom Tab Bar with Integrated Quick Compose Trigger */}
       {!isMobileChatOpen && (
         <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/92 dark:bg-[#121722]/92 backdrop-blur-md border-t border-slate-900/[0.08] dark:border-white/[0.08] pb-safe">
-          <div className="grid grid-cols-5 h-14">
-            {(
-              [
-                { id: 'feed', label: 'Feed', Icon: Home },
-                { id: 'explore', label: 'Explore', Icon: Compass },
-                {
-                  id: 'messages',
-                  label: 'Chat',
-                  Icon: MessageSquare,
-                  badge: unreadMessagesCount,
-                },
-                { id: 'communities', label: 'Clubs', Icon: Users },
-              ] as const
-            ).map(({ id, label, Icon, ...rest }) => {
-              const badge = 'badge' in rest ? rest.badge : 0;
-              const active = route === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    setRoute(id);
-                    setMobileMoreOpen(false);
-                  }}
-                  className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
-                    active
-                      ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
-                      : 'text-slate-500 dark:text-slate-400 font-medium'
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                  <span>{label}</span>
-                  {badge > 0 && (
-                    <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#F9632B] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
-                      {badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          <div className="grid grid-cols-5 h-[58px] items-center">
+            <button
+              type="button"
+              onClick={() => {
+                setRoute('feed');
+                setMobileMoreOpen(false);
+              }}
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
+                route === 'feed'
+                  ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
+                  : 'text-slate-500 dark:text-slate-400 font-medium'
+              }`}
+            >
+              <Home className="w-[21px] h-[21px]" />
+              <span>Feed</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRoute('explore');
+                setMobileMoreOpen(false);
+              }}
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
+                route === 'explore'
+                  ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
+                  : 'text-slate-500 dark:text-slate-400 font-medium'
+              }`}
+            >
+              <Compass className="w-[21px] h-[21px]" />
+              <span>Explore</span>
+            </button>
+
+            {/* Center One-Tap Compose Action */}
+            <div className="flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setQuickComposeOpen(true);
+                }}
+                aria-label="Create new post"
+                className="w-11 h-11 rounded-2xl campus-btn-primary flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRoute('messages');
+                setMobileMoreOpen(false);
+              }}
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
+                route === 'messages'
+                  ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
+                  : 'text-slate-500 dark:text-slate-400 font-medium'
+              }`}
+            >
+              <MessageSquare className="w-[21px] h-[21px]" />
+              <span>Chat</span>
+              {unreadMessagesCount > 0 && (
+                <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#F9632B] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  {unreadMessagesCount}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
               onClick={() => setMobileMoreOpen((o) => !o)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors ${
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 mobileMoreOpen
                   ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-[21px] h-[21px]" />
               <span>More</span>
             </button>
           </div>
@@ -525,15 +590,16 @@ export function AppShell() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-[#121722] rounded-t-3xl px-5 pt-3 pb-8 space-y-4 border-t border-slate-900/10 dark:border-white/10 shadow-2xl"
+            className="w-full bg-white dark:bg-[#121722] rounded-t-3xl px-5 pt-3 pb-8 space-y-4 border-t border-slate-900/10 dark:border-white/10 shadow-2xl animate-sheet-up"
           >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
             <div className="flex items-center justify-between">
-              <span className="font-display text-base font-bold">Campusly Menu</span>
+              <EditorialWordmark size="sm" />
               <button
                 type="button"
                 onClick={() => setMobileMoreOpen(false)}
-                className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close menu"
+                className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -541,6 +607,7 @@ export function AppShell() {
             <div className="grid grid-cols-2 gap-2.5">
               {(
                 [
+                  { id: 'communities', label: 'Communities', Icon: Users },
                   { id: 'study', label: 'Study Spaces', Icon: BookOpen },
                   { id: 'opportunities', label: 'Opportunities', Icon: Briefcase },
                   { id: 'events', label: 'Campus Events', Icon: Calendar },
@@ -554,13 +621,14 @@ export function AppShell() {
                   type="button"
                   onClick={() => {
                     if (id === 'profile') setViewedProfileUid(profile.uid);
+                    if (id === 'communities') setSelectedCommunityId(null);
                     setRoute(id);
                     setMobileMoreOpen(false);
                   }}
-                  className="min-h-[48px] px-3.5 py-3 rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] text-xs font-semibold flex items-center gap-2.5 active:scale-[0.98] transition-transform"
+                  className="min-h-[48px] px-3.5 py-3 rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] text-xs font-semibold flex items-center gap-2.5 active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <Icon className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF]" />
-                  <span>{label}</span>
+                  <Icon className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF] shrink-0" />
+                  <span className="truncate">{label}</span>
                 </button>
               ))}
             </div>
@@ -569,7 +637,7 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={handleToggleTheme}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold flex items-center justify-center gap-2"
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer"
               >
                 {resolvedTheme === 'dark' ? (
                   <>
@@ -588,8 +656,77 @@ export function AppShell() {
         </div>
       )}
 
-      {/* Interactive Pip Mascot (Docked away from active mobile DM composer) */}
-      {!isMobileChatOpen && <PipMascot docked />}
+      {/* Quick Compose Bottom Sheet (Mobile) / Modal (Desktop) */}
+      {quickComposeOpen && (
+        <div
+          onClick={() => setQuickComposeOpen(false)}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-xl bg-[#F6F5F0] dark:bg-[#0D121C] rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 border border-slate-900/10 dark:border-white/10 shadow-2xl space-y-3 max-h-[90vh] overflow-y-auto animate-sheet-up pb-7 sm:pb-5"
+          >
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
+            <div className="flex items-center justify-between px-1">
+              <h2 className="font-display text-base font-bold text-[#121417] dark:text-white">
+                Share with Campusly
+              </h2>
+              <button
+                type="button"
+                onClick={() => setQuickComposeOpen(false)}
+                aria-label="Close composer"
+                className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <PostComposer
+              onPostCreated={() => {
+                setQuickComposeOpen(false);
+                setRoute('feed');
+                showToast('Post published to your campus feed');
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Quick Jump Command Palette (Cmd+K / Mobile Search) */}
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        resolvedTheme={resolvedTheme}
+        onToggleTheme={handleToggleTheme}
+        onNavigate={(next) => {
+          if (next === 'profile') setViewedProfileUid(profile.uid);
+          if (next === 'communities') setSelectedCommunityId(null);
+          setRoute(next);
+        }}
+        onOpenProfile={openProfile}
+        onOpenCommunity={openCommunity}
+        onOpenQuickCompose={() => setQuickComposeOpen(true)}
+      />
+
+      {/* Brief Tactile Toast Notification */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold shadow-xl animate-campus-fade whitespace-nowrap"
+        >
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Context-Aware Interactive Pip Mascot */}
+      {!isMobileChatOpen && (
+        <PipMascot
+          docked
+          route={route}
+          unreadCount={unreadMessagesCount + unreadNotificationsCount}
+          displayName={profile.displayName}
+          onNavigate={(next) => setRoute(next)}
+        />
+      )}
     </div>
   );
 }

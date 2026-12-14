@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -67,6 +67,18 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
   const [reportDone, setReportDone] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
+  const [heartBurstIdx, setHeartBurstIdx] = useState<number | null>(null);
+  const lastImageTapRef = useRef<{ idx: number; time: number }>({ idx: -1, time: 0 });
+  const longPressTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!lightboxUrl) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxUrl(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxUrl]);
 
   const isAuthor = profile?.uid === post.authorId;
   const isBookmarked = bookmarkedPostIds.has(post.id);
@@ -216,14 +228,43 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
   };
 
   const handleShare = async () => {
+    const shareUrl = `${window.location.origin}/?post=${post.id}`;
     const shareText = `${post.authorDisplayName} on Campusly: ${post.content.slice(0, 120)}`;
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/?post=${post.id}\n${shareText}`);
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: `${post.authorDisplayName} on Campusly`,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(`${shareUrl}\n${shareText}`);
       setCopiedShare(true);
       setTimeout(() => setCopiedShare(false), 1800);
     } catch {
-      // Ignore clipboard failures
+      // Ignore canceled share or clipboard failures
     }
+  };
+
+  const handleImageTap = (url: string, idx: number) => {
+    const now = performance.now();
+    if (lastImageTapRef.current.idx === idx && now - lastImageTapRef.current.time < 300) {
+      // Double-tap to love photo!
+      lastImageTapRef.current = { idx: -1, time: 0 };
+      setHeartBurstIdx(idx);
+      window.setTimeout(() => setHeartBurstIdx(null), 750);
+      if (userReaction !== 'love') {
+        void handleReact('love');
+      }
+      return;
+    }
+    lastImageTapRef.current = { idx, time: now };
+    window.setTimeout(() => {
+      if (lastImageTapRef.current.idx === idx && lastImageTapRef.current.time === now) {
+        setLightboxUrl(url);
+      }
+    }, 260);
   };
 
   // Group nested comments cleanly
@@ -408,8 +449,8 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
               <button
                 key={`${url}_${idx}`}
                 type="button"
-                onClick={() => setLightboxUrl(url)}
-                className={`group overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800 ring-1 ring-inset ring-slate-900/[0.06] dark:ring-white/[0.08] ${sizeClass}`}
+                onClick={() => handleImageTap(url, idx)}
+                className={`relative group overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800 ring-1 ring-inset ring-slate-900/[0.06] dark:ring-white/[0.08] cursor-pointer ${sizeClass}`}
               >
                 <img
                   src={url}
@@ -425,6 +466,14 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
                   }
                   className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300 ease-out"
                 />
+                {heartBurstIdx === idx && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
+                  >
+                    <Heart className="w-16 h-16 text-white fill-rose-500 drop-shadow-lg animate-heart-burst" />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -524,43 +573,69 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
         </div>
       )}
 
-      {/* Action Bar */}
-      <div className="relative flex items-center justify-between gap-1 pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
+      {/* Action Bar (44px+ Mobile Touch Targets + Touch-Friendly Reaction Picker) */}
+      <div className="relative flex items-center justify-between gap-1 pt-2 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
         <div
-          className="relative"
+          className="relative flex items-center"
           onMouseEnter={() => setPickerOpen(true)}
           onMouseLeave={() => setPickerOpen(false)}
         >
           <button
             type="button"
             onClick={() => handleReact(userReaction || 'like')}
+            onTouchStart={() => {
+              longPressTimerRef.current = window.setTimeout(() => {
+                setPickerOpen(true);
+              }, 320);
+            }}
+            onTouchEnd={() => {
+              if (longPressTimerRef.current) {
+                window.clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = null;
+              }
+            }}
+            onTouchCancel={() => {
+              if (longPressTimerRef.current) {
+                window.clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = null;
+              }
+            }}
             onContextMenu={(e) => {
               e.preventDefault();
               setPickerOpen((o) => !o);
             }}
-            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
               activeReactionMeta
                 ? `${activeReactionMeta.colorClass} bg-slate-900/[0.05] dark:bg-white/[0.08]`
                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
             }`}
           >
             {activeReactionMeta ? (
-              <span className="text-sm">{activeReactionMeta.emoji}</span>
+              <span className="text-base leading-none">{activeReactionMeta.emoji}</span>
             ) : (
               <SmilePlus className="w-4 h-4" />
             )}
             <span>{activeReactionMeta ? activeReactionMeta.label : 'React'}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setPickerOpen((o) => !o)}
+            aria-label="Choose reaction"
+            className="sm:hidden min-h-[44px] min-w-[32px] -ml-1 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+          >
+            <span className="text-xs leading-none">▾</span>
+          </button>
+
           {pickerOpen && (
-            <div className="absolute bottom-full left-0 mb-2 flex items-center gap-1 p-1.5 rounded-2xl bg-white dark:bg-[#192130] border border-slate-900/10 dark:border-white/12 shadow-2xl z-30">
+            <div className="absolute bottom-full left-0 mb-2 flex items-center gap-1 p-1.5 rounded-2xl bg-white dark:bg-[#192130] border border-slate-900/12 dark:border-white/12 shadow-2xl z-30">
               {REACTIONS.map((r) => (
                 <button
                   key={r.type}
                   type="button"
                   title={r.label}
                   onClick={() => handleReact(r.type)}
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg hover:scale-125 active:scale-95 transition-transform ${
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg hover:scale-125 active:scale-95 transition-transform cursor-pointer ${
                     userReaction === r.type ? 'bg-[#EEF2FF] dark:bg-[#1A2542]' : ''
                   }`}
                 >
@@ -574,17 +649,17 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
         <button
           type="button"
           onClick={() => setCommentsOpen((o) => !o)}
-          className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] flex items-center gap-1.5 transition-colors"
+          className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
         >
           <MessageCircle className="w-4 h-4" />
-          <span className="tabular-nums">Comment ({post.commentsCount || 0})</span>
+          <span className="tabular-nums">{post.commentsCount || 0}</span>
         </button>
 
         <button
           type="button"
           onClick={handleBookmark}
           aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark post'}
-          className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+          className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
             isBookmarked
               ? 'text-[#2553FF] dark:text-[#6E92FF] bg-[#EEF2FF] dark:bg-[#1A2542]'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
@@ -597,7 +672,7 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
         <button
           type="button"
           onClick={handleShare}
-          className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] flex items-center gap-1.5 transition-colors"
+          className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
         >
           {copiedShare ? (
             <Check className="w-4 h-4 text-emerald-600" />

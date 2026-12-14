@@ -1,24 +1,140 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Coffee,
+  EyeOff,
+  Pause,
+  Pizza,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Timer,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type { AppRoute } from '../types/campusly';
 
-type PipMood = 'idle' | 'happy' | 'grabbed' | 'scream' | 'ouch' | 'dizzy' | 'sleepy';
+type PipMood =
+  | 'idle'
+  | 'happy'
+  | 'grabbed'
+  | 'scream'
+  | 'ouch'
+  | 'dizzy'
+  | 'sleepy'
+  | 'studying'
+  | 'caffeinated'
+  | 'vibing';
 
-interface PipMascotProps {
-  /** Floating docked mode in app corner vs inline showcase mode on welcome screen */
-  docked?: boolean;
+type PipOutfit = 'classic' | 'scholar' | 'lofi' | 'beanie' | 'wizard';
+
+interface PipStats {
+  tosses: number;
+  maxBounces: number;
+  sessionsCompleted: number;
 }
 
-const HAPPY_QUIPS = [
-  'Coffee run?',
-  'Ace that midterm!',
-  'Toss me again!',
-  'Study session time?',
-  'You got this!',
-  'Campus is buzzing!',
+export interface PipMascotProps {
+  /** Floating docked mode in app corner vs inline showcase mode on welcome screen */
+  docked?: boolean;
+  route?: AppRoute;
+  unreadCount?: number;
+  displayName?: string;
+  onNavigate?: (route: AppRoute) => void;
+}
+
+const OUTFITS: Array<{ id: PipOutfit; label: string; vibe: string }> = [
+  { id: 'classic', label: 'Varsity', vibe: 'Campus scarf' },
+  { id: 'scholar', label: 'Scholar', vibe: 'Grad cap' },
+  { id: 'lofi', label: 'Lo-Fi', vibe: 'Headphones' },
+  { id: 'beanie', label: 'Beanie', vibe: 'Cozy knit' },
+  { id: 'wizard', label: '2 AM Mage', vibe: 'Finals hat' },
 ];
 
 const OUCH_QUIPS = ['BONK!', 'OWWW!', 'WHOA—WALL!', 'MY GLASSES!'];
+const STORAGE_OUTFIT_KEY = 'campusly_pip_outfit';
+const STORAGE_STATS_KEY = 'campusly_pip_stats';
+const STORAGE_SOUND_KEY = 'campusly_pip_sound';
+const STORAGE_TUCKED_KEY = 'campusly_pip_tucked';
 
-export function PipMascot({ docked = true }: PipMascotProps) {
+function playPipChirp(kind: 'happy' | 'bonk' | 'complete' | 'flip', enabled: boolean) {
+  if (!enabled || typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    const now = ctx.currentTime;
+
+    if (kind === 'happy') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.09);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } else if (kind === 'flip') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.16);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    } else if (kind === 'bonk') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.12);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } else {
+      // Gentle two-note chime for study timer finish
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, now);
+      osc.frequency.setValueAtTime(880, now + 0.14);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      osc.start(now);
+      osc.stop(now + 0.46);
+    }
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // Ignore autoplay / audio context restrictions
+  }
+}
+
+function vibrate(pattern: number | number[]) {
+  try {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore unsupported browsers
+  }
+}
+
+function formatTimer(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function PipMascot({
+  docked = true,
+  route = 'feed',
+  unreadCount = 0,
+  displayName,
+  onNavigate,
+}: PipMascotProps) {
   const uid = useId().replace(/:/g, '');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -33,9 +149,127 @@ export function PipMascot({ docked = true }: PipMascotProps) {
   const [heartKey, setHeartKey] = useState(0);
   const [isReducedMotion, setIsReducedMotion] = useState(false);
   const [dismissedHint, setDismissedHint] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+
+  const [outfit, setOutfit] = useState<PipOutfit>(() => {
+    if (typeof window === 'undefined') return 'classic';
+    const saved = window.localStorage.getItem(STORAGE_OUTFIT_KEY) as PipOutfit | null;
+    return saved && OUTFITS.some((o) => o.id === saved) ? saved : 'classic';
+  });
+
+  const [soundOn, setSoundOn] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(STORAGE_SOUND_KEY) === 'true';
+  });
+
+  const [tucked, setTucked] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !docked) return false;
+    return window.localStorage.getItem(STORAGE_TUCKED_KEY) === 'true';
+  });
+
+  const [stats, setStats] = useState<PipStats>(() => {
+    if (typeof window === 'undefined') return { tosses: 0, maxBounces: 0, sessionsCompleted: 0 };
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(STORAGE_STATS_KEY) || '{}');
+      return {
+        tosses: Number(parsed.tosses || 0),
+        maxBounces: Number(parsed.maxBounces || 0),
+        sessionsCompleted: Number(parsed.sessionsCompleted || 0),
+      };
+    } catch {
+      return { tosses: 0, maxBounces: 0, sessionsCompleted: 0 };
+    }
+  });
+
+  // Pomodoro Focus Timer state (25 min focus / 5 min break)
+  const [timerMode, setTimerMode] = useState<'focus' | 'break'>('focus');
+  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
+  const [timerRunning, setTimerRunning] = useState(false);
 
   const moodRef = useRef<PipMood>('idle');
   moodRef.current = mood;
+  const soundOnRef = useRef(soundOn);
+  soundOnRef.current = soundOn;
+  const timerRunningRef = useRef(timerRunning);
+  timerRunningRef.current = timerRunning;
+  const outfitRef = useRef(outfit);
+  outfitRef.current = outfit;
+
+  const firstName = useMemo(() => {
+    const clean = (displayName || '').trim().split(/\s+/)[0];
+    return clean || '';
+  }, [displayName]);
+
+  const contextQuips = useMemo(() => {
+    const hr = new Date().getHours();
+    const lateNight = hr >= 22 || hr < 5;
+    const morning = hr >= 5 && hr < 11;
+
+    const base: string[] = [];
+    if (unreadCount > 0) {
+      base.push(`You've got ${unreadCount} new ${unreadCount === 1 ? 'ping' : 'pings'}!`);
+    }
+    if (route === 'study') {
+      base.push('Deep focus! Want a 25m timer?', 'Ace that midterm!', 'Notes + coffee = unstoppable.');
+    } else if (route === 'messages') {
+      base.push('Slide into those study DMs!', 'Catching up with friends?');
+    } else if (route === 'events') {
+      base.push('Save me a front-row seat!', 'Free pizza at campus events?');
+    } else if (route === 'communities') {
+      base.push('Found your campus crew yet?', 'Clubs make college memorable!');
+    } else if (route === 'opportunities') {
+      base.push('Manifesting that offer letter!', 'Hackathon weekend soon?');
+    }
+
+    if (lateNight) {
+      base.push('Night owl squad!', '2 AM brilliance hits different.');
+    } else if (morning) {
+      base.push(firstName ? `Morning, ${firstName}! Coffee run?` : 'Morning! Coffee run?');
+    } else {
+      base.push(firstName ? `Hey ${firstName}! Toss me!` : 'Toss me across the screen!');
+    }
+
+    base.push('Double-tap me for a flip!', 'Campus is buzzing today!');
+    return base;
+  }, [route, unreadCount, firstName]);
+
+  const updateStats = useCallback((updater: (prev: PipStats) => PipStats) => {
+    setStats((prev) => {
+      const next = updater(prev);
+      try {
+        window.localStorage.setItem(STORAGE_STATS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  // Persist user customizations
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_OUTFIT_KEY, outfit);
+    } catch {
+      // Ignore
+    }
+  }, [outfit]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_SOUND_KEY, String(soundOn));
+    } catch {
+      // Ignore
+    }
+  }, [soundOn]);
+
+  useEffect(() => {
+    if (!docked) return;
+    try {
+      window.localStorage.setItem(STORAGE_TUCKED_KEY, String(tucked));
+    } catch {
+      // Ignore
+    }
+  }, [tucked, docked]);
 
   // All 60fps physics & eye-tracking live in refs -> zero React re-renders per frame
   const physicsRef = useRef({
@@ -52,6 +286,10 @@ export function PipMascot({ docked = true }: PipMascotProps) {
     lastPointerX: 0,
     lastPointerY: 0,
     lastPointerTime: 0,
+    pointerDownX: 0,
+    pointerDownY: 0,
+    lastTapTime: 0,
+    flightBounces: 0,
     globalMouseX: 0,
     globalMouseY: 0,
     hasMouseMoved: false,
@@ -65,6 +303,76 @@ export function PipMascot({ docked = true }: PipMascotProps) {
     dizzyTimer: 0 as number | ReturnType<typeof setTimeout>,
     quipIndex: 0,
   });
+
+  const getRestingMood = useCallback((): PipMood => {
+    if (timerRunningRef.current) return 'studying';
+    if (outfitRef.current === 'lofi') return 'vibing';
+    return 'idle';
+  }, []);
+
+  const showReaction = useCallback(
+    (nextMood: PipMood, text: string, duration = 1400, followWithDizzy = false) => {
+      physicsRef.current.lastInteractionTime = performance.now();
+      setMood(nextMood);
+      setSpeech(text);
+      window.clearTimeout(physicsRef.current.speechTimer as number);
+      window.clearTimeout(physicsRef.current.dizzyTimer as number);
+
+      if (followWithDizzy) {
+        physicsRef.current.dizzyTimer = window.setTimeout(() => {
+          setMood('dizzy');
+          setSpeech('Whoa...');
+          physicsRef.current.speechTimer = window.setTimeout(() => {
+            setMood(getRestingMood());
+            setSpeech('');
+          }, 950);
+        }, 650);
+      } else {
+        physicsRef.current.speechTimer = window.setTimeout(() => {
+          setMood((prev) => (prev === nextMood ? getRestingMood() : prev));
+          setSpeech('');
+        }, duration);
+      }
+    },
+    [getRestingMood],
+  );
+
+  // Sync resting mood when outfit or timer changes
+  useEffect(() => {
+    if (moodRef.current === 'idle' || moodRef.current === 'studying' || moodRef.current === 'vibing') {
+      setMood(getRestingMood());
+    }
+  }, [timerRunning, outfit, getRestingMood]);
+
+  // Live Pomodoro countdown interval
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          playPipChirp('complete', soundOnRef.current);
+          vibrate([30, 40, 30]);
+          if (timerMode === 'focus') {
+            updateStats((s) => ({ ...s, sessionsCompleted: s.sessionsCompleted + 1 }));
+            setHeartKey((k) => k + 1);
+            physicsRef.current.vy = -340;
+            physicsRef.current.angularVelocity = 420;
+            physicsRef.current.isSettling = true;
+            showReaction('happy', 'Focus complete! Take 5!', 2600);
+            setTimerMode('break');
+            return 5 * 60;
+          } else {
+            showReaction('happy', 'Break over — ready to roll!', 2200);
+            setTimerMode('focus');
+            return 25 * 60;
+          }
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning, timerMode, showReaction, updateStats]);
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -86,21 +394,25 @@ export function PipMascot({ docked = true }: PipMascotProps) {
     return () => window.removeEventListener('pointermove', onMove);
   }, [isReducedMotion]);
 
-  // Natural blinking loop when idle or grabbed
+  // Natural blinking loop when idle/studying/vibing
   useEffect(() => {
     if (isReducedMotion) return;
     let blinkTimeout = 0;
     let openTimeout = 0;
 
     const scheduleBlink = () => {
-      const delay = 2600 + Math.random() * 2800;
+      const delay = 2500 + Math.random() * 2800;
       blinkTimeout = window.setTimeout(() => {
-        if (moodRef.current === 'idle') {
+        if (
+          moodRef.current === 'idle' ||
+          moodRef.current === 'studying' ||
+          moodRef.current === 'vibing'
+        ) {
           setIsBlinking(true);
           openTimeout = window.setTimeout(() => {
             setIsBlinking(false);
             scheduleBlink();
-          }, 135);
+          }, 130);
         } else {
           scheduleBlink();
         }
@@ -114,32 +426,8 @@ export function PipMascot({ docked = true }: PipMascotProps) {
     };
   }, [isReducedMotion]);
 
-  const showReaction = (nextMood: PipMood, text: string, duration = 1250, followWithDizzy = false) => {
-    physicsRef.current.lastInteractionTime = performance.now();
-    setMood(nextMood);
-    setSpeech(text);
-    window.clearTimeout(physicsRef.current.speechTimer as number);
-    window.clearTimeout(physicsRef.current.dizzyTimer as number);
-
-    if (followWithDizzy) {
-      physicsRef.current.dizzyTimer = window.setTimeout(() => {
-        setMood('dizzy');
-        setSpeech('Whoa...');
-        physicsRef.current.speechTimer = window.setTimeout(() => {
-          setMood('idle');
-          setSpeech('');
-        }, 900);
-      }, 650);
-    } else {
-      physicsRef.current.speechTimer = window.setTimeout(() => {
-        setMood((prev) => (prev === nextMood ? 'idle' : prev));
-        setSpeech('');
-      }, duration);
-    }
-  };
-
   useEffect(() => {
-    if (isReducedMotion) return;
+    if (isReducedMotion || tucked) return;
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -171,7 +459,7 @@ export function PipMascot({ docked = true }: PipMascotProps) {
             p.scaleX += (1 - p.scaleX) * Math.min(1, dt * 13);
             p.scaleY += (1 - p.scaleY) * Math.min(1, dt * 13);
 
-            if (distFromHome < 0.8 && Math.hypot(p.vx, p.vy) < 8) {
+            if (distFromHome < 0.8 && Math.hypot(p.vx, p.vy) < 8 && Math.abs(p.angle) < 1.5) {
               p.x = 0;
               p.y = 0;
               p.vx = 0;
@@ -181,8 +469,9 @@ export function PipMascot({ docked = true }: PipMascotProps) {
               p.scaleX = 1;
               p.scaleY = 1;
               p.isSettling = false;
+              p.flightBounces = 0;
             }
-          } else if (distFromHome > 0.5 || speed > 5) {
+          } else if (distFromHome > 0.5 || speed > 5 || Math.abs(p.angularVelocity) > 12) {
             const gravity = 1520;
             const friction = Math.pow(0.46, dt);
             p.vy += gravity * dt;
@@ -240,8 +529,15 @@ export function PipMascot({ docked = true }: PipMascotProps) {
               hitEdge = true;
             }
 
-            if (hitEdge && impactSpeed > 320) {
+            if (hitEdge && impactSpeed > 300) {
+              p.flightBounces += 1;
+              const bounces = p.flightBounces;
+              updateStats((s) =>
+                bounces > s.maxBounces ? { ...s, maxBounces: bounces } : s,
+              );
               p.angularVelocity = (p.vx >= 0 ? 1 : -1) * Math.min(500, impactSpeed * 0.36);
+              playPipChirp('bonk', soundOnRef.current);
+              vibrate(14);
               const quip = OUCH_QUIPS[Math.floor(Math.random() * OUCH_QUIPS.length)];
               showReaction('ouch', quip, 900, impactSpeed > 640);
             }
@@ -250,28 +546,43 @@ export function PipMascot({ docked = true }: PipMascotProps) {
               p.isSettling = true;
             }
           } else {
-            // Cozy idle breathing & sleepy check after 38s
-            p.idlePhase += dt * 2.5;
-            const sleepy = moodRef.current === 'sleepy';
-            const amp = sleepy ? 1.4 : 2.6;
+            // Cozy idle breathing, caffeinated jitter, vibing groove, or sleepy nap
+            const curMood = moodRef.current;
+            const phaseSpeed =
+              curMood === 'caffeinated' ? 11.5 : curMood === 'vibing' ? 4.2 : 2.5;
+            p.idlePhase += dt * phaseSpeed;
+            const sleepy = curMood === 'sleepy';
+            const amp = curMood === 'caffeinated' ? 4.2 : sleepy ? 1.4 : 2.6;
             const breathY = Math.sin(p.idlePhase * (sleepy ? 0.65 : 1)) * amp;
-            const breathScale = 1 + Math.sin(p.idlePhase * (sleepy ? 0.65 : 1)) * 0.024;
-            const dizzyWobble =
-              moodRef.current === 'dizzy' ? Math.sin(p.idlePhase * 5.2) * 8 : 0;
+            const breathScale = 1 + Math.sin(p.idlePhase * (sleepy ? 0.65 : 1)) * 0.025;
+            const tiltAnim =
+              curMood === 'dizzy'
+                ? Math.sin(p.idlePhase * 5.2) * 8
+                : curMood === 'vibing'
+                  ? Math.sin(p.idlePhase) * 4.5
+                  : curMood === 'caffeinated'
+                    ? Math.sin(p.idlePhase * 1.9) * 5
+                    : 0;
 
             if (
               docked &&
-              moodRef.current === 'idle' &&
+              curMood === 'idle' &&
+              !timerRunningRef.current &&
               now - p.lastInteractionTime > 38000
             ) {
               setMood('sleepy');
             }
 
-            el.style.transform = `translate3d(0px, ${breathY.toFixed(2)}px, 0) rotate(${dizzyWobble.toFixed(1)}deg) scale(${breathScale.toFixed(3)}, ${(2 - breathScale).toFixed(3)})`;
+            el.style.transform = `translate3d(0px, ${breathY.toFixed(2)}px, 0) rotate(${tiltAnim.toFixed(1)}deg) scale(${breathScale.toFixed(3)}, ${(2 - breathScale).toFixed(3)})`;
           }
         }
 
-        const isActiveFlight = p.isDragging || p.isSettling || Math.hypot(p.x, p.y) > 0.5 || Math.hypot(p.vx, p.vy) > 5;
+        const isActiveFlight =
+          p.isDragging ||
+          p.isSettling ||
+          Math.hypot(p.x, p.y) > 0.5 ||
+          Math.hypot(p.vx, p.vy) > 5 ||
+          Math.abs(p.angularVelocity) > 12;
         if (isActiveFlight) {
           el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.angle.toFixed(1)}deg) scale(${p.scaleX.toFixed(3)}, ${p.scaleY.toFixed(3)})`;
         }
@@ -285,7 +596,7 @@ export function PipMascot({ docked = true }: PipMascotProps) {
           shadowRef.current.style.opacity = shadowOpacity.toFixed(2);
         }
 
-        // Smooth eye pupil tracking toward cursor (only when idle/grabbed)
+        // Smooth eye pupil tracking toward cursor
         if (p.hasMouseMoved && leftPupilRef.current && rightPupilRef.current) {
           const rect = el.getBoundingClientRect();
           const cx = rect.left + rect.width * 0.5;
@@ -320,7 +631,39 @@ export function PipMascot({ docked = true }: PipMascotProps) {
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [isReducedMotion, docked]);
+  }, [isReducedMotion, docked, tucked, showReaction, updateStats]);
+
+  const doFlipTrick = useCallback(() => {
+    const p = physicsRef.current;
+    p.vy = -380;
+    p.angularVelocity = 680;
+    p.isSettling = true;
+    setHeartKey((k) => k + 1);
+    playPipChirp('flip', soundOnRef.current);
+    vibrate([12, 24, 12]);
+    showReaction('happy', '360° Owl Flip!', 1500);
+  }, [showReaction]);
+
+  const feedEspresso = () => {
+    setHubOpen(false);
+    const p = physicsRef.current;
+    p.vy = -310;
+    p.isSettling = true;
+    playPipChirp('flip', soundOnRef.current);
+    vibrate(15);
+    showReaction('caffeinated', 'ESPRESSO ZOOMIES!!', 3200);
+  };
+
+  const feedPizza = () => {
+    setHubOpen(false);
+    const p = physicsRef.current;
+    p.vy = -220;
+    p.isSettling = true;
+    setHeartKey((k) => k + 1);
+    playPipChirp('happy', soundOnRef.current);
+    vibrate(10);
+    showReaction('happy', 'Best campus slice ever!', 2200);
+  };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -332,12 +675,15 @@ export function PipMascot({ docked = true }: PipMascotProps) {
     p.lastInteractionTime = performance.now();
     p.isDragging = true;
     p.isSettling = false;
+    p.flightBounces = 0;
     p.vx = 0;
     p.vy = 0;
     p.angularVelocity = 0;
     p.angle = 0;
     p.scaleX = 1.09;
     p.scaleY = 0.91;
+    p.pointerDownX = e.clientX;
+    p.pointerDownY = e.clientY;
     p.lastPointerX = e.clientX;
     p.lastPointerY = e.clientY;
     p.lastPointerTime = performance.now();
@@ -382,418 +728,903 @@ export function PipMascot({ docked = true }: PipMascotProps) {
       // Ignore
     }
 
+    const movedDist = Math.hypot(e.clientX - p.pointerDownX, e.clientY - p.pointerDownY);
+
     if (isReducedMotion) {
       p.x = 0;
       p.y = 0;
       setHeartKey((k) => k + 1);
-      showReaction('happy', HAPPY_QUIPS[p.quipIndex++ % HAPPY_QUIPS.length], 1200);
+      showReaction('happy', contextQuips[p.quipIndex++ % contextQuips.length], 1500);
       return;
     }
 
     const now = performance.now();
     const recent = p.throwSamples.filter((s) => now - s.t < 110);
-    if (recent.length > 0) {
+    if (recent.length > 0 && movedDist > 12) {
       const avgVx = recent.reduce((acc, s) => acc + s.vx, 0) / recent.length;
       const avgVy = recent.reduce((acc, s) => acc + s.vy, 0) / recent.length;
       p.vx = Math.max(-2600, Math.min(2600, avgVx));
       p.vy = Math.max(-2600, Math.min(2600, avgVy));
     }
 
-    const throwSpeed = Math.hypot(p.vx, p.vy);
+    const throwSpeed = movedDist > 12 ? Math.hypot(p.vx, p.vy) : 0;
     if (throwSpeed > 820) {
+      updateStats((s) => ({ ...s, tosses: s.tosses + 1 }));
       p.angularVelocity = (p.vx >= 0 ? 1 : -1) * Math.min(720, throwSpeed * 0.42);
+      vibrate(12);
       showReaction('scream', 'AAAAAAAHHHHH!', 1350);
     } else if (throwSpeed > 220) {
+      updateStats((s) => ({ ...s, tosses: s.tosses + 1 }));
       p.angularVelocity = (p.vx >= 0 ? 1 : -1) * 150;
+      playPipChirp('happy', soundOnRef.current);
       showReaction('happy', 'Weeee!', 950);
     } else {
-      // Gentle tap / pet -> joyful hop & heart pop
-      p.vy = -260;
-      p.isSettling = true;
-      setHeartKey((k) => k + 1);
-      const quip = HAPPY_QUIPS[p.quipIndex++ % HAPPY_QUIPS.length];
-      showReaction('happy', quip, 1300);
+      // Check for double-tap -> barrel flip!
+      if (now - p.lastTapTime < 340) {
+        p.lastTapTime = 0;
+        doFlipTrick();
+      } else {
+        p.lastTapTime = now;
+        p.vy = -260;
+        p.isSettling = true;
+        setHeartKey((k) => k + 1);
+        playPipChirp('happy', soundOnRef.current);
+        vibrate(8);
+        const quip = contextQuips[p.quipIndex++ % contextQuips.length];
+        showReaction('happy', quip, 1550);
+      }
     }
   };
 
-  const wingFlap = mood === 'scream' || mood === 'grabbed';
-  const wingJoy = mood === 'happy';
+  // Tucked edge pill on mobile/desktop when user wants pure reading space
+  if (docked && tucked) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setTucked(false);
+          showReaction('happy', 'I am back!', 1200);
+        }}
+        aria-label="Bring Pip back"
+        className="fixed bottom-[76px] right-0 lg:bottom-6 lg:right-0 z-40 min-h-[44px] pl-3 pr-2.5 py-2 rounded-l-2xl bg-white/95 dark:bg-[#161D2B]/95 border border-r-0 border-slate-900/12 dark:border-white/12 shadow-lg backdrop-blur-md flex items-center gap-2 text-xs font-semibold text-[#121417] dark:text-white hover:pl-4 transition-all cursor-pointer"
+      >
+        <span className="w-6 h-6 rounded-full bg-[#2553FF] text-white flex items-center justify-center text-[11px] font-bold">
+          P
+        </span>
+        {timerRunning && (
+          <span className="font-mono text-[11px] tabular-nums text-[#2553FF] dark:text-[#6E92FF]">
+            {formatTimer(secondsLeft)}
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  const wingFlap = mood === 'scream' || mood === 'grabbed' || mood === 'caffeinated';
+  const wingJoy = mood === 'happy' || mood === 'vibing';
+  const totalSeconds = timerMode === 'focus' ? 25 * 60 : 5 * 60;
+  const timerProgress = Math.max(0, Math.min(100, ((totalSeconds - secondsLeft) / totalSeconds) * 100));
 
   return (
-    <div
-      ref={containerRef}
-      className={
-        docked
-          ? 'fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 select-none'
-          : 'relative inline-block select-none'
-      }
-    >
-      {/* Grounded Ambient Shadow */}
+    <>
       <div
-        ref={shadowRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 w-12 h-2.5 rounded-full bg-slate-900/25 dark:bg-black/55 blur-[4px] transition-opacity"
-      />
-
-      <div
-        ref={bodyRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onMouseEnter={() => {
-          physicsRef.current.lastInteractionTime = performance.now();
-          if (mood === 'sleepy') setMood('idle');
-        }}
-        role="button"
-        tabIndex={0}
-        aria-label="Pip, Campusly mascot. Tap to say hi or drag and toss Pip across the screen!"
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setHeartKey((k) => k + 1);
-            const quip = HAPPY_QUIPS[physicsRef.current.quipIndex++ % HAPPY_QUIPS.length];
-            showReaction('happy', quip, 1300);
-          }
-        }}
-        className="relative w-[76px] h-[76px] cursor-grab active:cursor-grabbing touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2553FF] rounded-full will-change-transform"
+        ref={containerRef}
+        className={
+          docked
+            ? 'fixed bottom-[74px] right-3 sm:right-4 lg:bottom-6 lg:right-6 z-40 select-none flex flex-col items-center'
+            : 'relative inline-flex flex-col items-center select-none'
+        }
       >
-        {/* Expressive Speech Bubble */}
-        {speech && (
-          <div className="absolute -top-11 left-1/2 -translate-x-1/2 whitespace-nowrap px-3 py-1 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-[11px] font-bold tracking-tight shadow-lg pointer-events-none">
-            {speech}
-            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 bg-[#121417] dark:bg-white" />
-          </div>
-        )}
-
-        {/* Heart Pop on Pet/Tap */}
-        {heartKey > 0 && mood === 'happy' && (
-          <div
-            key={heartKey}
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-2 right-0 text-[#F9632B] animate-pip-heart"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-            </svg>
-          </div>
-        )}
-
-        {/* Sleepy Floating Zs */}
-        {mood === 'sleepy' && !speech && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-3 right-1 font-display text-xs font-bold text-[#2553FF] dark:text-[#7B9BFF] animate-pip-z"
-          >
-            z
-          </div>
-        )}
-
-        {/* Quiet First-Time Hint */}
-        {!dismissedHint && !speech && docked && mood === 'idle' && (
-          <div className="hidden lg:block absolute -top-9 right-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-white/95 dark:bg-[#192130]/95 border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-sm pointer-events-none">
-            Tap or toss Pip
-          </div>
-        )}
-
-        {/* Layered Art-Directed Pip Character SVG */}
-        <svg
-          viewBox="0 0 96 96"
-          className="w-full h-full drop-shadow-[0_6px_12px_rgba(23,43,107,0.28)]"
+        {/* Grounded Ambient Shadow */}
+        <div
+          ref={shadowRef}
           aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id={`pipBody-${uid}`} x1="20%" y1="8%" x2="80%" y2="95%">
-              <stop offset="0%" stopColor="#3B6BFF" />
-              <stop offset="55%" stopColor="#2553FF" />
-              <stop offset="100%" stopColor="#1635B5" />
-            </linearGradient>
-            <linearGradient id={`pipWing-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#2855F0" />
-              <stop offset="100%" stopColor="#132C96" />
-            </linearGradient>
-            <linearGradient id={`pipBelly-${uid}`} x1="50%" y1="0%" x2="50%" y2="100%">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="100%" stopColor="#E6EEFF" />
-            </linearGradient>
-            <linearGradient id={`pipScarf-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#FF7A3D" />
-              <stop offset="55%" stopColor="#F9632B" />
-              <stop offset="100%" stopColor="#DC4616" />
-            </linearGradient>
-            <linearGradient id={`pipBeak-${uid}`} x1="50%" y1="0%" x2="50%" y2="100%">
-              <stop offset="0%" stopColor="#FFB547" />
-              <stop offset="100%" stopColor="#F2741F" />
-            </linearGradient>
-            <radialGradient id={`pipLens-${uid}`} cx="35%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="100%" stopColor="#EEF3FF" />
-            </radialGradient>
-          </defs>
+          className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 w-12 h-2.5 rounded-full bg-slate-900/25 dark:bg-black/55 blur-[4px] transition-opacity"
+        />
 
-          {/* Dizzy Orbiting Stars */}
-          {(mood === 'ouch' || mood === 'dizzy') && (
-            <g className="animate-pip-orbit">
-              <path
-                d="M28 14 L29.4 17.2 L32.8 17.5 L30.2 19.7 L31 23 L28 21.2 L25 23 L25.8 19.7 L23.2 17.5 L26.6 17.2 Z"
-                fill="#FBBF24"
-              />
-              <path
-                d="M68 12 L69.1 14.6 L72 14.9 L69.8 16.7 L70.5 19.4 L68 18 L65.5 19.4 L66.2 16.7 L64 14.9 L66.9 14.6 Z"
-                fill="#F9632B"
-              />
-              <circle cx="48" cy="9" r="2.2" fill="#FDE047" />
-            </g>
-          )}
-
-          {/* Little Feet (dangle when grabbed) */}
-          <g
-            transform={
-              mood === 'grabbed'
-                ? 'translate(0, 3)'
-                : mood === 'happy'
-                  ? 'translate(0, -1)'
-                  : undefined
-            }
+        {/* Subtle Companion Hub Trigger (docked mode only) */}
+        {docked && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setDismissedHint(true);
+              setHubOpen((o) => !o);
+            }}
+            aria-label="Open Pip companion menu"
+            title="Pip's outfits & study timer"
+            className="absolute -top-2 -left-2 z-20 w-7 h-7 rounded-full bg-white dark:bg-[#192130] border border-slate-900/12 dark:border-white/15 shadow-sm flex items-center justify-center text-[#2553FF] dark:text-[#6E92FF] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
           >
-            <ellipse cx="36" cy="84" rx="8.5" ry="4.5" fill="#F2741F" />
-            <ellipse cx="34" cy="83" rx="3" ry="1.6" fill="#FFB547" opacity="0.7" />
-            <ellipse cx="60" cy="84" rx="8.5" ry="4.5" fill="#F2741F" />
-            <ellipse cx="58" cy="83" rx="3" ry="1.6" fill="#FFB547" opacity="0.7" />
-          </g>
+            {timerRunning ? <Timer className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+          </button>
+        )}
 
-          {/* Expressive Wings */}
-          <path
-            d="M21 44 C10 47, 9 63, 18 67 C23 69, 27 61, 26 52 Z"
-            fill={`url(#pipWing-${uid})`}
-            transform={
-              wingFlap
-                ? 'rotate(46 21 48) translate(-5, -8)'
-                : wingJoy
-                  ? 'rotate(24 21 48) translate(-2, -3)'
-                  : 'rotate(4 21 48)'
+        <div
+          ref={bodyRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onMouseEnter={() => {
+            physicsRef.current.lastInteractionTime = performance.now();
+            if (mood === 'sleepy') setMood(getRestingMood());
+          }}
+          role="button"
+          tabIndex={0}
+          aria-label="Pip, Campusly owl mascot. Tap to chat, double-tap for a flip, or drag and toss Pip across the screen!"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setHeartKey((k) => k + 1);
+              playPipChirp('happy', soundOnRef.current);
+              const quip = contextQuips[physicsRef.current.quipIndex++ % contextQuips.length];
+              showReaction('happy', quip, 1500);
             }
-          />
-          <path
-            d="M75 44 C86 47, 87 63, 78 67 C73 69, 69 61, 70 52 Z"
-            fill={`url(#pipWing-${uid})`}
-            transform={
-              wingFlap
-                ? 'rotate(-46 75 48) translate(5, -8)'
-                : wingJoy
-                  ? 'rotate(-24 75 48) translate(2, -3)'
-                  : 'rotate(-4 75 48)'
-            }
-          />
-
-          {/* Ear Tufts (Feathered Owl Crown) */}
-          <path d="M27 28 C21 19, 20 13, 24 12 C29 12, 34 18, 37 22 Z" fill="#1C42D6" />
-          <path d="M26 24 C23 19, 23 15, 25 14.5 C28 15, 31 18.5, 33 21 Z" fill="#5A85FF" opacity="0.55" />
-          <path d="M69 28 C75 19, 76 13, 72 12 C67 12, 62 18, 59 22 Z" fill="#1C42D6" />
-          <path d="M70 24 C73 19, 73 15, 71 14.5 C68 15, 65 18.5, 63 21 Z" fill="#5A85FF" opacity="0.55" />
-
-          {/* Main Plump Owl Body */}
-          <path
-            d="M20 51 C20 26, 31 17, 48 17 C65 17, 76 26, 76 51 C76 72, 65 82, 48 82 C31 82, 20 72, 20 51 Z"
-            fill={`url(#pipBody-${uid})`}
-          />
-
-          {/* Subtle Top Crown Sheen */}
-          <path
-            d="M32 24 C38 20, 58 20, 64 24 C56 22.5, 40 22.5, 32 24 Z"
-            fill="#93B4FF"
-            opacity="0.55"
-          />
-
-          {/* Little Head Tuft Crest */}
-          <path
-            d="M44 18 C45 12, 48 10, 50 13 C52 10.5, 55 13, 53 18 Z"
-            fill="#2553FF"
-          />
-
-          {/* Warm Ivory Chest Belly + Subtle Feather Chevrons */}
-          <ellipse cx="48" cy="60" rx="20" ry="18.5" fill={`url(#pipBelly-${uid})`} />
-          <path
-            d="M41 59 Q44 62 47 59 M49 59 Q52 62 55 59 M45 65 Q48 68 51 65"
-            fill="none"
-            stroke="#C7D7FE"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-
-          {/* Soft Rosy Cheek Blush */}
-          <ellipse
-            cx="28.5"
-            cy="48.5"
-            rx="4.6"
-            ry="2.6"
-            fill="#FF8A80"
-            opacity={mood === 'happy' ? '0.68' : '0.35'}
-          />
-          <ellipse
-            cx="67.5"
-            cy="48.5"
-            rx="4.6"
-            ry="2.6"
-            fill="#FF8A80"
-            opacity={mood === 'happy' ? '0.68' : '0.35'}
-          />
-
-          {/* Knitted Varsity Campus Scarf + Swaying Tail */}
-          <g ref={scarfTailRef}>
-            <path
-              d="M54 65 L62 64 L65 78 C65.3 79.5, 64 80.5, 62.5 80.5 L56.5 80 C55 80, 54 78.8, 54 77.3 Z"
-              fill="#DC4616"
-            />
-            <line x1="55.2" y1="73" x2="63.6" y2="72.4" stroke="#FFE0C2" strokeWidth="2.1" strokeLinecap="round" />
-            <line x1="56" y1="77" x2="64.1" y2="76.4" stroke="#FFE0C2" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
-          </g>
-          <path
-            d="M25 62 Q48 71.5 71 62 L68.5 69.5 Q48 78 27.5 69.5 Z"
-            fill={`url(#pipScarf-${uid})`}
-          />
-          <path
-            d="M31 66 Q48 73.5 65 66"
-            fill="none"
-            stroke="#FFE5CC"
-            strokeWidth="1.8"
-            strokeDasharray="4 4"
-            strokeLinecap="round"
-            opacity="0.75"
-          />
-
-          {/* Round Scholarly Glasses Frame & Lenses */}
-          <circle
-            cx="37"
-            cy="39.5"
-            r="10.2"
-            fill={`url(#pipLens-${uid})`}
-            stroke="#121417"
-            strokeWidth="2.4"
-          />
-          <circle
-            cx="59"
-            cy="39.5"
-            r="10.2"
-            fill={`url(#pipLens-${uid})`}
-            stroke="#121417"
-            strokeWidth="2.4"
-          />
-          <path d="M47.2 39.2 Q48 37.8 48.8 39.2" fill="none" stroke="#121417" strokeWidth="2.4" strokeLinecap="round" />
-          {/* Subtle Lens Glass Reflection */}
-          <path d="M31 34.5 Q33 32 36.5 32.2" fill="none" stroke="#FFFFFF" strokeWidth="1.7" strokeLinecap="round" opacity="0.85" />
-          <path d="M53 34.5 Q55 32 58.5 32.2" fill="none" stroke="#FFFFFF" strokeWidth="1.7" strokeLinecap="round" opacity="0.85" />
-
-          {/* Expressive Eyes by Mood */}
-          {mood === 'ouch' ? (
-            <>
-              <path
-                d="M33.5 36.5 L40.5 42.5 M40.5 36.5 L33.5 42.5"
-                stroke="#121417"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-              />
-              <path
-                d="M55.5 36.5 L62.5 42.5 M62.5 36.5 L55.5 42.5"
-                stroke="#121417"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-              />
-            </>
-          ) : mood === 'dizzy' ? (
-            <>
-              <circle cx="37" cy="39.5" r="4.5" fill="none" stroke="#121417" strokeWidth="2" strokeDasharray="7 3" />
-              <circle cx="37" cy="39.5" r="1.5" fill="#121417" />
-              <circle cx="59" cy="39.5" r="4.5" fill="none" stroke="#121417" strokeWidth="2" strokeDasharray="7 3" />
-              <circle cx="59" cy="39.5" r="1.5" fill="#121417" />
-            </>
-          ) : mood === 'happy' ? (
-            <>
-              <path
-                d="M32.5 40.5 Q37 35 41.5 40.5"
-                fill="none"
-                stroke="#121417"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-              />
-              <path
-                d="M54.5 40.5 Q59 35 63.5 40.5"
-                fill="none"
-                stroke="#121417"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-              />
-            </>
-          ) : mood === 'sleepy' || isBlinking ? (
-            <>
-              <path
-                d="M32 40.2 Q37 43 42 40.2"
-                fill="none"
-                stroke="#121417"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-              <path
-                d="M54 40.2 Q59 43 64 40.2"
-                fill="none"
-                stroke="#121417"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-            </>
-          ) : mood === 'scream' ? (
-            <>
-              <circle cx="37" cy="39.5" r="2.3" fill="#121417" />
-              <circle cx="59" cy="39.5" r="2.3" fill="#121417" />
-            </>
-          ) : (
-            <>
-              <g ref={leftPupilRef}>
-                <circle cx="37" cy="39.5" r={mood === 'grabbed' ? '4.8' : '4.2'} fill="#121417" />
-                <circle cx="38.5" cy="37.7" r="1.55" fill="#FFFFFF" />
-                <circle cx="35.6" cy="41.2" r="0.7" fill="#FFFFFF" opacity="0.75" />
-              </g>
-              <g ref={rightPupilRef}>
-                <circle cx="59" cy="39.5" r={mood === 'grabbed' ? '4.8' : '4.2'} fill="#121417" />
-                <circle cx="60.5" cy="37.7" r="1.55" fill="#FFFFFF" />
-                <circle cx="57.6" cy="41.2" r="0.7" fill="#FFFFFF" opacity="0.75" />
-              </g>
-            </>
+          }}
+          className="relative w-[72px] h-[72px] sm:w-[78px] sm:h-[78px] cursor-grab active:cursor-grabbing touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2553FF] rounded-full will-change-transform"
+        >
+          {/* Expressive Speech Bubble */}
+          {speech && (
+            <div className="absolute -top-11 right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 whitespace-nowrap px-3 py-1 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-[11px] font-bold tracking-tight shadow-lg pointer-events-none z-30">
+              {speech}
+              <span className="absolute -bottom-1 right-6 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 w-2 h-2 rotate-45 bg-[#121417] dark:bg-white" />
+            </div>
           )}
 
-          {/* Expressive Beak */}
-          {mood === 'scream' ? (
-            <g>
-              <ellipse cx="48" cy="51.5" rx="6" ry="7.2" fill="#9A3412" stroke="#121417" strokeWidth="1.6" />
-              <ellipse cx="48" cy="54.2" rx="3.4" ry="2.8" fill="#FB7185" />
+          {/* Heart Pop on Pet/Tap */}
+          {heartKey > 0 && mood === 'happy' && (
+            <div
+              key={heartKey}
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-2 right-0 text-[#F9632B] animate-pip-heart"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
+            </div>
+          )}
+
+          {/* Floating Music Notes when Lo-Fi Vibing */}
+          {outfit === 'lofi' && mood === 'vibing' && !speech && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-3 right-0 text-xs font-bold text-[#F9632B] animate-pip-z"
+            >
+              ♪
+            </div>
+          )}
+
+          {/* Sleepy Floating Zs */}
+          {mood === 'sleepy' && !speech && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-3 right-1 font-display text-xs font-bold text-[#2553FF] dark:text-[#7B9BFF] animate-pip-z"
+            >
+              z
+            </div>
+          )}
+
+          {/* Quiet First-Time Hint */}
+          {!dismissedHint && !speech && docked && mood === 'idle' && (
+            <div className="hidden lg:block absolute -top-10 right-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-white/95 dark:bg-[#192130]/95 border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-sm pointer-events-none">
+              Tap, double-tap, or toss Pip
+            </div>
+          )}
+
+          {/* Layered Art-Directed Pip Character SVG */}
+          <svg
+            viewBox="0 0 96 102"
+            className="w-full h-full drop-shadow-[0_6px_12px_rgba(23,43,107,0.28)]"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`pipBody-${uid}`} x1="20%" y1="8%" x2="80%" y2="95%">
+                <stop offset="0%" stopColor="#3B6BFF" />
+                <stop offset="55%" stopColor="#2553FF" />
+                <stop offset="100%" stopColor="#1635B5" />
+              </linearGradient>
+              <linearGradient id={`pipWing-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#2855F0" />
+                <stop offset="100%" stopColor="#132C96" />
+              </linearGradient>
+              <linearGradient id={`pipBelly-${uid}`} x1="50%" y1="0%" x2="50%" y2="100%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="100%" stopColor="#E6EEFF" />
+              </linearGradient>
+              <linearGradient id={`pipScarf-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#FF7A3D" />
+                <stop offset="55%" stopColor="#F9632B" />
+                <stop offset="100%" stopColor="#DC4616" />
+              </linearGradient>
+              <linearGradient id={`pipBeak-${uid}`} x1="50%" y1="0%" x2="50%" y2="100%">
+                <stop offset="0%" stopColor="#FFB547" />
+                <stop offset="100%" stopColor="#F2741F" />
+              </linearGradient>
+              <radialGradient id={`pipLens-${uid}`} cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="100%" stopColor="#EEF3FF" />
+              </radialGradient>
+            </defs>
+
+            <g transform="translate(0, 6)">
+              {/* Dizzy Orbiting Stars */}
+              {(mood === 'ouch' || mood === 'dizzy') && (
+                <g className="animate-pip-orbit">
+                  <path
+                    d="M28 14 L29.4 17.2 L32.8 17.5 L30.2 19.7 L31 23 L28 21.2 L25 23 L25.8 19.7 L23.2 17.5 L26.6 17.2 Z"
+                    fill="#FBBF24"
+                  />
+                  <path
+                    d="M68 12 L69.1 14.6 L72 14.9 L69.8 16.7 L70.5 19.4 L68 18 L65.5 19.4 L66.2 16.7 L64 14.9 L66.9 14.6 Z"
+                    fill="#F9632B"
+                  />
+                  <circle cx="48" cy="9" r="2.2" fill="#FDE047" />
+                </g>
+              )}
+
+              {/* Little Feet */}
+              <g
+                transform={
+                  mood === 'grabbed'
+                    ? 'translate(0, 3)'
+                    : mood === 'happy' || mood === 'caffeinated'
+                      ? 'translate(0, -1.5)'
+                      : undefined
+                }
+              >
+                <ellipse cx="36" cy="84" rx="8.5" ry="4.5" fill="#F2741F" />
+                <ellipse cx="34" cy="83" rx="3" ry="1.6" fill="#FFB547" opacity="0.7" />
+                <ellipse cx="60" cy="84" rx="8.5" ry="4.5" fill="#F2741F" />
+                <ellipse cx="58" cy="83" rx="3" ry="1.6" fill="#FFB547" opacity="0.7" />
+              </g>
+
+              {/* Expressive Wings */}
+              <path
+                d="M21 44 C10 47, 9 63, 18 67 C23 69, 27 61, 26 52 Z"
+                fill={`url(#pipWing-${uid})`}
+                transform={
+                  wingFlap
+                    ? 'rotate(46 21 48) translate(-5, -8)'
+                    : wingJoy
+                      ? 'rotate(24 21 48) translate(-2, -3)'
+                      : 'rotate(4 21 48)'
+                }
+              />
+              <path
+                d="M75 44 C86 47, 87 63, 78 67 C73 69, 69 61, 70 52 Z"
+                fill={`url(#pipWing-${uid})`}
+                transform={
+                  wingFlap
+                    ? 'rotate(-46 75 48) translate(5, -8)'
+                    : wingJoy
+                      ? 'rotate(-24 75 48) translate(2, -3)'
+                      : 'rotate(-4 75 48)'
+                }
+              />
+
+              {/* Ear Tufts */}
+              <path d="M27 28 C21 19, 20 13, 24 12 C29 12, 34 18, 37 22 Z" fill="#1C42D6" />
+              <path
+                d="M26 24 C23 19, 23 15, 25 14.5 C28 15, 31 18.5, 33 21 Z"
+                fill="#5A85FF"
+                opacity="0.55"
+              />
+              <path d="M69 28 C75 19, 76 13, 72 12 C67 12, 62 18, 59 22 Z" fill="#1C42D6" />
+              <path
+                d="M70 24 C73 19, 73 15, 71 14.5 C68 15, 65 18.5, 63 21 Z"
+                fill="#5A85FF"
+                opacity="0.55"
+              />
+
+              {/* Main Plump Owl Body */}
+              <path
+                d="M20 51 C20 26, 31 17, 48 17 C65 17, 76 26, 76 51 C76 72, 65 82, 48 82 C31 82, 20 72, 20 51 Z"
+                fill={`url(#pipBody-${uid})`}
+              />
+
+              {/* Subtle Top Crown Sheen */}
+              <path
+                d="M32 24 C38 20, 58 20, 64 24 C56 22.5, 40 22.5, 32 24 Z"
+                fill="#93B4FF"
+                opacity="0.55"
+              />
+
+              {/* Head Tuft Crest (when no full hat covers it) */}
+              {outfit === 'classic' || outfit === 'lofi' ? (
+                <path
+                  d="M44 18 C45 12, 48 10, 50 13 C52 10.5, 55 13, 53 18 Z"
+                  fill="#2553FF"
+                />
+              ) : null}
+
+              {/* Warm Ivory Chest Belly + Feather Chevrons */}
+              <ellipse cx="48" cy="60" rx="20" ry="18.5" fill={`url(#pipBelly-${uid})`} />
+              <path
+                d="M41 59 Q44 62 47 59 M49 59 Q52 62 55 59 M45 65 Q48 68 51 65"
+                fill="none"
+                stroke="#C7D7FE"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+
+              {/* Soft Rosy Cheek Blush */}
+              <ellipse
+                cx="28.5"
+                cy="48.5"
+                rx="4.6"
+                ry="2.6"
+                fill="#FF8A80"
+                opacity={mood === 'happy' || mood === 'caffeinated' ? '0.72' : '0.35'}
+              />
+              <ellipse
+                cx="67.5"
+                cy="48.5"
+                rx="4.6"
+                ry="2.6"
+                fill="#FF8A80"
+                opacity={mood === 'happy' || mood === 'caffeinated' ? '0.72' : '0.35'}
+              />
+
+              {/* Knitted Varsity Campus Scarf + Swaying Tail */}
+              <g ref={scarfTailRef}>
+                <path
+                  d="M54 65 L62 64 L65 78 C65.3 79.5, 64 80.5, 62.5 80.5 L56.5 80 C55 80, 54 78.8, 54 77.3 Z"
+                  fill="#DC4616"
+                />
+                <line
+                  x1="55.2"
+                  y1="73"
+                  x2="63.6"
+                  y2="72.4"
+                  stroke="#FFE0C2"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="56"
+                  y1="77"
+                  x2="64.1"
+                  y2="76.4"
+                  stroke="#FFE0C2"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  opacity="0.85"
+                />
+              </g>
+              <path
+                d="M25 62 Q48 71.5 71 62 L68.5 69.5 Q48 78 27.5 69.5 Z"
+                fill={`url(#pipScarf-${uid})`}
+              />
+              <path
+                d="M31 66 Q48 73.5 65 66"
+                fill="none"
+                stroke="#FFE5CC"
+                strokeWidth="1.8"
+                strokeDasharray="4 4"
+                strokeLinecap="round"
+                opacity="0.75"
+              />
+
+              {/* Round Scholarly Glasses Frame & Lenses */}
+              <circle
+                cx="37"
+                cy="39.5"
+                r="10.2"
+                fill={`url(#pipLens-${uid})`}
+                stroke="#121417"
+                strokeWidth="2.4"
+              />
+              <circle
+                cx="59"
+                cy="39.5"
+                r="10.2"
+                fill={`url(#pipLens-${uid})`}
+                stroke="#121417"
+                strokeWidth="2.4"
+              />
+              <path
+                d="M47.2 39.2 Q48 37.8 48.8 39.2"
+                fill="none"
+                stroke="#121417"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <path
+                d="M31 34.5 Q33 32 36.5 32.2"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                opacity="0.85"
+              />
+              <path
+                d="M53 34.5 Q55 32 58.5 32.2"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                opacity="0.85"
+              />
+
+              {/* Expressive Eyes by Mood */}
+              {mood === 'ouch' ? (
+                <>
+                  <path
+                    d="M33.5 36.5 L40.5 42.5 M40.5 36.5 L33.5 42.5"
+                    stroke="#121417"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M55.5 36.5 L62.5 42.5 M62.5 36.5 L55.5 42.5"
+                    stroke="#121417"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                </>
+              ) : mood === 'dizzy' ? (
+                <>
+                  <circle
+                    cx="37"
+                    cy="39.5"
+                    r="4.5"
+                    fill="none"
+                    stroke="#121417"
+                    strokeWidth="2"
+                    strokeDasharray="7 3"
+                  />
+                  <circle cx="37" cy="39.5" r="1.5" fill="#121417" />
+                  <circle
+                    cx="59"
+                    cy="39.5"
+                    r="4.5"
+                    fill="none"
+                    stroke="#121417"
+                    strokeWidth="2"
+                    strokeDasharray="7 3"
+                  />
+                  <circle cx="59" cy="39.5" r="1.5" fill="#121417" />
+                </>
+              ) : mood === 'happy' ? (
+                <>
+                  <path
+                    d="M32.5 40.5 Q37 35 41.5 40.5"
+                    fill="none"
+                    stroke="#121417"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M54.5 40.5 Q59 35 63.5 40.5"
+                    fill="none"
+                    stroke="#121417"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                  />
+                </>
+              ) : mood === 'caffeinated' ? (
+                <>
+                  <circle cx="37" cy="39.5" r="5.3" fill="#121417" />
+                  <path
+                    d="M37 35.8 L37.9 38.4 L40.5 39.3 L37.9 40.2 L37 42.8 L36.1 40.2 L33.5 39.3 L36.1 38.4 Z"
+                    fill="#FDE047"
+                  />
+                  <circle cx="59" cy="39.5" r="5.3" fill="#121417" />
+                  <path
+                    d="M59 35.8 L59.9 38.4 L62.5 39.3 L59.9 40.2 L59 42.8 L58.1 40.2 L55.5 39.3 L58.1 38.4 Z"
+                    fill="#FDE047"
+                  />
+                </>
+              ) : mood === 'sleepy' || isBlinking ? (
+                <>
+                  <path
+                    d="M32 40.2 Q37 43 42 40.2"
+                    fill="none"
+                    stroke="#121417"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M54 40.2 Q59 43 64 40.2"
+                    fill="none"
+                    stroke="#121417"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                </>
+              ) : mood === 'scream' ? (
+                <>
+                  <circle cx="37" cy="39.5" r="2.3" fill="#121417" />
+                  <circle cx="59" cy="39.5" r="2.3" fill="#121417" />
+                </>
+              ) : (
+                <>
+                  <g ref={leftPupilRef}>
+                    <circle
+                      cx="37"
+                      cy="39.5"
+                      r={mood === 'grabbed' ? '4.8' : '4.2'}
+                      fill="#121417"
+                    />
+                    <circle cx="38.5" cy="37.7" r="1.55" fill="#FFFFFF" />
+                    <circle cx="35.6" cy="41.2" r="0.7" fill="#FFFFFF" opacity="0.75" />
+                  </g>
+                  <g ref={rightPupilRef}>
+                    <circle
+                      cx="59"
+                      cy="39.5"
+                      r={mood === 'grabbed' ? '4.8' : '4.2'}
+                      fill="#121417"
+                    />
+                    <circle cx="60.5" cy="37.7" r="1.55" fill="#FFFFFF" />
+                    <circle cx="57.6" cy="41.2" r="0.7" fill="#FFFFFF" opacity="0.75" />
+                  </g>
+                  {mood === 'studying' && (
+                    <>
+                      <path
+                        d="M30 33.5 L43 35.5"
+                        stroke="#121417"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M66 33.5 L53 35.5"
+                        stroke="#121417"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                    </>
+                  )}
+                </>
+              )}
+
+              {/* Expressive Beak */}
+              {mood === 'scream' ? (
+                <g>
+                  <ellipse
+                    cx="48"
+                    cy="51.5"
+                    rx="6"
+                    ry="7.2"
+                    fill="#9A3412"
+                    stroke="#121417"
+                    strokeWidth="1.6"
+                  />
+                  <ellipse cx="48" cy="54.2" rx="3.4" ry="2.8" fill="#FB7185" />
+                </g>
+              ) : mood === 'ouch' || mood === 'dizzy' ? (
+                <path
+                  d="M43 52 Q48 47.5 53 52"
+                  fill="none"
+                  stroke="#EA580C"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                />
+              ) : mood === 'happy' || mood === 'caffeinated' ? (
+                <path
+                  d="M42.8 47.2 Q48 45.5 53.2 47.2 L48 54.5 Z"
+                  fill={`url(#pipBeak-${uid})`}
+                  stroke="#C2410C"
+                  strokeWidth="0.9"
+                  strokeLinejoin="round"
+                />
+              ) : (
+                <path
+                  d="M43.4 47.6 Q48 46.2 52.6 47.6 L48 53.6 Z"
+                  fill={`url(#pipBeak-${uid})`}
+                  stroke="#C2410C"
+                  strokeWidth="0.8"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {/* Outfit Accessories Layer */}
+              {outfit === 'scholar' && (
+                <g>
+                  <polygon points="48,5 74,15 48,23 22,15" fill="#121417" />
+                  <path d="M32 18 L32 23 Q48 27 64 23 L64 18" fill="#1F2937" />
+                  <path
+                    d="M68 17 L72 28"
+                    stroke="#FBBF24"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="72.5" cy="29.5" r="2.6" fill="#F59E0B" />
+                </g>
+              )}
+
+              {outfit === 'lofi' && (
+                <g>
+                  <path
+                    d="M21 38 C20 14, 76 14, 75 38"
+                    fill="none"
+                    stroke="#121417"
+                    strokeWidth="4.2"
+                    strokeLinecap="round"
+                  />
+                  <rect x="14" y="33" width="9" height="16" rx="4.5" fill="#121417" />
+                  <rect x="19" y="35" width="4" height="12" rx="2" fill="#F9632B" />
+                  <rect x="73" y="33" width="9" height="16" rx="4.5" fill="#121417" />
+                  <rect x="73" y="35" width="4" height="12" rx="2" fill="#F9632B" />
+                </g>
+              )}
+
+              {outfit === 'beanie' && (
+                <g>
+                  <circle cx="48" cy="7" r="4.8" fill="#F9632B" />
+                  <path d="M25 24 C27 10, 69 10, 71 24 Z" fill="#1E293B" />
+                  <rect x="23" y="21" width="50" height="7.5" rx="3.7" fill="#F9632B" />
+                  <line
+                    x1="33"
+                    y1="22.5"
+                    x2="33"
+                    y2="27"
+                    stroke="#FFE0C2"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1="48"
+                    y1="22.5"
+                    x2="48"
+                    y2="27"
+                    stroke="#FFE0C2"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1="63"
+                    y1="22.5"
+                    x2="63"
+                    y2="27"
+                    stroke="#FFE0C2"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+                </g>
+              )}
+
+              {outfit === 'wizard' && (
+                <g>
+                  <ellipse cx="48" cy="21" rx="27" ry="5" fill="#1E1B4B" />
+                  <path d="M29 21 L46 -4 L67 21 Z" fill="#312E81" />
+                  <path d="M31 19 Q48 23 65 19" stroke="#FBBF24" strokeWidth="2.4" fill="none" />
+                  <circle cx="46" cy="9" r="1.8" fill="#FDE047" />
+                  <circle cx="53" cy="14" r="1.3" fill="#FDE047" />
+                </g>
+              )}
             </g>
-          ) : mood === 'ouch' || mood === 'dizzy' ? (
-            <path
-              d="M43 52 Q48 47.5 53 52"
-              fill="none"
-              stroke="#EA580C"
-              strokeWidth="2.8"
-              strokeLinecap="round"
-            />
-          ) : mood === 'happy' ? (
-            <path
-              d="M42.8 47.2 Q48 45.5 53.2 47.2 L48 54.5 Z"
-              fill={`url(#pipBeak-${uid})`}
-              stroke="#C2410C"
-              strokeWidth="0.9"
-              strokeLinejoin="round"
-            />
-          ) : (
-            <path
-              d="M43.4 47.6 Q48 46.2 52.6 47.6 L48 53.6 Z"
-              fill={`url(#pipBeak-${uid})`}
-              stroke="#C2410C"
-              strokeWidth="0.8"
-              strokeLinejoin="round"
-            />
-          )}
-        </svg>
+          </svg>
+        </div>
+
+        {/* Live Pomodoro Readout (shown only while focus timer is actively counting) */}
+        {docked && timerRunning && (
+          <button
+            type="button"
+            onClick={() => setHubOpen(true)}
+            className="mt-1 px-2.5 py-0.5 rounded-lg bg-[#121417] dark:bg-white text-white dark:text-[#121417] font-mono text-[11px] font-semibold tabular-nums shadow-sm cursor-pointer"
+          >
+            {formatTimer(secondsLeft)}
+          </button>
+        )}
       </div>
-    </div>
+
+      {/* Pip Pocket Companion Sheet (Bottom Sheet on Mobile, Compact Floating Card on Desktop) */}
+      {docked && hubOpen && (
+        <div
+          onClick={() => setHubOpen(false)}
+          className="fixed inset-0 z-50 bg-black/45 lg:bg-transparent backdrop-blur-[2px] lg:backdrop-blur-none flex items-end lg:items-end lg:justify-end lg:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full lg:w-[340px] lg:mb-24 bg-white dark:bg-[#121722] rounded-t-3xl lg:rounded-3xl border border-slate-900/10 dark:border-white/12 shadow-2xl px-5 pt-3 pb-7 lg:p-5 space-y-5 animate-sheet-up"
+          >
+            <div className="lg:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
+
+            {/* Header */}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
+                  Pip&apos;s Corner
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {stats.tosses} tosses · {stats.maxBounces} max bounces · {stats.sessionsCompleted}{' '}
+                  focus wins
+                </p>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setSoundOn((s) => !s)}
+                  aria-label={soundOn ? 'Mute Pip sounds' : 'Enable Pip sounds'}
+                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {soundOn ? <Volume2 className="w-4 h-4 text-[#2553FF]" /> : <VolumeX className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHubOpen(false);
+                    setTucked(true);
+                  }}
+                  aria-label="Tuck Pip aside"
+                  title="Tuck Pip to edge"
+                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <EyeOff className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHubOpen(false)}
+                  aria-label="Close Pip menu"
+                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Study Pomodoro Focus Timer */}
+            <div className="rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121C] border border-slate-900/10 dark:border-white/10 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#EAE7DF] dark:bg-[#192130]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTimerRunning(false);
+                      setTimerMode('focus');
+                      setSecondsLeft(25 * 60);
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                      timerMode === 'focus'
+                        ? 'bg-white dark:bg-[#253147] text-[#121417] dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    Focus 25m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTimerRunning(false);
+                      setTimerMode('break');
+                      setSecondsLeft(5 * 60);
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                      timerMode === 'break'
+                        ? 'bg-white dark:bg-[#253147] text-[#121417] dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    Break 5m
+                  </button>
+                </div>
+                <span className="font-mono text-lg font-bold text-[#121417] dark:text-white tabular-nums">
+                  {formatTimer(secondsLeft)}
+                </span>
+              </div>
+
+              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-[#2553FF] dark:bg-[#6E92FF] transition-all duration-500"
+                  style={{ width: `${timerProgress}%` }}
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !timerRunning;
+                    setTimerRunning(next);
+                    if (next) {
+                      showReaction('studying', 'Study mode ON. You got this!', 1800);
+                    }
+                  }}
+                  className="flex-1 min-h-[40px] px-3 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>{timerRunning ? 'Pause session' : 'Start study timer'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTimerRunning(false);
+                    setSecondsLeft(timerMode === 'focus' ? 25 * 60 : 5 * 60);
+                  }}
+                  aria-label="Reset study timer"
+                  className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-[#192130] cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Wardrobe Switcher */}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Pip&apos;s outfit
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {OUTFITS.map((item) => {
+                  const active = outfit === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setOutfit(item.id);
+                        playPipChirp('happy', soundOnRef.current);
+                        showReaction(
+                          item.id === 'lofi' ? 'vibing' : 'happy',
+                          `${item.label} look!`,
+                          1300,
+                        );
+                      }}
+                      className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                        active
+                          ? 'border-[#2553FF] dark:border-[#6E92FF] bg-[#EEF2FF] dark:bg-[#1A2542]'
+                          : 'border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-slate-900/25 dark:hover:border-white/25'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold text-[#121417] dark:text-white truncate">
+                        {item.label}
+                      </p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        {item.vibe}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Snacks & Tricks */}
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={feedEspresso}
+                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Coffee className="w-3.5 h-3.5 text-[#F9632B]" />
+                <span>Espresso</span>
+              </button>
+              <button
+                type="button"
+                onClick={feedPizza}
+                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Pizza className="w-3.5 h-3.5 text-amber-500" />
+                <span>Slice</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHubOpen(false);
+                  doFlipTrick();
+                }}
+                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#2553FF] dark:text-[#6E92FF]" />
+                <span>Flip</span>
+              </button>
+            </div>
+
+            {onNavigate && route !== 'study' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHubOpen(false);
+                  onNavigate('study');
+                }}
+                className="w-full min-h-[40px] rounded-xl text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:bg-[#EEF2FF] dark:hover:bg-[#1A2542] transition-colors cursor-pointer"
+              >
+                Open Study Spaces →
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
