@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Bell, CheckCheck } from 'lucide-react';
 import { formatRelativeTime } from '../lib/constants';
-import { markAllNotificationsRead, markNotificationRead } from '../services/firestoreService';
+import { markAllNotificationsRead, markNotificationRead } from '../services/campuslyService';
 import type { NotificationItem } from '../types/campusly';
 import { Avatar } from './Avatar';
 

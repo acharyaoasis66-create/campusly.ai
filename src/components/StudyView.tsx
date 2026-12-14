@@ -26,7 +26,7 @@ import {
   subscribeStudyRoomMessages,
   subscribeStudySpaces,
   sendStudyRoomMessage,
-} from '../services/firestoreService';
+} from '../services/campuslyService';
 import type {
   StudyAnswer,
   StudyQuestion,

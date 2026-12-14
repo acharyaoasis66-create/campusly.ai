@@ -1,14 +1,13 @@
-import { useState } from 'react';
-import { Check, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, Upload } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
   ACADEMIC_DEPARTMENTS,
   ACADEMIC_YEARS,
-  CURATED_MEDIA_OPTIONS,
   POPULAR_COLLEGES,
   STUDENT_INTERESTS,
 } from '../lib/constants';
-import { seedStarterCampusContent } from '../lib/seedData';
+import { uploadMediaFile } from '../services/campuslyService';
 import { Avatar } from './Avatar';
 
 export function OnboardingModal() {
@@ -21,11 +20,26 @@ export function OnboardingModal() {
   const [academicYear, setAcademicYear] = useState(profile?.academicYear || '');
   const [bio, setBio] = useState(profile?.bio || '');
   const [interests, setInterests] = useState<string[]>(profile?.interests || []);
-  const [includeStarterPack, setIncludeStarterPack] = useState(true);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!profile) return null;
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    setError(null);
+    try {
+      const url = await uploadMediaFile(profile.uid, 'avatars', file);
+      setAvatarUrl(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upload photo. Try pasting an image URL.');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const toggleInterest = (item: string) => {
     setInterests((prev) =>
@@ -50,12 +64,6 @@ export function OnboardingModal() {
             onboardingCompleted: true,
           };
       await completeOnboarding(payload);
-      if (includeStarterPack) {
-        await seedStarterCampusContent({
-          ...profile,
-          ...payload,
-        });
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to complete setup. Please try again.');
     } finally {
@@ -105,44 +113,24 @@ export function OnboardingModal() {
           <div className="space-y-4">
             <div className="flex items-center gap-4">
               <Avatar src={avatarUrl} name={profile.displayName} size="xl" />
-              <div className="flex-1 space-y-1.5">
+              <div className="flex-1 space-y-2">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Profile Photo URL (optional)
+                  Profile Photo (optional)
                 </label>
-                <input
-                  type="url"
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <p className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">
-                Or pick a campus photo avatar:
-              </p>
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {CURATED_MEDIA_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.url}
-                    type="button"
-                    onClick={() => setAvatarUrl(opt.url)}
-                    className={`shrink-0 rounded-xl overflow-hidden border-2 transition-colors ${
-                      avatarUrl === opt.url
-                        ? 'border-blue-600'
-                        : 'border-transparent hover:border-slate-300'
-                    }`}
-                  >
-                    <img
-                      src={opt.url}
-                      alt={opt.label}
-                      referrerPolicy="no-referrer"
-                      className="w-14 h-14 object-cover"
-                    />
-                  </button>
-                ))}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={avatarUrl}
+                    onChange={(e) => setAvatarUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  />
+                  <label className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingAvatar ? 'Uploading...' : 'Upload'}</span>
+                    <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -255,25 +243,6 @@ export function OnboardingModal() {
                 );
               })}
             </div>
-
-            <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0E14] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeStarterPack}
-                onChange={(e) => setIncludeStarterPack(e.target.checked)}
-                className="mt-0.5 rounded"
-              />
-              <div className="text-xs">
-                <p className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                  Create starter communities, study space & sample opportunities
-                </p>
-                <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                  Seeds initial clubs, an algorithms study space, an upcoming campus event, and clearly
-                  labeled sample opportunities so your campus feels alive right away.
-                </p>
-              </div>
-            </label>
           </div>
         )}
 

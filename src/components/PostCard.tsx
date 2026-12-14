@@ -29,7 +29,7 @@ import {
   toggleBookmark,
   togglePostReaction,
   updatePostContent,
-} from '../services/firestoreService';
+} from '../services/campuslyService';
 import type { CommentItem, Post, ReactionCounts, ReactionType } from '../types/campusly';
 import { Avatar } from './Avatar';
 

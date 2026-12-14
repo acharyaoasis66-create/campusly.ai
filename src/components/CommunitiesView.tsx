@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Plus, Search, Shield, Users, X } from 'lucide-react';
+import { ArrowLeft, Plus, Search, Shield, Upload, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { CAMPUS_IMAGES, COMMUNITY_CATEGORIES, CURATED_MEDIA_OPTIONS, isSafeUrl } from '../lib/constants';
+import { COMMUNITY_CATEGORIES, isSafeUrl } from '../lib/constants';
 import {
   createCommunity,
   subscribeCommunities,
@@ -9,7 +9,8 @@ import {
   subscribeRecentPosts,
   toggleCommunityMembership,
   updateCommunityMemberRole,
-} from '../services/firestoreService';
+  uploadMediaFile,
+} from '../services/campuslyService';
 import type { Community, CommunityMember, Post } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
@@ -37,9 +38,10 @@ export function CommunitiesView({
     description: '',
     category: COMMUNITY_CATEGORIES[0],
     college: profile?.college || '',
-    coverUrl: CAMPUS_IMAGES.hackathonStudio as string,
+    coverUrl: '',
     isPrivate: false,
   });
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -97,7 +99,7 @@ export function CommunitiesView({
         description: '',
         category: COMMUNITY_CATEGORIES[0],
         college: profile.college || '',
-        coverUrl: CAMPUS_IMAGES.hackathonStudio,
+        coverUrl: '',
         isPrivate: false,
       });
       onSelectCommunity(id);
@@ -121,14 +123,22 @@ export function CommunitiesView({
         </button>
 
         <div className="campus-card rounded-3xl overflow-hidden">
-          <div className="relative h-40 sm:h-48 w-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-            <img
-              src={isSafeUrl(activeCommunity.coverUrl) ? activeCommunity.coverUrl : CAMPUS_IMAGES.hackathonStudio}
-              alt={activeCommunity.name}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+          <div className="relative h-40 sm:h-48 w-full bg-gradient-to-br from-[#2553FF] via-[#1C3FB8] to-[#0E162B] overflow-hidden">
+            {isSafeUrl(activeCommunity.coverUrl) ? (
+              <img
+                src={activeCommunity.coverUrl}
+                alt={activeCommunity.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex items-end p-5 sm:p-6 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.22),transparent_55%)]">
+                <span className="text-xs font-semibold tracking-wide uppercase text-white/80">
+                  {activeCommunity.category}
+                </span>
+              </div>
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
           </div>
           <div className="p-5 sm:p-6 space-y-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -376,15 +386,24 @@ export function CommunitiesView({
               onClick={() => onSelectCommunity(c.id)}
               className="group campus-card campus-card-interactive rounded-3xl overflow-hidden text-left flex flex-col"
             >
-              <div className="relative aspect-[16/9] w-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <img
-                  src={isSafeUrl(c.coverUrl) ? c.coverUrl : CAMPUS_IMAGES.hackathonStudio}
-                  alt={c.name}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
+              <div className="relative aspect-[16/9] w-full bg-gradient-to-br from-[#2553FF] via-[#1C3FB8] to-[#0E162B] overflow-hidden">
+                {isSafeUrl(c.coverUrl) ? (
+                  <img
+                    src={c.coverUrl}
+                    alt={c.name}
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-end justify-between p-4 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.2),transparent_60%)]">
+                    <span className="text-[11px] font-semibold tracking-wide uppercase text-white/85">
+                      {c.category}
+                    </span>
+                    <Users className="w-5 h-5 text-white/60" />
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent pointer-events-none" />
               </div>
               <div className="p-4.5 space-y-1.5 flex-1">
                 <h3 className="font-display text-base font-bold text-[#121417] dark:text-white truncate">
@@ -477,29 +496,61 @@ export function CommunitiesView({
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1.5">Cover Photo</label>
-              <div className="grid grid-cols-4 gap-2">
-                {CURATED_MEDIA_OPTIONS.map((m) => (
-                  <button
-                    key={m.url}
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, coverUrl: m.url }))}
-                    title={m.label}
-                    className={`aspect-[16/10] rounded-lg overflow-hidden border-2 transition-colors ${
-                      form.coverUrl === m.url
-                        ? 'border-blue-600'
-                        : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
-                    }`}
-                  >
-                    <img
-                      src={m.url}
-                      alt={m.label}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
+              <label className="block text-xs font-medium mb-1.5">Cover Photo (optional)</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="url"
+                  value={form.coverUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, coverUrl: e.target.value }))}
+                  placeholder="https://..."
+                  className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                />
+                <label className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingCover ? 'Uploading...' : 'Upload'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setUploadingCover(true);
+                      setFormError(null);
+                      try {
+                        const url = await uploadMediaFile(profile.uid, 'communities', file);
+                        setForm((f) => ({ ...f, coverUrl: url }));
+                      } catch (err) {
+                        setFormError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Upload failed. Try pasting an image URL instead.',
+                        );
+                      } finally {
+                        setUploadingCover(false);
+                      }
+                    }}
+                  />
+                </label>
               </div>
+              {isSafeUrl(form.coverUrl) && (
+                <div className="mt-2 relative aspect-[16/9] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700">
+                  <img
+                    src={form.coverUrl}
+                    alt="Cover preview"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, coverUrl: '' }))}
+                    aria-label="Remove cover image"
+                    className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

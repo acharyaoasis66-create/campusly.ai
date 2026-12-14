@@ -8,7 +8,7 @@ import {
   subscribeRecentPosts,
   subscribeStudySpaces,
   toggleFollowUser,
-} from '../services/firestoreService';
+} from '../services/campuslyService';
 import type { Community, Opportunity, Post, StudySpace, UserProfile } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';

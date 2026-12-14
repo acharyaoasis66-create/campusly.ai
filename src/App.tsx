@@ -7,7 +7,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 
 function CampuslyRoot() {
-  const { authReady, firebaseUser, profile, needsOnboarding } = useAuth();
+  const { authReady, authUser, profile, needsOnboarding, isPasswordRecovery } = useAuth();
 
   if (!authReady) {
     return (
@@ -20,7 +20,7 @@ function CampuslyRoot() {
     );
   }
 
-  if (!firebaseUser || !firebaseUser.emailVerified || !profile) {
+  if (!authUser || !profile || isPasswordRecovery) {
     return <AuthScreen />;
   }
 

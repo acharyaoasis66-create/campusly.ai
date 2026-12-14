@@ -11,9 +11,8 @@ import {
   Send,
   X,
 } from 'lucide-react';
-import type { QueryDocumentSnapshot } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
-import { CURATED_MEDIA_OPTIONS, formatRelativeTime, isSafeUrl } from '../lib/constants';
+import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import {
   ensureConversation,
   fetchAllProfiles,
@@ -22,7 +21,7 @@ import {
   sendDirectMessage,
   subscribeConversationMessages,
   uploadMediaFile,
-} from '../services/firestoreService';
+} from '../services/campuslyService';
 import type { Conversation, DirectMessage, UserProfile } from '../types/campusly';
 import { Avatar } from './Avatar';
 
@@ -49,7 +48,7 @@ export function MessagesView({
   const [serverMessages, setServerMessages] = useState<DirectMessage[]>([]);
   const [olderMessages, setOlderMessages] = useState<DirectMessage[]>([]);
   const [optimisticQueue, setOptimisticQueue] = useState<DirectMessage[]>([]);
-  const [oldestDoc, setOldestDoc] = useState<QueryDocumentSnapshot | null>(null);
+  const [oldestDoc, setOldestDoc] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasMoreOlder, setHasMoreOlder] = useState(true);
 
@@ -488,7 +487,7 @@ export function MessagesView({
                       type="url"
                       value={imageUrl}
                       onChange={(e) => setImageUrl(e.target.value)}
-                      placeholder="Paste image URL, upload, or pick below"
+                      placeholder="Paste image URL or upload a photo"
                       className="flex-1 min-h-[38px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                     />
                     <label className="min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 flex items-center cursor-pointer">
@@ -508,7 +507,7 @@ export function MessagesView({
                           } catch (err) {
                             setMediaError(
                               err instanceof Error
-                                ? `${err.message} (You can pick a campus photo below.)`
+                                ? `${err.message} (You can also paste an image URL above.)`
                                 : 'Upload failed.',
                             );
                           } finally {
@@ -528,29 +527,6 @@ export function MessagesView({
                     >
                       <X className="w-4 h-4" />
                     </button>
-                  </div>
-
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                    {CURATED_MEDIA_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.url}
-                        type="button"
-                        onClick={() => setImageUrl(opt.url)}
-                        title={opt.label}
-                        className={`shrink-0 w-14 h-10 rounded-lg overflow-hidden border-2 transition-colors ${
-                          imageUrl === opt.url
-                            ? 'border-blue-600'
-                            : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
-                        }`}
-                      >
-                        <img
-                          src={opt.url}
-                          alt={opt.label}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                    ))}
                   </div>
 
                   {mediaError && <p className="text-[11px] text-rose-600">{mediaError}</p>}
@@ -655,8 +631,8 @@ export function MessagesView({
                 ))}
               {directory.length === 0 && (
                 <p className="text-xs text-slate-500 py-6 text-center">
-                  No other student accounts registered yet. Sign in from a second browser/incognito
-                  window to test live 1-to-1 messaging!
+                  No other student accounts found yet. Invite classmates to join Campusly and start
+                  chatting.
                 </p>
               )}
             </div>

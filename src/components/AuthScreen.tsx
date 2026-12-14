@@ -5,9 +5,9 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   MailCheck,
   Moon,
-  RefreshCw,
   Sun,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -20,20 +20,21 @@ type AuthMode = 'signin' | 'signup' | 'reset';
 
 export function AuthScreen() {
   const {
-    firebaseUser,
-    signInWithGoogle,
+    pendingConfirmationEmail,
+    isPasswordRecovery,
     signUpWithEmail,
     signInWithEmail,
     sendResetEmail,
     resendVerificationEmail,
-    refreshAuthUser,
-    logout,
+    clearPendingConfirmation,
+    changePassword,
   } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
 
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -50,8 +51,98 @@ export function AuthScreen() {
     },
   ];
 
-  // If signed in with unverified email, show verification gate
-  if (firebaseUser && !firebaseUser.emailVerified) {
+  // Password recovery completion view when user clicks Supabase reset link
+  if (isPasswordRecovery) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F5F0] dark:bg-[#0A0D13] px-4 py-12">
+        <div className="max-w-md w-full campus-card rounded-3xl p-7 sm:p-8 space-y-5">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6B8FFF] flex items-center justify-center">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="font-display text-xl font-bold text-[#121417] dark:text-white">
+                Set a new password
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Choose a strong password for your Campusly account.
+              </p>
+            </div>
+          </div>
+
+          {error && (
+            <div className="flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl p-3">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError(null);
+              if (!passwordRules.every((r) => r.ok)) {
+                setError('Please satisfy all password requirements.');
+                return;
+              }
+              if (password !== confirmPassword) {
+                setError('Passwords do not match.');
+                return;
+              }
+              setBusy(true);
+              try {
+                await changePassword(password);
+                setPassword('');
+                setConfirmPassword('');
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to update password.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                New Password
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter new password"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Confirm Password
+              </label>
+              <input
+                type="password"
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repeat new password"
+                className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold disabled:opacity-60"
+            >
+              {busy ? 'Updating...' : 'Update password & enter Campusly'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // Pending email confirmation view (shown when Supabase email confirmation is enabled)
+  if (pendingConfirmationEmail) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F5F0] dark:bg-[#0A0D13] px-4 py-12">
         <div className="max-w-md w-full campus-card rounded-3xl p-7 sm:p-8 space-y-5">
@@ -61,17 +152,17 @@ export function AuthScreen() {
             </div>
             <div className="min-w-0">
               <h1 className="font-display text-xl font-bold text-[#121417] dark:text-white">
-                Verify your student email
+                Confirm your student email
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                {firebaseUser.email}
+                {pendingConfirmationEmail}
               </p>
             </div>
           </div>
 
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            We sent a verification link to your inbox. Confirm your email address to unlock posting,
-            messaging, and community access on Campusly.
+            We sent a confirmation link to your inbox. Click the link to verify your email address,
+            then sign in to unlock posting, messaging, and communities on Campusly.
           </p>
 
           {error && (
@@ -91,29 +182,16 @@ export function AuthScreen() {
           <div className="space-y-2.5">
             <button
               type="button"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
+              onClick={() => {
+                setEmail(pendingConfirmationEmail);
+                clearPendingConfirmation();
+                setMode('signin');
                 setError(null);
-                try {
-                  const verified = await refreshAuthUser();
-                  if (!verified) {
-                    setInfo(
-                      'Still waiting for verification. Click the link in your email, then try again.',
-                    );
-                  }
-                } catch (err) {
-                  setError(
-                    err instanceof Error ? err.message : 'Unable to refresh verification state.',
-                  );
-                } finally {
-                  setBusy(false);
-                }
+                setInfo('Once you confirm the email link, sign in below.');
               }}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold"
             >
-              <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
-              <span>I have verified my email</span>
+              Back to sign in
             </button>
 
             <button
@@ -123,8 +201,8 @@ export function AuthScreen() {
                 setBusy(true);
                 setError(null);
                 try {
-                  await resendVerificationEmail();
-                  setInfo('Verification email resent. Check your inbox and spam folder.');
+                  await resendVerificationEmail(pendingConfirmationEmail);
+                  setInfo('Confirmation email resent. Check your inbox and spam folder.');
                 } catch (err) {
                   setError(err instanceof Error ? err.message : 'Could not resend email.');
                 } finally {
@@ -133,15 +211,7 @@ export function AuthScreen() {
               }}
               className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors"
             >
-              Resend verification email
-            </button>
-
-            <button
-              type="button"
-              onClick={logout}
-              className="w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-            >
-              Sign out and use another account
+              {busy ? 'Sending...' : 'Resend confirmation email'}
             </button>
           </div>
         </div>
@@ -170,13 +240,9 @@ export function AuthScreen() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Authentication failed.';
-      if (msg.includes('auth/operation-not-allowed')) {
-        setError(
-          'Email/Password sign-in is not enabled in Firebase Console yet. Enable it under Firebase Console -> Authentication -> Sign-in method -> Email/Password, or continue instantly with Google below.',
-        );
-      } else if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password')) {
+      if (msg.toLowerCase().includes('invalid login credentials')) {
         setError('Invalid email or password. Please check your credentials and try again.');
-      } else if (msg.includes('auth/email-already-in-use')) {
+      } else if (msg.toLowerCase().includes('user already registered')) {
         setError('An account with this email already exists. Try signing in instead.');
       } else {
         setError(msg);
@@ -425,54 +491,6 @@ export function AuthScreen() {
               </div>
             )}
 
-            {/* Google Primary Sign-In */}
-            {mode !== 'reset' && (
-              <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    setError(null);
-                    setBusy(true);
-                    try {
-                      await signInWithGoogle();
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                  className="w-full min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#192130] hover:bg-slate-50 dark:hover:bg-[#202A3D] text-sm font-semibold text-[#121417] dark:text-white flex items-center justify-center gap-2.5 shadow-xs active:scale-[0.99] transition-all disabled:opacity-60"
-                >
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                    />
-                  </svg>
-                  <span>Continue with Google</span>
-                </button>
-
-                <div className="flex items-center gap-3 text-xs text-slate-400">
-                  <div className="flex-1 h-px bg-slate-200 dark:bg-white/10" />
-                  <span>or use email</span>
-                  <div className="flex-1 h-px bg-slate-200 dark:bg-white/10" />
-                </div>
-              </>
-            )}
-
             <form onSubmit={handleSubmit} className="space-y-4">
               {mode === 'signup' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -485,7 +503,7 @@ export function AuthScreen() {
                       required
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="Maya Lin"
+                      placeholder="Your name"
                       className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13] focus:outline-none focus:ring-2 focus:ring-[#2553FF]/40 focus:border-[#2553FF] transition-colors"
                     />
                   </div>
@@ -500,7 +518,7 @@ export function AuthScreen() {
                       onChange={(e) =>
                         setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))
                       }
-                      placeholder="mayalin"
+                      placeholder="yourhandle"
                       className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13] focus:outline-none focus:ring-2 focus:ring-[#2553FF]/40 focus:border-[#2553FF] transition-colors"
                     />
                   </div>

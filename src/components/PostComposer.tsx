@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { BarChart3, Image as ImageIcon, Link2, Plus, Send, Upload, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { CURATED_MEDIA_OPTIONS, isSafeUrl } from '../lib/constants';
-import { createPost, uploadMediaFile } from '../services/firestoreService';
+import { isSafeUrl } from '../lib/constants';
+import { createPost, uploadMediaFile } from '../services/campuslyService';
 import type { FeedScope, Post, PostType } from '../types/campusly';
 import { Avatar } from './Avatar';
 
@@ -58,7 +58,7 @@ export function PostComposer({
     } catch (err) {
       setError(
         err instanceof Error
-          ? `${err.message} (You can also paste an image URL or pick from Campus media below.)`
+          ? `${err.message} (You can also paste an image URL above.)`
           : 'Upload failed. Try pasting an image URL instead.',
       );
     } finally {
@@ -159,44 +159,6 @@ export function PostComposer({
               <span>{uploading ? 'Uploading...' : 'Upload'}</span>
               <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
             </label>
-          </div>
-
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-medium text-slate-500 block">
-              Pick from Campus Gallery (click to attach):
-            </span>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {CURATED_MEDIA_OPTIONS.map((opt) => {
-                const alreadyAdded = imageUrls.includes(opt.url);
-                return (
-                  <button
-                    key={opt.url}
-                    type="button"
-                    disabled={imageUrls.length >= 4 || alreadyAdded}
-                    onClick={() => {
-                      setImageUrls((prev) => [...prev, opt.url].slice(0, 4));
-                      setMode('image');
-                    }}
-                    title={opt.label}
-                    className={`shrink-0 group relative w-22 h-15 rounded-xl overflow-hidden border-2 transition-all disabled:opacity-45 ${
-                      alreadyAdded
-                        ? 'border-[#2553FF] ring-2 ring-[#2553FF]/25'
-                        : 'border-slate-200 dark:border-slate-700 hover:border-[#2553FF]'
-                    }`}
-                  >
-                    <img
-                      src={opt.url}
-                      alt={opt.label}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                    />
-                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent text-white text-[10px] font-medium px-1.5 pt-2 pb-0.5 truncate">
-                      {alreadyAdded ? 'Added' : opt.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {imageUrls.length > 0 && (

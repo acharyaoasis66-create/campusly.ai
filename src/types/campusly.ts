@@ -1,4 +1,4 @@
-import type { Timestamp } from 'firebase/firestore';
+export type TimestampValue = string | Date | null;
 
 export type ReactionType = 'like' | 'love' | 'haha' | 'wow' | 'sad' | 'celebrate';
 
@@ -34,8 +34,8 @@ export interface UserProfile {
   interests: string[];
   isPrivate: boolean;
   onboardingCompleted: boolean;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
 }
 
 export interface UserPrivateSettings {
@@ -45,7 +45,7 @@ export interface UserPrivateSettings {
   emailNotifications: boolean;
   dmPrivacy: 'everyone' | 'following';
   blockedUserIds: string[];
-  updatedAt: Timestamp | null;
+  updatedAt: TimestampValue;
 }
 
 export interface FollowEdge {
@@ -53,8 +53,8 @@ export interface FollowEdge {
   followerId: string;
   targetId: string;
   status: 'pending' | 'accepted';
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
 }
 
 export interface Post {
@@ -77,8 +77,8 @@ export interface Post {
   reactionCounts: ReactionCounts;
   commentsCount: number;
   isEdited: boolean;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
 }
 
 export interface CommentItem {
@@ -92,8 +92,8 @@ export interface CommentItem {
   content: string;
   likesCount: number;
   isEdited: boolean;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
 }
 
 export interface ParticipantMiniProfile {
@@ -108,10 +108,10 @@ export interface Conversation {
   participantProfiles: Record<string, ParticipantMiniProfile>;
   lastMessageText: string;
   lastMessageSenderId?: string;
-  lastMessageAt?: Timestamp | null;
+  lastMessageAt?: TimestampValue;
   unreadCounts: Record<string, number>;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
 }
 
 export interface DirectMessage {
@@ -120,7 +120,7 @@ export interface DirectMessage {
   text: string;
   imageUrl?: string;
   readBy: string[];
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
   // Client-only optimistic state
   clientTempId?: string;
   pending?: boolean;
@@ -151,7 +151,7 @@ export interface NotificationItem {
   targetType: string;
   targetId: string;
   isRead: boolean;
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export interface Community {
@@ -164,8 +164,8 @@ export interface Community {
   isPrivate: boolean;
   ownerId: string;
   memberCount: number;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
 }
 
 export interface CommunityMember {
@@ -174,7 +174,7 @@ export interface CommunityMember {
   displayName: string;
   username: string;
   avatarUrl: string;
-  joinedAt: Timestamp | null;
+  joinedAt: TimestampValue;
 }
 
 export interface StudySpace {
@@ -186,7 +186,7 @@ export interface StudySpace {
   college: string;
   creatorId: string;
   creatorName: string;
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export interface StudyResource {
@@ -198,7 +198,7 @@ export interface StudyResource {
   type: 'notes' | 'guide' | 'past_paper' | 'link';
   topic: string;
   url: string;
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export interface StudyQuestion {
@@ -209,7 +209,7 @@ export interface StudyQuestion {
   body: string;
   resolved: boolean;
   answersCount: number;
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export interface StudyAnswer {
@@ -218,7 +218,7 @@ export interface StudyAnswer {
   authorName: string;
   body: string;
   isAccepted: boolean;
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export interface StudyRoomMessage {
@@ -226,7 +226,7 @@ export interface StudyRoomMessage {
   authorId: string;
   authorName: string;
   text: string;
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export type OpportunityCategory =
@@ -252,7 +252,7 @@ export interface Opportunity {
   isRemote: boolean;
   isSampleListing: boolean;
   creatorId: string;
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export interface SavedOpportunityRecord {
@@ -260,8 +260,8 @@ export interface SavedOpportunityRecord {
   userId: string;
   status: 'saved' | 'applied' | 'interviewing' | 'accepted';
   notes: string;
-  createdAt: Timestamp | null;
-  updatedAt: Timestamp | null;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
 }
 
 export interface CampusEvent {
@@ -278,14 +278,14 @@ export interface CampusEvent {
   organizerName: string;
   communityId: string | null;
   rsvpCount: number;
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export interface EventRsvp {
   userId: string;
   displayName: string;
   status: 'going' | 'interested';
-  createdAt: Timestamp | null;
+  createdAt: TimestampValue;
 }
 
 export type AppRoute =

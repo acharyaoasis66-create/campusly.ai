@@ -16,7 +16,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 export function SettingsView() {
   const {
-    firebaseUser,
+    authUser,
     profile,
     privateSettings,
     updateOwnProfile,
@@ -33,11 +33,10 @@ export function SettingsView() {
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  if (!profile || !firebaseUser) return null;
+  if (!profile || !authUser) return null;
 
-  const isPasswordProvider = firebaseUser.providerData.some(
-    (p) => p.providerId === 'password',
-  );
+  const authProvider = String(authUser.app_metadata?.provider || 'email');
+  const isPasswordProvider = authProvider === 'email';
 
   const handleThemeChange = async (next: ThemePreference) => {
     setTheme(next); // Immediate UI change (<16ms)
@@ -136,7 +135,7 @@ export function SettingsView() {
           <div>
             <p className="text-slate-500">Email</p>
             <p className="font-semibold text-[#121417] dark:text-slate-100 truncate">
-              {firebaseUser.email}
+              {authUser.email}
             </p>
           </div>
           <div>
@@ -252,8 +251,7 @@ export function SettingsView() {
           <div>
             <h2 className="text-sm font-bold text-[#121417] dark:text-white">Session</h2>
             <p className="text-xs text-slate-500">
-              Active on this browser · Provider:{' '}
-              {firebaseUser.providerData[0]?.providerId || 'email'}
+              Active on this browser · Provider: {authProvider}
             </p>
           </div>
           <button

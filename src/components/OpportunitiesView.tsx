@@ -16,7 +16,7 @@ import {
   subscribeOpportunities,
   subscribeSavedOpportunities,
   upsertSavedOpportunity,
-} from '../services/firestoreService';
+} from '../services/campuslyService';
 import type { Opportunity, OpportunityCategory, SavedOpportunityRecord } from '../types/campusly';
 
 export function OpportunitiesView() {
@@ -57,6 +57,7 @@ export function OpportunitiesView() {
   if (!profile) return null;
 
   const filtered = opportunities.filter((o) => {
+    if (o.isSampleListing) return false;
     if (trackerTab === 'tracker' && !savedMap[o.id]) return false;
     if (categoryFilter !== 'all' && o.category !== categoryFilter) return false;
     const q = search.toLowerCase();
@@ -214,14 +215,8 @@ export function OpportunitiesView() {
                       </span>{' '}
                       · {opp.organization} · {opp.location}
                       {opp.isRemote ? ' (Remote)' : ''} ·{' '}
-                      <span
-                        className={
-                          opp.isSampleListing
-                            ? 'text-amber-700 dark:text-amber-400 font-medium'
-                            : 'text-emerald-700 dark:text-emerald-400 font-medium'
-                        }
-                      >
-                        {opp.isSampleListing ? 'Sample Listing' : 'Student Posted'}
+                      <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                        Student Posted
                       </span>
                     </p>
                     <h3 className="font-display text-lg font-bold text-[#121417] dark:text-white mt-0.5">

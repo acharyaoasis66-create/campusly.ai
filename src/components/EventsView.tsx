@@ -6,7 +6,7 @@ import {
   getUserEventRsvp,
   subscribeEvents,
   toggleEventRsvp,
-} from '../services/firestoreService';
+} from '../services/campuslyService';
 import type { CampusEvent } from '../types/campusly';
 
 export function EventsView() {

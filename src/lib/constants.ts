@@ -1,25 +1,10 @@
-import type { Timestamp } from 'firebase/firestore';
-import type { OpportunityCategory, ReactionCounts, ReactionType } from '../types/campusly';
+import type { OpportunityCategory, ReactionCounts, ReactionType, TimestampValue } from '../types/campusly';
 
 export const CAMPUS_IMAGES = {
   heroQuad: '/src/assets/images/campusly_hero_quad_1796661392624.jpg',
-  codingDesk: '/src/assets/images/campus_coding_desk_1796661394161.jpg',
-  studyLibrary: '/src/assets/images/campus_study_library_1796661393865.jpg',
-  hackathonStudio: '/src/assets/images/campus_hackathon_studio_1796661394385.jpg',
   designClub: '/src/assets/images/campus_design_club_1796661394285.jpg',
   coffeeStudy: '/src/assets/images/campus_coffee_study_1796662826163.jpg',
-  studentAvatar: '/src/assets/images/student_creator_avatar_1796662826515.jpg',
 } as const;
-
-export const CURATED_MEDIA_OPTIONS = [
-  { label: 'Campus Quad', url: CAMPUS_IMAGES.heroQuad },
-  { label: 'Coding Desk', url: CAMPUS_IMAGES.codingDesk },
-  { label: 'Library Study', url: CAMPUS_IMAGES.studyLibrary },
-  { label: 'Hackathon Studio', url: CAMPUS_IMAGES.hackathonStudio },
-  { label: 'Photo & Design Club', url: CAMPUS_IMAGES.designClub },
-  { label: 'Campus Coffee Lounge', url: CAMPUS_IMAGES.coffeeStudy },
-  { label: 'Student Portrait', url: CAMPUS_IMAGES.studentAvatar },
-];
 
 export const REACTIONS: Array<{
   type: ReactionType;
@@ -117,18 +102,10 @@ export const OPPORTUNITY_CATEGORIES: Array<{ value: OpportunityCategory; label: 
   { value: 'program', label: 'Student Program' },
 ];
 
-export function formatRelativeTime(ts: Timestamp | Date | string | null | undefined): string {
+export function formatRelativeTime(ts: TimestampValue | undefined): string {
   if (!ts) return 'Just now';
-  let date: Date;
-  if (typeof ts === 'string') {
-    date = new Date(ts);
-  } else if (ts instanceof Date) {
-    date = ts;
-  } else if (typeof (ts as Timestamp).toDate === 'function') {
-    date = (ts as Timestamp).toDate();
-  } else {
-    return 'Just now';
-  }
+  const date = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(date.getTime())) return 'Just now';
   const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (diffSec < 45) return 'Just now';
   const diffMin = Math.floor(diffSec / 60);
@@ -143,7 +120,6 @@ export function formatRelativeTime(ts: Timestamp | Date | string | null | undefi
 export function isSafeUrl(url: string | undefined | null): boolean {
   if (!url) return false;
   const trimmed = url.trim();
-  if (trimmed.startsWith('/src/assets/')) return true;
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';

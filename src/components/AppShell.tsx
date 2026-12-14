@@ -23,7 +23,7 @@ import {
   subscribeConversations,
   subscribeEvents,
   subscribeNotifications,
-} from '../services/firestoreService';
+} from '../services/campuslyService';
 import type { AppRoute, CampusEvent, Conversation, NotificationItem } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { CommunitiesView } from './CommunitiesView';

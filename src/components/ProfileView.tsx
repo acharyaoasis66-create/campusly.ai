@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -6,6 +6,7 @@ import {
   Lock,
   MessageSquare,
   Share2,
+  Upload,
   UserCheck,
   UserPlus,
   X,
@@ -14,8 +15,6 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   ACADEMIC_DEPARTMENTS,
   ACADEMIC_YEARS,
-  CAMPUS_IMAGES,
-  CURATED_MEDIA_OPTIONS,
   isSafeUrl,
   POPULAR_COLLEGES,
 } from '../lib/constants';
@@ -27,7 +26,8 @@ import {
   fetchUserProfile,
   respondToFollowRequest,
   toggleFollowUser,
-} from '../services/firestoreService';
+  uploadMediaFile,
+} from '../services/campuslyService';
 import type { FollowEdge, Post, UserProfile } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
@@ -85,6 +85,8 @@ export function ProfileView({
     isPrivate: false,
   });
   const [editError, setEditError] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
@@ -214,19 +216,19 @@ export function ProfileView({
   return (
     <div className="space-y-5">
       <section className="campus-card rounded-3xl overflow-hidden">
-        {/* Cover Image */}
-        <div className="h-40 sm:h-52 w-full bg-slate-200 dark:bg-slate-800 relative overflow-hidden">
-          <img
-            src={
-              isSafeUrl(viewedProfile.coverUrl)
-                ? viewedProfile.coverUrl
-                : CAMPUS_IMAGES.heroQuad
-            }
-            alt={`${viewedProfile.displayName} cover`}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
+        {/* Cover Banner */}
+        <div className="h-40 sm:h-52 w-full bg-gradient-to-br from-[#2553FF] via-[#1C3FB8] to-[#0E162B] relative overflow-hidden">
+          {isSafeUrl(viewedProfile.coverUrl) ? (
+            <img
+              src={viewedProfile.coverUrl}
+              alt={`${viewedProfile.displayName} cover`}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.22),transparent_55%)]" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none" />
         </div>
 
         <div className="px-5 sm:px-6 pb-6">
@@ -668,60 +670,86 @@ export function ProfileView({
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium mb-1">Avatar Photo URL or Preset</label>
-                <input
-                  value={editForm.avatarUrl}
-                  onChange={(e) => setEditForm((f) => ({ ...f, avatarUrl: e.target.value }))}
-                  placeholder="Paste URL or pick a campus preset below"
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14] mb-2"
-                />
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {CURATED_MEDIA_OPTIONS.map((m) => (
-                    <button
-                      key={`av_${m.url}`}
-                      type="button"
-                      onClick={() => setEditForm((f) => ({ ...f, avatarUrl: m.url }))}
-                      title={m.label}
-                      className={`shrink-0 w-10 h-10 rounded-full overflow-hidden border-2 transition-colors ${
-                        editForm.avatarUrl === m.url
-                          ? 'border-blue-600'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
-                      }`}
-                    >
-                      <img
-                        src={m.url}
-                        alt={m.label}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                <label className="block text-xs font-medium mb-1">Avatar Photo (optional)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={editForm.avatarUrl}
+                    onChange={(e) => setEditForm((f) => ({ ...f, avatarUrl: e.target.value }))}
+                    placeholder="https://..."
+                    className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  />
+                  {currentUser && (
+                    <label className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingAvatar ? 'Uploading...' : 'Upload'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setUploadingAvatar(true);
+                          setEditError(null);
+                          try {
+                            const url = await uploadMediaFile(currentUser.uid, 'avatars', file);
+                            setEditForm((f) => ({ ...f, avatarUrl: url }));
+                          } catch (err) {
+                            setEditError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Avatar upload failed. Try pasting an image URL.',
+                            );
+                          } finally {
+                            setUploadingAvatar(false);
+                          }
+                        }}
                       />
-                    </button>
-                  ))}
+                    </label>
+                  )}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium mb-1.5">Cover Photo</label>
-                <div className="grid grid-cols-4 gap-2">
-                  {CURATED_MEDIA_OPTIONS.map((m) => (
-                    <button
-                      key={`cv_${m.url}`}
-                      type="button"
-                      onClick={() => setEditForm((f) => ({ ...f, coverUrl: m.url }))}
-                      title={m.label}
-                      className={`aspect-[16/10] rounded-lg overflow-hidden border-2 transition-colors ${
-                        editForm.coverUrl === m.url
-                          ? 'border-blue-600'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
-                      }`}
-                    >
-                      <img
-                        src={m.url}
-                        alt={m.label}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                <label className="block text-xs font-medium mb-1">Cover Photo (optional)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={editForm.coverUrl}
+                    onChange={(e) => setEditForm((f) => ({ ...f, coverUrl: e.target.value }))}
+                    placeholder="https://..."
+                    className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  />
+                  {currentUser && (
+                    <label className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingCover ? 'Uploading...' : 'Upload'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setUploadingCover(true);
+                          setEditError(null);
+                          try {
+                            const url = await uploadMediaFile(currentUser.uid, 'covers', file);
+                            setEditForm((f) => ({ ...f, coverUrl: url }));
+                          } catch (err) {
+                            setEditError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Cover upload failed. Try pasting an image URL.',
+                            );
+                          } finally {
+                            setUploadingCover(false);
+                          }
+                        }}
                       />
-                    </button>
-                  ))}
+                    </label>
+                  )}
                 </div>
               </div>
             </div>
