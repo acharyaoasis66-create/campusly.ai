@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { formatSupabaseError, supabase } from '../lib/supabase';
+import {
+  assertSupabaseConfigured,
+  formatSupabaseError,
+  isSupabaseConfigured,
+  supabase,
+} from '../lib/supabase';
 import { mapPrivateSettings, mapProfile } from '../services/campuslyService';
 import type { UserPrivateSettings, UserProfile } from '../types/campusly';
 import { useTheme } from './ThemeContext';
@@ -200,6 +205,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    if (!isSupabaseConfigured) {
+      setAuthReady(true);
+      return () => {
+        active = false;
+      };
+    }
+
     void supabase.auth.getSession().then(({ data }) => {
       void hydrateUser(data.session?.user ?? null);
     });
@@ -306,6 +318,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [authReady, authUser, setTheme]);
 
   const signUpWithEmail = async ({ email, password, displayName, username }: SignUpInput) => {
+    assertSupabaseConfigured();
     const cleanUsername = sanitizeUsername(username);
     if (cleanUsername.length < 3) {
       throw new Error(
@@ -344,6 +357,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInWithEmail = async (email: string, password: string) => {
+    assertSupabaseConfigured();
     const cleanEmail = email.trim().toLowerCase();
     const { data, error } = await supabase.auth.signInWithPassword({
       email: cleanEmail,
@@ -361,6 +375,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const sendResetEmail = async (email: string) => {
+    assertSupabaseConfigured();
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
       redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
     });
