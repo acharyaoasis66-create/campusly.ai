@@ -1,0 +1,526 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Plus, Search, Shield, Users, X } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { CAMPUS_IMAGES, COMMUNITY_CATEGORIES, CURATED_MEDIA_OPTIONS, isSafeUrl } from '../lib/constants';
+import {
+  createCommunity,
+  subscribeCommunities,
+  subscribeCommunityMembers,
+  subscribeRecentPosts,
+  toggleCommunityMembership,
+  updateCommunityMemberRole,
+} from '../services/firestoreService';
+import type { Community, CommunityMember, Post } from '../types/campusly';
+import { Avatar } from './Avatar';
+import { PostCard } from './PostCard';
+import { PostComposer } from './PostComposer';
+
+interface CommunitiesViewProps {
+  selectedCommunityId: string | null;
+  onSelectCommunity: (id: string | null) => void;
+  onOpenProfile: (uid: string) => void;
+}
+
+export function CommunitiesView({
+  selectedCommunityId,
+  onSelectCommunity,
+  onOpenProfile,
+}: CommunitiesViewProps) {
+  const { profile } = useAuth();
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [createOpen, setCreateOpen] = useState(false);
+
+  const [form, setForm] = useState({
+    name: '',
+    description: '',
+    category: COMMUNITY_CATEGORIES[0],
+    college: profile?.college || '',
+    coverUrl: CAMPUS_IMAGES.hackathonStudio as string,
+    isPrivate: false,
+  });
+  const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Selected community detail state
+  const [commPosts, setCommPosts] = useState<Post[]>([]);
+  const [members, setMembers] = useState<CommunityMember[]>([]);
+  const [detailTab, setDetailTab] = useState<'feed' | 'members'>('feed');
+
+  useEffect(() => {
+    return subscribeCommunities(setCommunities);
+  }, []);
+
+  const activeCommunity = communities.find((c) => c.id === selectedCommunityId) || null;
+
+  useEffect(() => {
+    if (!selectedCommunityId) {
+      setCommPosts([]);
+      setMembers([]);
+      return;
+    }
+    const unsubPosts = subscribeRecentPosts(setCommPosts, {
+      communityId: selectedCommunityId,
+      maxCount: 30,
+    });
+    const unsubMembers = subscribeCommunityMembers(selectedCommunityId, setMembers);
+    return () => {
+      unsubPosts();
+      unsubMembers();
+    };
+  }, [selectedCommunityId]);
+
+  if (!profile) return null;
+
+  const isMember = members.some((m) => m.userId === profile.uid);
+  const myRole = members.find((m) => m.userId === profile.uid)?.role;
+  const isOwner = activeCommunity?.ownerId === profile.uid;
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (form.name.trim().length < 2 || form.description.trim().length < 4) {
+      setFormError('Please provide a community name and short description.');
+      return;
+    }
+    setCreating(true);
+    setFormError(null);
+    try {
+      const id = await createCommunity({
+        owner: profile,
+        ...form,
+      });
+      setCreateOpen(false);
+      setForm({
+        name: '',
+        description: '',
+        category: COMMUNITY_CATEGORIES[0],
+        college: profile.college || '',
+        coverUrl: CAMPUS_IMAGES.hackathonStudio,
+        isPrivate: false,
+      });
+      onSelectCommunity(id);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to create community.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  if (activeCommunity) {
+    return (
+      <div className="space-y-5">
+        <button
+          type="button"
+          onClick={() => onSelectCommunity(null)}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>All communities</span>
+        </button>
+
+        <div className="campus-card rounded-3xl overflow-hidden">
+          <div className="relative h-40 sm:h-48 w-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <img
+              src={isSafeUrl(activeCommunity.coverUrl) ? activeCommunity.coverUrl : CAMPUS_IMAGES.hackathonStudio}
+              alt={activeCommunity.name}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+          </div>
+          <div className="p-5 sm:p-6 space-y-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white">
+                  {activeCommunity.name}
+                </h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  {activeCommunity.category}
+                  {activeCommunity.college ? ` · ${activeCommunity.college}` : ''} ·{' '}
+                  {members.length || activeCommunity.memberCount}{' '}
+                  {(members.length || activeCommunity.memberCount) === 1 ? 'member' : 'members'}
+                </p>
+              </div>
+
+              {!isOwner && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setActionError(null);
+                    try {
+                      await toggleCommunityMembership(activeCommunity.id, profile, isMember);
+                    } catch (err) {
+                      setActionError(
+                        err instanceof Error ? err.message : 'Unable to update membership.',
+                      );
+                    }
+                  }}
+                  className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                    isMember
+                      ? 'border border-slate-900/12 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      : 'campus-btn-primary'
+                  }`}
+                >
+                  {isMember ? 'Leave community' : 'Join community'}
+                </button>
+              )}
+            </div>
+
+            {actionError && <p className="text-xs text-rose-600">{actionError}</p>}
+
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+              {activeCommunity.description}
+            </p>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0B0E14] rounded-xl w-fit">
+              <button
+                type="button"
+                onClick={() => setDetailTab('feed')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                  detailTab === 'feed'
+                    ? 'bg-white dark:bg-[#1B2230] text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500'
+                }`}
+              >
+                Community Feed
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailTab('members')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold tabular-nums ${
+                  detailTab === 'members'
+                    ? 'bg-white dark:bg-[#1B2230] text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500'
+                }`}
+              >
+                Members ({members.length})
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {detailTab === 'feed' ? (
+          <div className="space-y-4">
+            {isMember || isOwner ? (
+              <PostComposer
+                defaultScope="community"
+                communityId={activeCommunity.id}
+                communityName={activeCommunity.name}
+              />
+            ) : (
+              <div className="bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 text-xs text-slate-500 flex items-center justify-between gap-3">
+                <span>Join this community to post and collaborate with members.</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setActionError(null);
+                    try {
+                      await toggleCommunityMembership(activeCommunity.id, profile, false);
+                    } catch (err) {
+                      setActionError(
+                        err instanceof Error ? err.message : 'Unable to join community.',
+                      );
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-blue-700 text-white font-semibold shrink-0"
+                >
+                  Join
+                </button>
+              </div>
+            )}
+
+            {commPosts.length === 0 ? (
+              <div className="bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-500">
+                No community posts yet. Start the first conversation!
+              </div>
+            ) : (
+              commPosts.map((p) => (
+                <PostCard
+                  key={p.id}
+                  post={p}
+                  onOpenProfile={onOpenProfile}
+                  onOpenCommunity={onSelectCommunity}
+                />
+              ))
+            )}
+          </div>
+        ) : (
+          <div className="bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800">
+            {members.map((m) => (
+              <div key={m.userId} className="p-4 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => onOpenProfile(m.userId)}
+                  className="flex items-center gap-3 text-left min-w-0"
+                >
+                  <Avatar src={m.avatarUrl} name={m.displayName} size="sm" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">{m.displayName}</p>
+                    <p className="text-xs text-slate-500 truncate">
+                      @{m.username} · <span className="capitalize">{m.role}</span>
+                    </p>
+                  </div>
+                </button>
+                {isOwner && m.userId !== profile.uid && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setActionError(null);
+                      try {
+                        await updateCommunityMemberRole(
+                          activeCommunity.id,
+                          m.userId,
+                          m.role === 'moderator' ? 'member' : 'moderator',
+                        );
+                      } catch (err) {
+                        setActionError(
+                          err instanceof Error ? err.message : 'Unable to update member role.',
+                        );
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium flex items-center gap-1"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>{m.role === 'moderator' ? 'Remove Mod' : 'Make Mod'}</span>
+                  </button>
+                )}
+              </div>
+            ))}
+            {myRole === 'owner' && members.length === 1 && (
+              <p className="p-4 text-xs text-slate-500">
+                Invite classmates from your campus to grow this community.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const filtered = communities.filter((c) => {
+    const matchesCat = categoryFilter === 'All' || c.category === categoryFilter;
+    const q = search.toLowerCase();
+    const matchesSearch =
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      c.description.toLowerCase().includes(q) ||
+      c.college.toLowerCase().includes(q);
+    return matchesCat && matchesSearch;
+  });
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white">
+            Communities
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Clubs, coding circles, placement prep, gaming, music, and college spaces.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
+          className="min-h-[40px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Create community</span>
+        </button>
+      </div>
+
+      <div className="relative">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search communities by topic or college..."
+          className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121722] focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF]"
+        />
+      </div>
+
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {['All', ...COMMUNITY_CATEGORIES].map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            onClick={() => setCategoryFilter(cat)}
+            className={`min-h-[34px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              categoryFilter === cat
+                ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417]'
+                : 'bg-white dark:bg-[#121722] text-slate-600 dark:text-slate-400 border border-slate-900/[0.08] dark:border-white/[0.08] hover:text-[#121417] dark:hover:text-white'
+            }`}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="campus-card rounded-3xl p-10 text-center space-y-2">
+          <Users className="w-6 h-6 text-slate-400 mx-auto" />
+          <p className="text-sm font-semibold">No communities found</p>
+          <p className="text-xs text-slate-500">
+            Create the first student community for your interest or university!
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {filtered.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onSelectCommunity(c.id)}
+              className="group campus-card campus-card-interactive rounded-3xl overflow-hidden text-left flex flex-col"
+            >
+              <div className="relative aspect-[16/9] w-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <img
+                  src={isSafeUrl(c.coverUrl) ? c.coverUrl : CAMPUS_IMAGES.hackathonStudio}
+                  alt={c.name}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
+              </div>
+              <div className="p-4.5 space-y-1.5 flex-1">
+                <h3 className="font-display text-base font-bold text-[#121417] dark:text-white truncate">
+                  {c.name}
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                  {c.description}
+                </p>
+                <p className="text-[11px] text-slate-500 pt-1.5 tabular-nums font-medium">
+                  {c.category}
+                  {c.college ? ` · ${c.college}` : ''} · {c.memberCount}{' '}
+                  {c.memberCount === 1 ? 'member' : 'members'}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Create Community Modal */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleCreate}
+            className="w-full max-w-md bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 my-8"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold">Create a Community</h3>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {formError && <p className="text-xs text-rose-600">{formError}</p>}
+
+            <div>
+              <label className="block text-xs font-medium mb-1">Community Name</label>
+              <input
+                required
+                minLength={2}
+                maxLength={80}
+                value={form.name}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="e.g. Competitive Programming Guild"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1">Category</label>
+              <select
+                value={form.category}
+                onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+              >
+                {COMMUNITY_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1">Description</label>
+              <textarea
+                required
+                rows={3}
+                minLength={4}
+                maxLength={500}
+                value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder="What will students discuss or build together?"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1">College (optional)</label>
+              <input
+                value={form.college}
+                onChange={(e) => setForm((f) => ({ ...f, college: e.target.value }))}
+                placeholder="All campuses"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1.5">Cover Photo</label>
+              <div className="grid grid-cols-4 gap-2">
+                {CURATED_MEDIA_OPTIONS.map((m) => (
+                  <button
+                    key={m.url}
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, coverUrl: m.url }))}
+                    title={m.label}
+                    className={`aspect-[16/10] rounded-lg overflow-hidden border-2 transition-colors ${
+                      form.coverUrl === m.url
+                        ? 'border-blue-600'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                    }`}
+                  >
+                    <img
+                      src={m.url}
+                      alt={m.label}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creating}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-700 text-white disabled:opacity-50"
+              >
+                {creating ? 'Creating...' : 'Create'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

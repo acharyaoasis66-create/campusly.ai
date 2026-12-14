@@ -1,0 +1,790 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  CheckCircle2,
+  ExternalLink,
+  FileText,
+  HelpCircle,
+  MessageSquare,
+  Plus,
+  Search,
+  Send,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { formatRelativeTime, isSafeUrl } from '../lib/constants';
+import {
+  acceptStudyAnswer,
+  addStudyAnswer,
+  addStudyQuestion,
+  addStudyResource,
+  createStudySpace,
+  subscribeStudyAnswers,
+  subscribeStudyQuestions,
+  subscribeStudyResources,
+  subscribeStudyRoomMessages,
+  subscribeStudySpaces,
+  sendStudyRoomMessage,
+} from '../services/firestoreService';
+import type {
+  StudyAnswer,
+  StudyQuestion,
+  StudyResource,
+  StudyRoomMessage,
+  StudySpace,
+} from '../types/campusly';
+
+export function StudyView() {
+  const { profile } = useAuth();
+  const [spaces, setSpaces] = useState<StudySpace[]>([]);
+  const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+
+  const [newSpace, setNewSpace] = useState({
+    subject: '',
+    courseCode: '',
+    title: '',
+    description: '',
+  });
+
+  // Active space tabs
+  const [spaceTab, setSpaceTab] = useState<'resources' | 'qa' | 'room'>('resources');
+  const [resources, setResources] = useState<StudyResource[]>([]);
+  const [questions, setQuestions] = useState<StudyQuestion[]>([]);
+  const [roomMessages, setRoomMessages] = useState<StudyRoomMessage[]>([]);
+
+  // Resource form
+  const [resFormOpen, setResFormOpen] = useState(false);
+  const [resForm, setResForm] = useState({
+    title: '',
+    description: '',
+    type: 'notes' as StudyResource['type'],
+    topic: '',
+    url: '',
+  });
+
+  // Question form
+  const [qFormOpen, setQFormOpen] = useState(false);
+  const [qTitle, setQTitle] = useState('');
+  const [qBody, setQBody] = useState('');
+  const [activeQuestion, setActiveQuestion] = useState<StudyQuestion | null>(null);
+  const [answers, setAnswers] = useState<StudyAnswer[]>([]);
+  const [answerDraft, setAnswerDraft] = useState('');
+
+  // Discussion room input
+  const [roomDraft, setRoomDraft] = useState('');
+  const [creatingSpace, setCreatingSpace] = useState(false);
+  const [spaceFormError, setSpaceFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeStudySpaces(setSpaces);
+  }, []);
+
+  const activeSpace = spaces.find((s) => s.id === selectedSpaceId) || null;
+
+  useEffect(() => {
+    if (!selectedSpaceId) return;
+    const u1 = subscribeStudyResources(selectedSpaceId, setResources);
+    const u2 = subscribeStudyQuestions(selectedSpaceId, setQuestions);
+    const u3 = subscribeStudyRoomMessages(selectedSpaceId, setRoomMessages);
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, [selectedSpaceId]);
+
+  useEffect(() => {
+    if (!selectedSpaceId || !activeQuestion) {
+      setAnswers([]);
+      return;
+    }
+    return subscribeStudyAnswers(selectedSpaceId, activeQuestion.id, setAnswers);
+  }, [selectedSpaceId, activeQuestion]);
+
+  if (!profile) return null;
+
+  const handleCreateSpace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newSpace.subject.trim().length < 2 || newSpace.title.trim().length < 2) {
+      setSpaceFormError('Subject and title must each be at least 2 characters.');
+      return;
+    }
+    setCreatingSpace(true);
+    setSpaceFormError(null);
+    try {
+      const id = await createStudySpace({ creator: profile, ...newSpace });
+      setCreateOpen(false);
+      setNewSpace({ subject: '', courseCode: '', title: '', description: '' });
+      setSelectedSpaceId(id);
+    } catch (err) {
+      setSpaceFormError(err instanceof Error ? err.message : 'Unable to create study space.');
+    } finally {
+      setCreatingSpace(false);
+    }
+  };
+
+  if (activeSpace) {
+    return (
+      <div className="space-y-5">
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedSpaceId(null);
+            setActiveQuestion(null);
+          }}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>All study spaces</span>
+        </button>
+
+        <div className="campus-card rounded-3xl p-5 sm:p-6 space-y-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-mono font-semibold text-[#2553FF] dark:text-[#6E92FF]">
+                {activeSpace.courseCode ? `${activeSpace.courseCode} · ` : ''}
+                {activeSpace.subject}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white tracking-tight mt-0.5">
+                {activeSpace.title}
+              </h1>
+            </div>
+          </div>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{activeSpace.description}</p>
+
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EAE7DF] dark:bg-[#121722] rounded-2xl w-fit">
+            <button
+              type="button"
+              onClick={() => setSpaceTab('resources')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                spaceTab === 'resources'
+                  ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Notes & Resources ({resources.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSpaceTab('qa')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                spaceTab === 'qa'
+                  ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>Q&A ({questions.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSpaceTab('room')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                spaceTab === 'room'
+                  ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Discussion Room</span>
+            </button>
+          </div>
+
+          {actionError && <p className="text-xs text-rose-600">{actionError}</p>}
+        </div>
+
+        {/* Resources Tab */}
+        {spaceTab === 'resources' && (
+          <div className="space-y-4">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setResFormOpen((o) => !o)}
+                className="campus-btn-primary px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Share study resource</span>
+              </button>
+            </div>
+
+            {resFormOpen && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setActionError(null);
+                  if (resForm.title.trim().length < 2) {
+                    setActionError('Resource title must be at least 2 characters.');
+                    return;
+                  }
+                  if (resForm.url.trim() && !isSafeUrl(resForm.url.trim())) {
+                    setActionError('Please enter a valid https:// link or leave the URL blank.');
+                    return;
+                  }
+                  try {
+                    await addStudyResource(activeSpace.id, profile, resForm);
+                    setResForm({ title: '', description: '', type: 'notes', topic: '', url: '' });
+                    setResFormOpen(false);
+                  } catch (err) {
+                    setActionError(
+                      err instanceof Error ? err.message : 'Unable to share study resource.',
+                    );
+                  }
+                }}
+                className="campus-card rounded-3xl p-5 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    required
+                    minLength={2}
+                    value={resForm.title}
+                    onChange={(e) => setResForm((f) => ({ ...f, title: e.target.value }))}
+                    placeholder="Resource title (e.g. Week 4 Lecture Notes)"
+                    className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                  />
+                  <select
+                    value={resForm.type}
+                    onChange={(e) =>
+                      setResForm((f) => ({ ...f, type: e.target.value as StudyResource['type'] }))
+                    }
+                    className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                  >
+                    <option value="notes">Class Notes</option>
+                    <option value="guide">Study Guide</option>
+                    <option value="past_paper">Practice / Past Paper</option>
+                    <option value="link">External Reference</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    value={resForm.topic}
+                    onChange={(e) => setResForm((f) => ({ ...f, topic: e.target.value }))}
+                    placeholder="Topic (e.g. Dynamic Programming)"
+                    className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                  />
+                  <input
+                    type="url"
+                    value={resForm.url}
+                    onChange={(e) => setResForm((f) => ({ ...f, url: e.target.value }))}
+                    placeholder="Document or Drive link (optional)"
+                    className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  value={resForm.description}
+                  onChange={(e) => setResForm((f) => ({ ...f, description: e.target.value }))}
+                  placeholder="Summary or key takeaways..."
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setResFormOpen(false)}
+                    className="px-3.5 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl">
+                    Share
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {resources.length === 0 ? (
+              <div className="campus-card rounded-3xl p-8 text-center text-sm text-slate-500">
+                No study resources shared yet. Upload or link helpful notes for your peers!
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {resources.map((r) => (
+                  <div
+                    key={r.id}
+                    className="campus-card rounded-3xl p-4 sm:p-5 flex items-start justify-between gap-4"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <p className="text-xs text-slate-500 capitalize">
+                        <span className="font-semibold text-[#2553FF] dark:text-[#6E92FF]">
+                          {r.type.replace('_', ' ')}
+                        </span>
+                        {r.topic ? ` · ${r.topic}` : ''} · Shared by {r.authorName}
+                      </p>
+                      <h3 className="text-sm font-bold text-[#121417] dark:text-white">
+                        {r.title}
+                      </h3>
+                      {r.description && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{r.description}</p>
+                      )}
+                    </div>
+                    {isSafeUrl(r.url) && (
+                      <a
+                        href={r.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 px-3 py-1.5 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] text-xs font-semibold flex items-center gap-1 hover:border-[#2553FF] hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors"
+                      >
+                        <span>Open</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Academic Q&A Tab */}
+        {spaceTab === 'qa' && (
+          <div className="space-y-4">
+            {activeQuestion ? (
+              <div className="campus-card rounded-3xl p-5 sm:p-6 space-y-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveQuestion(null)}
+                  className="text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline"
+                >
+                  ← Back to questions
+                </button>
+                <div>
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <span>Asked by {activeQuestion.authorName}</span>
+                    <span>·</span>
+                    <span>{formatRelativeTime(activeQuestion.createdAt)}</span>
+                    {activeQuestion.resolved && (
+                      <>
+                        <span>·</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                          Resolved
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-[#121417] dark:text-white mt-1">
+                    {activeQuestion.title}
+                  </h3>
+                  <p className="text-sm text-slate-700 dark:text-slate-300 mt-2 whitespace-pre-wrap leading-relaxed">
+                    {activeQuestion.body}
+                  </p>
+                </div>
+
+                <div className="border-t border-[#ECEAE3] dark:border-[#1E2433] pt-4 space-y-3">
+                  <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                    Peer Answers ({answers.length})
+                  </h4>
+                  {answers.map((ans) => (
+                    <div
+                      key={ans.id}
+                      className={`p-3.5 rounded-2xl border ${
+                        ans.isAccepted
+                          ? 'border-emerald-500/60 bg-emerald-50/40 dark:bg-emerald-950/20'
+                          : 'border-[#ECEAE3] dark:border-[#1E2433] bg-[#F7F6F2] dark:bg-[#0D111A]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {ans.authorName}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {ans.isAccepted ? (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Accepted
+                            </span>
+                          ) : (
+                            activeQuestion.authorId === profile.uid && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setActionError(null);
+                                  try {
+                                    await acceptStudyAnswer(
+                                      activeSpace.id,
+                                      activeQuestion.id,
+                                      ans.id,
+                                    );
+                                  } catch (err) {
+                                    setActionError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to mark accepted.',
+                                    );
+                                  }
+                                }}
+                                className="text-blue-700 dark:text-blue-400 hover:underline font-medium"
+                              >
+                                Mark accepted
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
+                        {ans.body}
+                      </p>
+                    </div>
+                  ))}
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (answerDraft.trim().length < 2) {
+                        setActionError('Answer must be at least 2 characters.');
+                        return;
+                      }
+                      setActionError(null);
+                      try {
+                        await addStudyAnswer(
+                          activeSpace.id,
+                          activeQuestion.id,
+                          profile,
+                          answerDraft,
+                        );
+                        setAnswerDraft('');
+                      } catch (err) {
+                        setActionError(
+                          err instanceof Error ? err.message : 'Unable to post answer.',
+                        );
+                      }
+                    }}
+                    className="space-y-2 pt-2"
+                  >
+                    <textarea
+                      rows={2}
+                      required
+                      minLength={2}
+                      value={answerDraft}
+                      onChange={(e) => setAnswerDraft(e.target.value)}
+                      placeholder="Write a helpful explanation..."
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        className="campus-btn-primary px-4 py-2 rounded-xl text-xs font-semibold"
+                      >
+                        Post answer
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setQFormOpen((o) => !o)}
+                    className="campus-btn-primary px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Ask a question</span>
+                  </button>
+                </div>
+
+                {qFormOpen && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setActionError(null);
+                      try {
+                        await addStudyQuestion(activeSpace.id, profile, qTitle, qBody);
+                        setQTitle('');
+                        setQBody('');
+                        setQFormOpen(false);
+                      } catch (err) {
+                        setActionError(
+                          err instanceof Error ? err.message : 'Unable to post question.',
+                        );
+                      }
+                    }}
+                    className="campus-card rounded-3xl p-5 space-y-3"
+                  >
+                    <input
+                      required
+                      minLength={4}
+                      value={qTitle}
+                      onChange={(e) => setQTitle(e.target.value)}
+                      placeholder="Question headline"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                    />
+                    <textarea
+                      required
+                      minLength={4}
+                      rows={3}
+                      value={qBody}
+                      onChange={(e) => setQBody(e.target.value)}
+                      placeholder="Describe what you've tried or where you got stuck..."
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setQFormOpen(false)}
+                        className="px-3.5 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl"
+                      >
+                        Post question
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {questions.length === 0 ? (
+                  <div className="campus-card rounded-3xl p-8 text-center text-sm text-slate-500">
+                    No questions asked yet. Post a problem set question for peers to help!
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {questions.map((q) => (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => setActiveQuestion(q)}
+                        className="w-full campus-card-interactive rounded-3xl p-4 sm:p-5 text-left space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                          <span>
+                            {q.authorName} · {formatRelativeTime(q.createdAt)}
+                          </span>
+                          <span className="tabular-nums font-medium">
+                            {q.resolved ? (
+                              <span className="text-emerald-600 dark:text-emerald-400">Resolved · </span>
+                            ) : null}
+                            {q.answersCount} {q.answersCount === 1 ? 'answer' : 'answers'}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-[#121417] dark:text-white">
+                          {q.title}
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                          {q.body}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Live Discussion Room */}
+        {spaceTab === 'room' && (
+          <div className="campus-card rounded-3xl overflow-hidden flex flex-col h-[460px]">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {roomMessages.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-12">
+                  Live study room is open. Say hi and share what you are working on!
+                </p>
+              ) : (
+                roomMessages.map((m) => (
+                  <div key={m.id} className="space-y-0.5">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {m.authorName}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        {formatRelativeTime(m.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-700 dark:text-slate-300">{m.text}</p>
+                  </div>
+                ))
+              )}
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!roomDraft.trim()) return;
+                const text = roomDraft.trim();
+                setRoomDraft('');
+                setActionError(null);
+                try {
+                  await sendStudyRoomMessage(activeSpace.id, profile, text);
+                } catch (err) {
+                  setRoomDraft(text);
+                  setActionError(
+                    err instanceof Error ? err.message : 'Unable to send room message.',
+                  );
+                }
+              }}
+              className="p-3 border-t border-[#ECEAE3] dark:border-[#1E2433] flex items-center gap-2"
+            >
+              <input
+                value={roomDraft}
+                onChange={(e) => setRoomDraft(e.target.value)}
+                placeholder="Message the study room..."
+                className="flex-1 min-h-[42px] px-3.5 py-2 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!roomDraft.trim()}
+                className="campus-btn-primary min-h-[42px] px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <Send className="w-4 h-4" />
+                <span>Send</span>
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const filteredSpaces = spaces.filter((s) => {
+    const q = search.toLowerCase();
+    return (
+      !q ||
+      s.title.toLowerCase().includes(q) ||
+      s.subject.toLowerCase().includes(q) ||
+      s.courseCode.toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white tracking-tight">
+            Study Spaces
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Subject rooms for notes, peer Q&A, and live study sessions—without formal LMS clutter.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
+          className="campus-btn-primary min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" />
+          <span>New study space</span>
+        </button>
+      </div>
+
+      <div className="relative">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by subject, course code (e.g. CS 261), or topic..."
+          className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm rounded-2xl border border-[#E5E3DC] dark:border-[#1E2433] bg-white dark:bg-[#121722] focus:border-[#2553FF] outline-none transition-colors"
+        />
+      </div>
+
+      {filteredSpaces.length === 0 ? (
+        <div className="campus-card rounded-3xl p-10 text-center space-y-2">
+          <BookOpen className="w-6 h-6 text-slate-400 mx-auto" />
+          <p className="text-sm font-semibold text-[#121417] dark:text-white">No study spaces yet</p>
+          <p className="text-xs text-slate-500">
+            Create a space for your next midterm, lab, or study group.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {filteredSpaces.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setSelectedSpaceId(s.id)}
+              className="campus-card-interactive rounded-3xl p-5 text-left space-y-2"
+            >
+              <p className="text-xs font-mono font-semibold text-[#2553FF] dark:text-[#6E92FF]">
+                {s.courseCode ? `${s.courseCode} · ` : ''}
+                {s.subject}
+              </p>
+              <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
+                {s.title}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                {s.description}
+              </p>
+              <p className="text-[11px] text-slate-500 pt-1">Started by {s.creatorName}</p>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {createOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateSpace}
+            className="w-full max-w-md campus-card rounded-3xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-[#121417] dark:text-white">
+                New Study Space
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {spaceFormError && <p className="text-xs text-rose-600">{spaceFormError}</p>}
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                required
+                minLength={2}
+                value={newSpace.subject}
+                onChange={(e) => setNewSpace((s) => ({ ...s, subject: e.target.value }))}
+                placeholder="Subject (e.g. Calculus)"
+                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+              />
+              <input
+                value={newSpace.courseCode}
+                onChange={(e) => setNewSpace((s) => ({ ...s, courseCode: e.target.value }))}
+                placeholder="Course Code (MATH 201)"
+                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+              />
+            </div>
+            <input
+              required
+              minLength={2}
+              value={newSpace.title}
+              onChange={(e) => setNewSpace((s) => ({ ...s, title: e.target.value }))}
+              placeholder="Study Space Title"
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+            />
+            <textarea
+              rows={3}
+              value={newSpace.description}
+              onChange={(e) => setNewSpace((s) => ({ ...s, description: e.target.value }))}
+              placeholder="What topics or exams is this group focusing on?"
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingSpace}
+                className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50"
+              >
+                {creatingSpace ? 'Creating...' : 'Create space'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

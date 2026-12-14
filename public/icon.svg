@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="campuslyBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3561FF" />
+      <stop offset="100%" stop-color="#1E43DB" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#campuslyBg)" />
+  <path
+    d="M342 162A132 132 0 1 0 342 350"
+    stroke="#FFFFFF"
+    stroke-width="62"
+    stroke-linecap="round"
+  />
+  <circle cx="366" cy="256" r="46" fill="#F9632B" />
+</svg>

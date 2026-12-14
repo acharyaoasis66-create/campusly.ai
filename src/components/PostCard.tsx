@@ -1,0 +1,892 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Bookmark,
+  Check,
+  ExternalLink,
+  Flag,
+  Heart,
+  MessageCircle,
+  MoreHorizontal,
+  Pencil,
+  Share2,
+  SmilePlus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { EMPTY_REACTIONS, formatRelativeTime, isSafeUrl, REACTIONS } from '../lib/constants';
+import {
+  addComment,
+  castPollVote,
+  deleteComment,
+  deletePost,
+  editComment,
+  getUserPollVote,
+  getUserPostReaction,
+  likeComment,
+  submitReport,
+  subscribeComments,
+  toggleBookmark,
+  togglePostReaction,
+  updatePostContent,
+} from '../services/firestoreService';
+import type { CommentItem, Post, ReactionCounts, ReactionType } from '../types/campusly';
+import { Avatar } from './Avatar';
+
+interface PostCardProps {
+  post: Post;
+  onOpenProfile: (uid: string) => void;
+  onOpenCommunity?: (communityId: string) => void;
+  onDeleted?: (postId: string) => void;
+}
+
+export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: PostCardProps) {
+  const { profile, bookmarkedPostIds, optimisticToggleBookmark } = useAuth();
+  const [counts, setCounts] = useState<ReactionCounts>(post.reactionCounts || EMPTY_REACTIONS);
+  const [userReaction, setUserReaction] = useState<ReactionType | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const [pollOptions, setPollOptions] = useState(post.pollOptions || []);
+  const [pollTotalVotes, setPollTotalVotes] = useState(post.pollTotalVotes || 0);
+  const [votedOptionId, setVotedOptionId] = useState<string | null>(null);
+
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [comments, setComments] = useState<CommentItem[]>([]);
+  const [commentInput, setCommentInput] = useState('');
+  const [replyTo, setReplyTo] = useState<CommentItem | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingCommentText, setEditingCommentText] = useState('');
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [isEditingPost, setIsEditingPost] = useState(false);
+  const [editContent, setEditContent] = useState(post.content);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('Spam or misleading');
+  const [reportDone, setReportDone] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
+
+  const isAuthor = profile?.uid === post.authorId;
+  const isBookmarked = bookmarkedPostIds.has(post.id);
+
+  useEffect(() => {
+    setCounts(post.reactionCounts || EMPTY_REACTIONS);
+    setPollOptions(post.pollOptions || []);
+    setPollTotalVotes(post.pollTotalVotes || 0);
+  }, [post.reactionCounts, post.pollOptions, post.pollTotalVotes]);
+
+  useEffect(() => {
+    if (!profile) return;
+    let active = true;
+    getUserPostReaction(post.id, profile.uid).then((r) => {
+      if (active) setUserReaction(r);
+    });
+    if (post.type === 'poll') {
+      getUserPollVote(post.id, profile.uid).then((optId) => {
+        if (active) setVotedOptionId(optId);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [post.id, post.type, profile]);
+
+  useEffect(() => {
+    if (!commentsOpen) return;
+    return subscribeComments(post.id, setComments);
+  }, [commentsOpen, post.id]);
+
+  const totalReactions = useMemo(
+    () => Object.values(counts).reduce((sum, val) => sum + (val || 0), 0),
+    [counts],
+  );
+
+  const activeReactionMeta = REACTIONS.find((r) => r.type === userReaction);
+
+  const handleReact = async (type: ReactionType) => {
+    if (!profile) return;
+    setPickerOpen(false);
+    const prevReaction = userReaction;
+    const prevCounts = { ...counts };
+    const nextReaction: ReactionType | null = prevReaction === type ? null : type;
+
+    const nextCounts = { ...counts };
+    if (prevReaction) {
+      nextCounts[prevReaction] = Math.max(0, (nextCounts[prevReaction] || 0) - 1);
+    }
+    if (nextReaction) {
+      nextCounts[nextReaction] = (nextCounts[nextReaction] || 0) + 1;
+    }
+
+    // Immediate optimistic update
+    setUserReaction(nextReaction);
+    setCounts(nextCounts);
+
+    try {
+      await togglePostReaction({
+        post,
+        actor: profile,
+        prevReaction,
+        nextReaction,
+        nextCounts,
+      });
+    } catch {
+      // Rollback on failure
+      setUserReaction(prevReaction);
+      setCounts(prevCounts);
+    }
+  };
+
+  const handleVote = async (optionId: string) => {
+    if (!profile || votedOptionId) return;
+    const prevOpts = pollOptions;
+    const prevTotal = pollTotalVotes;
+
+    setVotedOptionId(optionId);
+    setPollOptions((opts) =>
+      opts.map((o) => (o.id === optionId ? { ...o, votes: o.votes + 1 } : o)),
+    );
+    setPollTotalVotes((t) => t + 1);
+
+    try {
+      await castPollVote(post.id, profile.uid, optionId);
+    } catch {
+      setVotedOptionId(null);
+      setPollOptions(prevOpts);
+      setPollTotalVotes(prevTotal);
+    }
+  };
+
+  const handleBookmark = async () => {
+    if (!profile) return;
+    const wasBookmarked = isBookmarked;
+    optimisticToggleBookmark(post.id);
+    try {
+      await toggleBookmark(profile.uid, post.id, wasBookmarked);
+    } catch {
+      optimisticToggleBookmark(post.id);
+    }
+  };
+
+  const handleSubmitComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !commentInput.trim()) return;
+    const text = commentInput.trim();
+    const targetParent = replyTo;
+    setActionError(null);
+    setCommentInput('');
+    setReplyTo(null);
+    try {
+      await addComment({
+        post,
+        actor: profile,
+        content: text,
+        parentId: targetParent ? targetParent.id : null,
+        parentAuthorId: targetParent ? targetParent.authorId : null,
+        depth: targetParent ? Math.min(2, targetParent.depth + 1) : 0,
+      });
+    } catch (err) {
+      setCommentInput(text);
+      setActionError(err instanceof Error ? err.message : 'Unable to post comment.');
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editContent.trim()) return;
+    setActionError(null);
+    try {
+      await updatePostContent(post.id, { content: editContent });
+      setIsEditingPost(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to save post edits.');
+    }
+  };
+
+  const handleDelete = async () => {
+    setMenuOpen(false);
+    setActionError(null);
+    try {
+      await deletePost(post.id);
+      onDeleted?.(post.id);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to delete post.');
+    }
+  };
+
+  const handleShare = async () => {
+    const shareText = `${post.authorDisplayName} on Campusly: ${post.content.slice(0, 120)}`;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/?post=${post.id}\n${shareText}`);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  // Group nested comments cleanly
+  const topComments = comments.filter((c) => !c.parentId);
+  const repliesByParent = comments.reduce<Record<string, CommentItem[]>>((acc, c) => {
+    if (c.parentId) {
+      acc[c.parentId] = acc[c.parentId] || [];
+      acc[c.parentId].push(c);
+    }
+    return acc;
+  }, {});
+
+  return (
+    <article className="campus-card rounded-3xl p-4 sm:p-5 space-y-3.5">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => onOpenProfile(post.authorId)}
+            className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <Avatar src={post.authorAvatarUrl} name={post.authorDisplayName} size="md" />
+          </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => onOpenProfile(post.authorId)}
+                className="text-sm font-semibold text-slate-900 dark:text-slate-100 hover:underline truncate"
+              >
+                {post.authorDisplayName}
+              </button>
+              <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                @{post.authorUsername}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+              <span>{formatRelativeTime(post.createdAt)}</span>
+              {post.authorCollege && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="truncate max-w-[180px]">{post.authorCollege}</span>
+                </>
+              )}
+              {post.communityName && post.communityId && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCommunity?.(post.communityId!)}
+                    className="font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline"
+                  >
+                    {post.communityName}
+                  </button>
+                </>
+              )}
+              {post.isEdited && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>Edited</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label="Post options"
+            className="min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+
+          {menuOpen && (
+            <div className="absolute right-0 mt-1 w-44 bg-white dark:bg-[#1B2230] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-20 text-xs">
+              {isAuthor && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEditingPost(true);
+                      setEditContent(post.content);
+                      setMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit post
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    className="w-full px-3 py-2 text-left flex items-center gap-2 text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete post
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setReportOpen(true);
+                  setMenuOpen(false);
+                }}
+                className="w-full px-3 py-2 text-left flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                Report post
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Body */}
+      {isEditingPost ? (
+        <div className="space-y-2">
+          <textarea
+            rows={3}
+            value={editContent}
+            onChange={(e) => setEditContent(e.target.value)}
+            className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+          />
+          <div className="flex items-center gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => setIsEditingPost(false)}
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveEdit}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-700 text-white"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-[15px] text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed break-words">
+          {post.content}
+        </p>
+      )}
+
+      {actionError && (
+        <p className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-xl px-3 py-2">
+          {actionError}
+        </p>
+      )}
+
+      {/* Images */}
+      {post.imageUrls && post.imageUrls.length > 0 && (
+        <div
+          className={`grid gap-2 ${
+            post.imageUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+          }`}
+        >
+          {post.imageUrls.map((url, idx) => {
+            if (!isSafeUrl(url)) return null;
+            const spanFull = post.imageUrls.length === 3 && idx === 0;
+            const sizeClass =
+              post.imageUrls.length === 1
+                ? 'max-h-[420px]'
+                : spanFull
+                  ? 'col-span-2 aspect-[16/9]'
+                  : 'aspect-[4/3]';
+            return brokenImages.has(idx) ? (
+              <div
+                key={`${url}_${idx}`}
+                className={`${sizeClass} rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-xs text-slate-500 p-4`}
+              >
+                Image unavailable
+              </div>
+            ) : (
+              <button
+                key={`${url}_${idx}`}
+                type="button"
+                onClick={() => setLightboxUrl(url)}
+                className={`group overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800 ring-1 ring-inset ring-slate-900/[0.06] dark:ring-white/[0.08] ${sizeClass}`}
+              >
+                <img
+                  src={url}
+                  alt={`Post attachment ${idx + 1}`}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  onError={() =>
+                    setBrokenImages((prev) => {
+                      const next = new Set(prev);
+                      next.add(idx);
+                      return next;
+                    })
+                  }
+                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300 ease-out"
+                />
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Link Attachment */}
+      {post.type === 'link' && isSafeUrl(post.linkUrl) && (
+        <a
+          href={post.linkUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0E14] hover:border-blue-500 transition-colors"
+        >
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {post.linkTitle || post.linkUrl}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{post.linkUrl}</p>
+          </div>
+          <ExternalLink className="w-4 h-4 text-slate-400 shrink-0" />
+        </a>
+      )}
+
+      {/* Poll */}
+      {post.type === 'poll' && pollOptions.length > 0 && (
+        <div className="space-y-2 pt-1">
+          {pollOptions.map((opt) => {
+            const pct =
+              pollTotalVotes > 0 ? Math.round(((opt.votes || 0) / pollTotalVotes) * 100) : 0;
+            const isChosen = votedOptionId === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={Boolean(votedOptionId)}
+                onClick={() => handleVote(opt.id)}
+                className={`relative w-full text-left px-4 py-2.5 rounded-2xl border overflow-hidden transition-all ${
+                  isChosen
+                    ? 'border-[#2553FF] dark:border-[#6E92FF]'
+                    : 'border-slate-900/10 dark:border-white/10 hover:border-slate-900/25 dark:hover:border-white/25'
+                }`}
+              >
+                {votedOptionId && (
+                  <div
+                    className={`absolute inset-y-0 left-0 transition-all duration-300 ${
+                      isChosen
+                        ? 'bg-[#2553FF]/14 dark:bg-[#4B74FF]/22'
+                        : 'bg-slate-900/[0.05] dark:bg-white/[0.07]'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                )}
+                <div className="relative flex items-center justify-between gap-2 text-sm">
+                  <span className="font-semibold text-[#121417] dark:text-slate-100 flex items-center gap-1.5">
+                    {isChosen && <Check className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF]" />}
+                    {opt.text}
+                  </span>
+                  {votedOptionId && (
+                    <span className="text-xs font-mono font-medium tabular-nums text-slate-600 dark:text-slate-300">
+                      {pct}%
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            {pollTotalVotes} {pollTotalVotes === 1 ? 'vote' : 'votes'}
+          </p>
+        </div>
+      )}
+
+      {/* Reaction Summary Strip */}
+      {totalReactions > 0 && (
+        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
+          <div className="flex items-center -space-x-1">
+            {REACTIONS.filter((r) => (counts[r.type] || 0) > 0)
+              .slice(0, 4)
+              .map((r) => (
+                <span key={r.type} className="text-sm" aria-hidden="true">
+                  {r.emoji}
+                </span>
+              ))}
+          </div>
+          <span className="tabular-nums">
+            {totalReactions} {totalReactions === 1 ? 'reaction' : 'reactions'}
+          </span>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setCommentsOpen((o) => !o)}
+            className="hover:underline tabular-nums"
+          >
+            {post.commentsCount || 0} {(post.commentsCount || 0) === 1 ? 'comment' : 'comments'}
+          </button>
+        </div>
+      )}
+
+      {/* Action Bar */}
+      <div className="relative flex items-center justify-between gap-1 pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
+        <div
+          className="relative"
+          onMouseEnter={() => setPickerOpen(true)}
+          onMouseLeave={() => setPickerOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => handleReact(userReaction || 'like')}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setPickerOpen((o) => !o);
+            }}
+            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              activeReactionMeta
+                ? `${activeReactionMeta.colorClass} bg-slate-900/[0.05] dark:bg-white/[0.08]`
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
+            }`}
+          >
+            {activeReactionMeta ? (
+              <span className="text-sm">{activeReactionMeta.emoji}</span>
+            ) : (
+              <SmilePlus className="w-4 h-4" />
+            )}
+            <span>{activeReactionMeta ? activeReactionMeta.label : 'React'}</span>
+          </button>
+
+          {pickerOpen && (
+            <div className="absolute bottom-full left-0 mb-2 flex items-center gap-1 p-1.5 rounded-2xl bg-white dark:bg-[#192130] border border-slate-900/10 dark:border-white/12 shadow-2xl z-30">
+              {REACTIONS.map((r) => (
+                <button
+                  key={r.type}
+                  type="button"
+                  title={r.label}
+                  onClick={() => handleReact(r.type)}
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg hover:scale-125 active:scale-95 transition-transform ${
+                    userReaction === r.type ? 'bg-[#EEF2FF] dark:bg-[#1A2542]' : ''
+                  }`}
+                >
+                  {r.emoji}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setCommentsOpen((o) => !o)}
+          className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] flex items-center gap-1.5 transition-colors"
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span className="tabular-nums">Comment ({post.commentsCount || 0})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleBookmark}
+          aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark post'}
+          className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            isBookmarked
+              ? 'text-[#2553FF] dark:text-[#6E92FF] bg-[#EEF2FF] dark:bg-[#1A2542]'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
+          }`}
+        >
+          <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
+          <span className="hidden sm:inline">{isBookmarked ? 'Saved' : 'Save'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleShare}
+          className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] flex items-center gap-1.5 transition-colors"
+        >
+          {copiedShare ? (
+            <Check className="w-4 h-4 text-emerald-600" />
+          ) : (
+            <Share2 className="w-4 h-4" />
+          )}
+          <span className="hidden sm:inline">{copiedShare ? 'Copied' : 'Share'}</span>
+        </button>
+      </div>
+
+      {/* Comments Section */}
+      {commentsOpen && (
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <form onSubmit={handleSubmitComment} className="flex items-center gap-2">
+            <Avatar src={profile?.avatarUrl} name={profile?.displayName || 'Me'} size="xs" />
+            <div className="flex-1 flex items-center gap-2">
+              <input
+                type="text"
+                value={commentInput}
+                onChange={(e) => setCommentInput(e.target.value)}
+                placeholder={
+                  replyTo ? `Replying to @${replyTo.authorUsername}...` : 'Write a comment...'
+                }
+                className="flex-1 min-h-[38px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+              />
+              {replyTo && (
+                <button
+                  type="button"
+                  onClick={() => setReplyTo(null)}
+                  className="text-xs text-slate-400 hover:text-slate-600"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={!commentInput.trim()}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold disabled:opacity-50"
+              >
+                Reply
+              </button>
+            </div>
+          </form>
+
+          {comments.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-1">
+              No comments yet. Start the discussion!
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {topComments.map((c) => {
+                const nested = repliesByParent[c.id] || [];
+                return (
+                  <div key={c.id} className="space-y-2">
+                    <CommentRow
+                      comment={c}
+                      postId={post.id}
+                      currentUid={profile?.uid}
+                      editingId={editingCommentId}
+                      editingText={editingCommentText}
+                      onStartEdit={(item) => {
+                        setEditingCommentId(item.id);
+                        setEditingCommentText(item.content);
+                      }}
+                      onChangeEditText={setEditingCommentText}
+                      onSaveEdit={async (id) => {
+                        await editComment(post.id, id, editingCommentText);
+                        setEditingCommentId(null);
+                      }}
+                      onCancelEdit={() => setEditingCommentId(null)}
+                      onReply={() => setReplyTo(c)}
+                      onOpenProfile={onOpenProfile}
+                    />
+                    {nested.length > 0 && (
+                      <div className="pl-7 sm:pl-9 space-y-2 border-l border-slate-200 dark:border-slate-800 ml-3">
+                        {nested.map((r) => (
+                          <CommentRow
+                            key={r.id}
+                            comment={r}
+                            postId={post.id}
+                            currentUid={profile?.uid}
+                            editingId={editingCommentId}
+                            editingText={editingCommentText}
+                            onStartEdit={(item) => {
+                              setEditingCommentId(item.id);
+                              setEditingCommentText(item.content);
+                            }}
+                            onChangeEditText={setEditingCommentText}
+                            onSaveEdit={async (id) => {
+                              await editComment(post.id, id, editingCommentText);
+                              setEditingCommentId(null);
+                            }}
+                            onCancelEdit={() => setEditingCommentId(null)}
+                            onReply={r.depth < 2 ? () => setReplyTo(r) : undefined}
+                            onOpenProfile={onOpenProfile}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Report Dialog */}
+      {reportOpen && (
+        <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14] space-y-2.5">
+          {reportDone ? (
+            <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-400">
+              <span>Report submitted for review. Thank you for keeping Campusly safe.</span>
+              <button type="button" onClick={() => setReportOpen(false)} className="underline">
+                Close
+              </button>
+            </div>
+          ) : (
+            <>
+              <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Report this post
+              </p>
+              <select
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131822]"
+              >
+                <option>Spam or misleading</option>
+                <option>Harassment or hate speech</option>
+                <option>Academic dishonesty / cheating</option>
+                <option>Inappropriate content</option>
+              </select>
+              <div className="flex items-center gap-2 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(false)}
+                  className="px-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!profile) return;
+                    await submitReport({
+                      reporterId: profile.uid,
+                      targetType: 'post',
+                      targetId: post.id,
+                      reason: reportReason,
+                    });
+                    setReportDone(true);
+                  }}
+                  className="px-3 py-1 text-xs font-semibold rounded-lg bg-rose-600 text-white"
+                >
+                  Submit report
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Image Lightbox */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 bg-black/88 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            aria-label="Close image preview"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Expanded media"
+            referrerPolicy="no-referrer"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </article>
+  );
+}
+
+function CommentRow({
+  comment,
+  postId,
+  currentUid,
+  editingId,
+  editingText,
+  onStartEdit,
+  onChangeEditText,
+  onSaveEdit,
+  onCancelEdit,
+  onReply,
+  onOpenProfile,
+}: {
+  comment: CommentItem;
+  postId: string;
+  currentUid?: string;
+  editingId: string | null;
+  editingText: string;
+  onStartEdit: (c: CommentItem) => void;
+  onChangeEditText: (t: string) => void;
+  onSaveEdit: (id: string) => Promise<void>;
+  onCancelEdit: () => void;
+  onReply?: () => void;
+  onOpenProfile: (uid: string) => void;
+}) {
+  const isOwner = currentUid === comment.authorId;
+  const isEditing = editingId === comment.id;
+
+  return (
+    <div className="flex items-start gap-2.5 text-xs">
+      <button type="button" onClick={() => onOpenProfile(comment.authorId)} className="shrink-0">
+        <Avatar src={comment.authorAvatarUrl} name={comment.authorDisplayName} size="xs" />
+      </button>
+      <div className="flex-1 min-w-0">
+        <div className="bg-slate-50 dark:bg-[#0B0E14] rounded-xl px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenProfile(comment.authorId)}
+              className="font-semibold text-slate-900 dark:text-slate-100 hover:underline truncate"
+            >
+              {comment.authorDisplayName}
+            </button>
+            <span className="text-[11px] text-slate-400 shrink-0">
+              {formatRelativeTime(comment.createdAt)}
+            </span>
+          </div>
+          {isEditing ? (
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <input
+                value={editingText}
+                onChange={(e) => onChangeEditText(e.target.value)}
+                className="flex-1 px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131822]"
+              />
+              <button
+                type="button"
+                onClick={() => onSaveEdit(comment.id)}
+                className="px-2 py-1 rounded bg-blue-700 text-white"
+              >
+                Save
+              </button>
+              <button type="button" onClick={onCancelEdit} className="px-2 py-1 text-slate-500">
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <p className="text-slate-700 dark:text-slate-300 mt-0.5 break-words">{comment.content}</p>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 mt-1 px-1 text-[11px] text-slate-500">
+          <button
+            type="button"
+            onClick={() => likeComment(postId, comment.id)}
+            className="flex items-center gap-1 hover:text-rose-600"
+          >
+            <Heart className="w-3 h-3" />
+            <span className="tabular-nums">{comment.likesCount || 0}</span>
+          </button>
+          {onReply && (
+            <button type="button" onClick={onReply} className="hover:text-blue-600">
+              Reply
+            </button>
+          )}
+          {isOwner && !isEditing && (
+            <>
+              <button type="button" onClick={() => onStartEdit(comment)} className="hover:text-slate-800">
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteComment(postId, comment.id)}
+                className="hover:text-rose-600"
+              >
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

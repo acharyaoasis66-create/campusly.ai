@@ -1,0 +1,6 @@
+{
+  "name": "Campusly",
+  "description": "Your campus. Your people. Your world. A student social platform for college communities, real-time messaging, study collaboration, events, and opportunities.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
