@@ -27,13 +27,20 @@
     color-scheme: dark;
   }
 
-  html, body {
+  html {
     font-family: var(--font-sans);
     background-color: var(--campus-bg);
     color: #121417;
-    overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--campus-bg);
+    color: #121417;
+    overflow-x: clip;
+    min-height: 100%;
   }
 
   html.dark, html.dark body {
@@ -253,10 +260,6 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
-}
-
-html, body {
-  overscroll-behavior-y: contain;
 }
 
 @media (prefers-reduced-motion: reduce) {

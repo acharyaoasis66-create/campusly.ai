@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
+  ExternalLink,
   KeyRound,
   LogOut,
   Monitor,
   Moon,
+  RefreshCw,
+  Send,
   Shield,
   Smartphone,
   Sun,
@@ -12,6 +16,18 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme, type ThemePreference } from '../contexts/ThemeContext';
+import {
+  getBlockedNotificationGuidance,
+  getBrowserNotificationPermission,
+  getNotificationPreferences,
+  isEmbeddedFrame,
+  requestBrowserNotificationPermission,
+  saveNotificationPreferences,
+  sendBrowserNotification,
+  subscribePermissionChanges,
+  triggerInAppAlertPreview,
+  type NotificationPreferences,
+} from '../lib/notifications';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export function SettingsView() {
@@ -32,6 +48,72 @@ export function SettingsView() {
   const [pwMsg, setPwMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [notifPermission, setNotifPermission] = useState(getBrowserNotificationPermission());
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(getNotificationPreferences());
+  const [notifMsg, setNotifMsg] = useState<string | null>(null);
+
+  const embedded = isEmbeddedFrame();
+  const blockedGuidance = getBlockedNotificationGuidance();
+
+  useEffect(() => {
+    const sync = () => {
+      setNotifPrefs(getNotificationPreferences());
+      setNotifPermission(getBrowserNotificationPermission());
+    };
+    window.addEventListener('campusly:notif-prefs-changed', sync);
+    const unsubPerm = subscribePermissionChanges((nextPerm) => {
+      setNotifPermission(nextPerm);
+      if (nextPerm === 'granted') {
+        setNotifPrefs(saveNotificationPreferences({ browserEnabled: true }));
+        setNotifMsg('Device notifications unlocked and enabled on this browser.');
+      }
+    });
+    return () => {
+      window.removeEventListener('campusly:notif-prefs-changed', sync);
+      unsubPerm();
+    };
+  }, []);
+
+  const updateDeviceNotifPref = (patch: Partial<NotificationPreferences>) => {
+    setNotifPrefs(saveNotificationPreferences(patch));
+  };
+
+  const handleToggleBrowserAlerts = async (checked: boolean) => {
+    setNotifMsg(null);
+    if (!checked) {
+      updateDeviceNotifPref({ browserEnabled: false });
+      return;
+    }
+    if (embedded) {
+      updateDeviceNotifPref({ browserEnabled: false });
+      setNotifMsg(blockedGuidance.message);
+      return;
+    }
+    const perm = await requestBrowserNotificationPermission();
+    setNotifPermission(perm);
+    if (perm === 'granted') {
+      updateDeviceNotifPref({ browserEnabled: true });
+      setNotifMsg('Device notifications enabled on this browser.');
+    } else if (perm === 'denied') {
+      updateDeviceNotifPref({ browserEnabled: false });
+      setNotifMsg(blockedGuidance.message);
+    } else if (perm === 'unsupported') {
+      setNotifMsg('This browser does not support OS alerts; in-app banners still work.');
+    }
+  };
+
+  const handleRecheckPermission = () => {
+    const current = getBrowserNotificationPermission();
+    setNotifPermission(current);
+    if (current === 'granted') {
+      updateDeviceNotifPref({ browserEnabled: true });
+      setNotifMsg('Notifications allowed! Device push alerts are now enabled.');
+    } else if (current === 'denied') {
+      setNotifMsg(blockedGuidance.message);
+    } else {
+      void handleToggleBrowserAlerts(true);
+    }
+  };
 
   if (!profile || !authUser) return null;
 
@@ -120,6 +202,160 @@ export function SettingsView() {
           <h2 className="text-sm font-bold text-[#121417] dark:text-white">Campusly App</h2>
         </div>
         <PWAInstallButton variant="settings" />
+      </section>
+
+      {/* Live & Device Notifications */}
+      <section className="campus-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <BellRing className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF]" />
+            <h2 className="text-sm font-bold text-[#121417] dark:text-white">
+              Notifications & Alerts
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              triggerInAppAlertPreview({
+                title: 'Campusly test notification',
+                body: 'Live alerts are active—new DMs, replies, and follows will notify you here.',
+              });
+              if (notifPermission === 'granted' && notifPrefs.browserEnabled) {
+                const ok = await sendBrowserNotification({
+                  title: 'Campusly test notification',
+                  body: 'Device alerts are configured and ready on this device.',
+                  tag: 'campusly-settings-test',
+                });
+                setNotifMsg(
+                  ok
+                    ? 'Test alert delivered to this device and as a live banner.'
+                    : 'Live in-app test banner triggered.',
+                );
+              } else {
+                setNotifMsg('Live in-app test banner triggered.');
+              }
+            }}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#2553FF]/40 transition-colors cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Send test</span>
+          </button>
+        </div>
+
+        {(embedded || notifPermission === 'denied') && notifPermission !== 'granted' && (
+          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] dark:bg-amber-400/[0.08] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-xs font-semibold text-[#121417] dark:text-white">
+                {blockedGuidance.title}
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {blockedGuidance.message}
+              </p>
+            </div>
+            <div className="shrink-0">
+              {blockedGuidance.showOpenFullTab ? (
+                <a
+                  href={typeof window !== 'undefined' ? window.location.href : '/'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <span>Open full tab</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRecheckPermission}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Re-check</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
+          <div>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              Device push alerts
+            </p>
+            <p className="text-xs text-slate-500">
+              Show native phone or desktop notifications when new messages or replies arrive.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={notifPermission === 'granted' && notifPrefs.browserEnabled}
+            onChange={(e) => void handleToggleBrowserAlerts(e.target.checked)}
+            className="w-4 h-4 accent-[#2553FF]"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
+          <div>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              In-app live banners
+            </p>
+            <p className="text-xs text-slate-500">
+              Slide in clickable alerts while you are browsing Campusly.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={notifPrefs.inAppBanners}
+            onChange={(e) => updateDeviceNotifPref({ inAppBanners: e.target.checked })}
+            className="w-4 h-4 accent-[#2553FF]"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
+          <div>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              Alert chime sound
+            </p>
+            <p className="text-xs text-slate-500">
+              Play a soft tone when a new notification arrives.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={notifPrefs.soundEnabled}
+            onChange={(e) => updateDeviceNotifPref({ soundEnabled: e.target.checked })}
+            className="w-4 h-4 accent-[#2553FF]"
+          />
+        </label>
+
+        <div className="pt-2 border-t border-[#ECEAE3] dark:border-[#1E2433] grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5 cursor-pointer">
+            <span className="text-xs font-semibold text-[#121417] dark:text-slate-100">
+              Direct messages
+            </span>
+            <input
+              type="checkbox"
+              checked={notifPrefs.notifyMessages}
+              onChange={(e) => updateDeviceNotifPref({ notifyMessages: e.target.checked })}
+              className="w-4 h-4 accent-[#2553FF]"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5 cursor-pointer">
+            <span className="text-xs font-semibold text-[#121417] dark:text-slate-100">
+              Follows, reactions & replies
+            </span>
+            <input
+              type="checkbox"
+              checked={notifPrefs.notifySocial}
+              onChange={(e) => updateDeviceNotifPref({ notifySocial: e.target.checked })}
+              className="w-4 h-4 accent-[#2553FF]"
+            />
+          </label>
+        </div>
+
+        {notifMsg && (
+          <p className="text-xs font-medium text-[#2553FF] dark:text-[#6E92FF]">{notifMsg}</p>
+        )}
       </section>
 
       {/* Account Info & Privacy */}

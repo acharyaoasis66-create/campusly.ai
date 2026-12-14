@@ -4,12 +4,19 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  Bell,
+  BookOpen,
+  Calendar,
   CheckCircle2,
   Eye,
   EyeOff,
+  Home,
   KeyRound,
+  Lock,
   MailCheck,
+  MessageSquare,
   Moon,
+  Smartphone,
   Sun,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -20,6 +27,89 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 type AuthMode = 'signin' | 'signup' | 'reset';
 type ScreenView = 'landing' | 'auth';
+type TourTabId = 'feed' | 'study' | 'chat' | 'clubs';
+
+const TOUR_TABS: Array<{
+  id: TourTabId;
+  label: string;
+  eyebrow: string;
+  title: string;
+  description: string;
+  points: string[];
+  image: string;
+  imageAlt: string;
+  ctaLabel: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    id: 'feed',
+    label: 'Campus Feed',
+    eyebrow: 'For You · Following · My Campus · Saved',
+    title: 'Your campus pulse without the algorithm noise',
+    description:
+      'Switch between everyone on campus, people you follow, and your own college stream. Post photos, quick polls, and links, double-tap photos to react, and save notes for later.',
+    points: [
+      'Real-time updates as classmates post and reply',
+      'Built-in campus polls with instant live results',
+      'Dedicated Saved tab for bookmarked posts and guides',
+    ],
+    image: CAMPUS_IMAGES.heroQuad,
+    imageAlt: 'Students sharing campus updates on a sunlit university quad',
+    ctaLabel: 'Open your campus feed',
+    Icon: Home,
+  },
+  {
+    id: 'study',
+    label: 'Study Rooms',
+    eyebrow: 'Course Spaces · Notes · Q&A · Focus Timer',
+    title: 'Built for exam week and late-night breakthroughs',
+    description:
+      'Create dedicated rooms by subject or course code. Trade study guides and past papers, ask questions with accepted answers, chat live with classmates, and run Pip’s 25-minute Pomodoro timer.',
+    points: [
+      'Course-organized resources, guides, and past papers',
+      'Peer Q&A threads where authors mark the best answer',
+      'Live room chat plus Pip’s built-in 25m/5m focus timer',
+    ],
+    image: CAMPUS_IMAGES.coffeeStudy,
+    imageAlt: 'Students collaborating with laptops and notebooks in a campus coffee lounge',
+    ctaLabel: 'Start a study room',
+    Icon: BookOpen,
+  },
+  {
+    id: 'chat',
+    label: 'Direct Messages',
+    eyebrow: '1-to-1 Messaging · Read States · Live Alerts',
+    title: 'Fast student DMs that stay on your terms',
+    description:
+      'Message classmates directly with real-time delivery, read indicators, and photo sharing. Control who can start new chats and turn on live phone or desktop notifications.',
+    points: [
+      'Real-time 1-to-1 conversations with photo attachments',
+      'Instant device alerts and clickable in-app banners',
+      'DM privacy toggle: open to all students or people you follow',
+    ],
+    image: CAMPUS_IMAGES.designClub,
+    imageAlt: 'Students talking and collaborating together in a campus studio',
+    ctaLabel: 'Start chatting on Campusly',
+    Icon: MessageSquare,
+  },
+  {
+    id: 'clubs',
+    label: 'Clubs & Events',
+    eyebrow: 'Communities · Campus RSVPs · Opportunity Tracker',
+    title: 'Find your club, show up, and track what comes next',
+    description:
+      'Launch student communities for your dorm, major, or hobby, publish workshops and campus nights with live RSVPs, and track internships, hackathons, and scholarships from saved to accepted.',
+    points: [
+      'Public or private student communities with member roles',
+      'Campus event listings with one-tap Going / Interested RSVPs',
+      'Personal tracker for internships, hackathons, and scholarships',
+    ],
+    image: CAMPUS_IMAGES.designClub,
+    imageAlt: 'Student collective hosting a campus design and builder session',
+    ctaLabel: 'Explore clubs & events',
+    Icon: Calendar,
+  },
+];
 
 export function AuthScreen() {
   const {
@@ -36,6 +126,8 @@ export function AuthScreen() {
 
   const [screen, setScreen] = useState<ScreenView>('landing');
   const [mode, setMode] = useState<AuthMode>('signin');
+  const [tourTab, setTourTab] = useState<TourTabId>('feed');
+  const [claimHandle, setClaimHandle] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -56,14 +148,26 @@ export function AuthScreen() {
     },
   ];
 
-  const openAuth = (nextMode: AuthMode) => {
+  const openAuth = (nextMode: AuthMode, prefilledHandle?: string) => {
     setMode(nextMode);
     setError(null);
     setInfo(null);
+    if (prefilledHandle) {
+      const clean = prefilledHandle.toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 28);
+      if (clean.length >= 3) {
+        setUsername(clean);
+        setInfo(`Claiming @${clean} — finish your student account below.`);
+      }
+    }
     setScreen('auth');
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  };
+
+  const handleClaimSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    openAuth('signup', claimHandle);
   };
 
   const scrollToSection = (sectionId: string) => {
@@ -131,10 +235,11 @@ export function AuthScreen() {
               <input
                 type="password"
                 required
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter new password"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13] text-[#121417] dark:text-white"
+                className="w-full min-h-[46px] px-3.5 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13] text-[#121417] dark:text-white"
               />
             </div>
             <div>
@@ -144,16 +249,17 @@ export function AuthScreen() {
               <input
                 type="password"
                 required
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Repeat new password"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13] text-[#121417] dark:text-white"
+                className="w-full min-h-[46px] px-3.5 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13] text-[#121417] dark:text-white"
               />
             </div>
             <button
               type="submit"
               disabled={busy}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold disabled:opacity-60"
+              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold disabled:opacity-60 cursor-pointer"
             >
               {busy ? 'Updating...' : 'Update password & enter Campusly'}
             </button>
@@ -163,7 +269,7 @@ export function AuthScreen() {
     );
   }
 
-  // Pending email confirmation view (shown when Supabase email confirmation is enabled)
+  // Pending email confirmation view
   if (pendingConfirmationEmail) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F5F0] dark:bg-[#0A0D13] px-4 py-12">
@@ -212,7 +318,7 @@ export function AuthScreen() {
                 setError(null);
                 setInfo('Once you confirm the email link, sign in below.');
               }}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold"
+              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold cursor-pointer"
             >
               Back to sign in
             </button>
@@ -232,7 +338,7 @@ export function AuthScreen() {
                   setBusy(false);
                 }
               }}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors"
+              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
             >
               {busy ? 'Sending...' : 'Resend confirmation email'}
             </button>
@@ -275,15 +381,15 @@ export function AuthScreen() {
     }
   };
 
-  // Dedicated Editorial Auth View (inspired by calm full-bleed student auth flows)
+  // Dedicated Editorial Auth View (Mobile-friendly 16px inputs prevent iOS Safari zoom)
   if (screen === 'auth') {
     return (
       <div className="min-h-screen bg-[#F6F5F0] dark:bg-[#0A0D13] text-[#121417] dark:text-[#F2F4F8] flex flex-col">
-        <header className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 h-20 flex items-center justify-between gap-8 border-b border-slate-900/10 dark:border-white/10">
+        <header className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 h-16 sm:h-20 flex items-center justify-between gap-6 border-b border-slate-900/10 dark:border-white/10">
           <button
             type="button"
             onClick={() => setScreen('landing')}
-            className="font-display text-[26px] font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] font-display text-[24px] sm:text-[26px] font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             campusly<span className="text-[#2553FF] dark:text-[#6E92FF]">.</span>
           </button>
@@ -291,16 +397,16 @@ export function AuthScreen() {
           <button
             type="button"
             onClick={() => setScreen('landing')}
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] inline-flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to home</span>
           </button>
         </header>
 
-        <main className="flex-1 w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-12 sm:py-16 flex items-start justify-center">
-          <div className="w-full max-w-[440px] space-y-7">
-            <div className="space-y-3">
+        <main className="flex-1 w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-10 sm:py-16 flex items-start justify-center animate-campus-fade">
+          <div className="w-full max-w-[440px] space-y-6 sm:space-y-7">
+            <div className="space-y-2.5">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 {mode === 'signin'
                   ? 'Member sign in'
@@ -308,11 +414,10 @@ export function AuthScreen() {
                     ? 'Student registration'
                     : 'Account recovery'}
               </p>
-              <h1 className="font-display text-[clamp(2.4rem,5vw,3.5rem)] font-semibold tracking-[-0.035em] leading-[1.01] text-[#121417] dark:text-white [text-wrap:balance]">
+              <h1 className="font-display text-[clamp(2.25rem,8vw,3.4rem)] font-semibold tracking-[-0.035em] leading-[1.01] text-[#121417] dark:text-white [text-wrap:balance]">
                 {mode === 'signin' ? (
                   <>
-                    Welcome{' '}
-                    <span className="text-[#2553FF] dark:text-[#6E92FF]">back.</span>
+                    Welcome <span className="text-[#2553FF] dark:text-[#6E92FF]">back.</span>
                   </>
                 ) : mode === 'signup' ? (
                   <>
@@ -336,7 +441,7 @@ export function AuthScreen() {
             </div>
 
             {mode !== 'reset' && (
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EAE8DF] dark:bg-[#141A26] border border-slate-900/10 dark:border-white/10">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#EAE8DF] dark:bg-[#141A26] border border-slate-900/10 dark:border-white/10">
                 <button
                   type="button"
                   onClick={() => {
@@ -344,7 +449,7 @@ export function AuthScreen() {
                     setError(null);
                     setInfo(null);
                   }}
-                  className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[42px] rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     mode === 'signin'
                       ? 'bg-white dark:bg-[#1E2738] text-[#121417] dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-[#121417] dark:hover:text-white'
@@ -359,7 +464,7 @@ export function AuthScreen() {
                     setError(null);
                     setInfo(null);
                   }}
-                  className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[42px] rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     mode === 'signup'
                       ? 'bg-white dark:bg-[#1E2738] text-[#121417] dark:text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-[#121417] dark:hover:text-white'
@@ -394,10 +499,11 @@ export function AuthScreen() {
                     <input
                       type="text"
                       required
+                      autoComplete="name"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="Your name"
-                      className="w-full min-h-[46px] px-3.5 py-2.5 text-sm rounded-xl border border-slate-900/15 dark:border-white/15 bg-white dark:bg-[#121722] text-[#121417] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
+                      className="w-full min-h-[48px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/15 dark:border-white/15 bg-white dark:bg-[#121722] text-[#121417] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
                     />
                   </div>
                   <div>
@@ -407,12 +513,13 @@ export function AuthScreen() {
                     <input
                       type="text"
                       required
+                      autoComplete="username"
                       value={username}
                       onChange={(e) =>
                         setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))
                       }
                       placeholder="yourhandle"
-                      className="w-full min-h-[46px] px-3.5 py-2.5 text-sm rounded-xl border border-slate-900/15 dark:border-white/15 bg-white dark:bg-[#121722] text-[#121417] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
+                      className="w-full min-h-[48px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/15 dark:border-white/15 bg-white dark:bg-[#121722] text-[#121417] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
                     />
                   </div>
                 </div>
@@ -425,10 +532,11 @@ export function AuthScreen() {
                 <input
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@university.edu"
-                  className="w-full min-h-[46px] px-3.5 py-2.5 text-sm rounded-xl border border-slate-900/15 dark:border-white/15 bg-white dark:bg-[#121722] text-[#121417] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
+                  className="w-full min-h-[48px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/15 dark:border-white/15 bg-white dark:bg-[#121722] text-[#121417] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
                 />
               </div>
 
@@ -456,16 +564,17 @@ export function AuthScreen() {
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
+                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter password"
-                      className="w-full min-h-[46px] pl-3.5 pr-11 py-2.5 text-sm rounded-xl border border-slate-900/15 dark:border-white/15 bg-white dark:bg-[#121722] text-[#121417] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
+                      className="w-full min-h-[48px] pl-3.5 pr-12 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/15 dark:border-white/15 bg-white dark:bg-[#121722] text-[#121417] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((s) => !s)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white cursor-pointer"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -493,7 +602,7 @@ export function AuthScreen() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[48px] px-5 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                className="w-full min-h-[50px] px-5 py-3 rounded-xl campus-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
               >
                 <span>
                   {busy
@@ -527,22 +636,22 @@ export function AuthScreen() {
           </div>
         </main>
 
-        <footer className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-6 border-t border-slate-900/10 dark:border-white/10 flex items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+        <footer className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-6 border-t border-slate-900/10 dark:border-white/10 flex items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400 pb-safe">
           <span>Made for students, made together.</span>
           <button
             type="button"
             onClick={toggleTheme}
-            className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors cursor-pointer"
           >
             {resolvedTheme === 'dark' ? (
               <>
                 <Sun className="w-3.5 h-3.5" />
-                <span>Light mode</span>
+                <span>Light</span>
               </>
             ) : (
               <>
                 <Moon className="w-3.5 h-3.5" />
-                <span>Dark mode</span>
+                <span>Dark</span>
               </>
             )}
           </button>
@@ -551,92 +660,96 @@ export function AuthScreen() {
     );
   }
 
-  // Full Editorial Landing Page
+  const activeTour = TOUR_TABS.find((t) => t.id === tourTab) || TOUR_TABS[0];
+
+  // Full Editorial Mobile-First & Desktop Landing Page
   return (
     <div className="min-h-screen bg-[#F6F5F0] dark:bg-[#0A0D13] text-[#121417] dark:text-[#F2F4F8] flex flex-col">
       {/* Strict 3-Zone Top Bar */}
-      <header className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 h-20 flex items-center justify-between gap-8 border-b border-slate-900/10 dark:border-white/10">
-        <a
-          href="#commons"
-          onClick={(e) => {
-            e.preventDefault();
-            scrollToSection('commons');
-          }}
-          className="font-display text-[26px] font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap shrink-0"
-        >
-          campusly<span className="text-[#2553FF] dark:text-[#6E92FF]">.</span>
-        </a>
-
-        <nav
-          aria-label="Primary"
-          className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600 dark:text-slate-300"
-        >
+      <header className="sticky top-0 z-30 bg-[#F6F5F0]/90 dark:bg-[#0A0D13]/90 backdrop-blur-md border-b border-slate-900/10 dark:border-white/10">
+        <div className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 h-16 sm:h-20 flex items-center justify-between gap-8">
           <a
             href="#commons"
             onClick={(e) => {
               e.preventDefault();
               scrollToSection('commons');
             }}
-            className="hover:text-[#121417] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            className="font-display text-[24px] sm:text-[26px] font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap shrink-0"
           >
-            Commons
+            campusly<span className="text-[#2553FF] dark:text-[#6E92FF]">.</span>
           </a>
-          <a
-            href="#manifesto"
-            onClick={(e) => {
-              e.preventDefault();
-              scrollToSection('manifesto');
-            }}
-            className="hover:text-[#121417] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-          >
-            Manifesto
-          </a>
-          <a
-            href="#inside"
-            onClick={(e) => {
-              e.preventDefault();
-              scrollToSection('inside');
-            }}
-            className="hover:text-[#121417] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-          >
-            Inside
-          </a>
-          <button
-            type="button"
-            onClick={() => openAuth('signin')}
-            className="hover:text-[#121417] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Log in
-          </button>
-        </nav>
 
-        <div className="shrink-0">
-          <button
-            type="button"
-            onClick={() => openAuth('signup')}
-            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#121417] dark:bg-[#F2F4F8] text-[#F6F5F0] dark:text-[#0A0D13] hover:bg-[#2553FF] dark:hover:bg-[#6E92FF] dark:hover:text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          <nav
+            aria-label="Primary"
+            className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600 dark:text-slate-300"
           >
-            <span>Join Campusly</span>
-            <ArrowUpRight className="w-4 h-4" />
-          </button>
+            <a
+              href="#commons"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('commons');
+              }}
+              className="hover:text-[#121417] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Commons
+            </a>
+            <a
+              href="#tour"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('tour');
+              }}
+              className="hover:text-[#121417] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Tour
+            </a>
+            <a
+              href="#manifesto"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('manifesto');
+              }}
+              className="hover:text-[#121417] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Manifesto
+            </a>
+            <button
+              type="button"
+              onClick={() => openAuth('signin')}
+              className="hover:text-[#121417] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Log in
+            </button>
+          </nav>
+
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={() => openAuth('signup')}
+              className="min-h-[42px] px-4 sm:px-5 py-2 rounded-xl bg-[#121417] dark:bg-[#F2F4F8] text-[#F6F5F0] dark:text-[#0A0D13] hover:bg-[#2553FF] dark:hover:bg-[#6E92FF] dark:hover:text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98] cursor-pointer"
+            >
+              <span>Join Campusly</span>
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="flex-1 w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12">
-        {/* 1. Editorial Hero Split */}
+        {/* 1. Editorial Hero + Instant Handle Claim Bar */}
         <section
           id="commons"
-          className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-stretch py-12 sm:py-16 lg:py-20"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-10 items-stretch py-9 sm:py-14 lg:py-20"
         >
-          <div className="lg:col-span-6 flex flex-col justify-between gap-10">
-            <div className="space-y-6">
+          <div className="lg:col-span-6 flex flex-col justify-between gap-8 sm:gap-10">
+            <div className="space-y-5 sm:space-y-6">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-2">
                 <span>Made for the in-between</span>
                 <span aria-hidden="true">·</span>
                 <span>Student Social Commons</span>
               </p>
 
-              <h1 className="font-display text-[clamp(2.85rem,5.2vw,4.65rem)] font-semibold tracking-[-0.036em] leading-[0.99] text-[#121417] dark:text-white [text-wrap:balance]">
+              <h1 className="font-display text-[clamp(2.55rem,8.4vw,4.7rem)] font-semibold tracking-[-0.038em] leading-[0.97] text-[#121417] dark:text-white [text-wrap:balance]">
                 Your campus.
                 <br />
                 Your people.
@@ -644,71 +757,97 @@ export function AuthScreen() {
                 <span className="text-[#2553FF] dark:text-[#6E92FF]">Your kind of place.</span>
               </h1>
 
-              <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-300 max-w-md leading-[1.75]">
-                Find your circle, share what you are making, and see what is happening around you.
-                Campusly brings together student feeds, study rooms, communities, events, and
-                real-time messaging in one calm place.
+              <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-300 max-w-md leading-[1.72]">
+                Find your circle, trade course notes, join clubs, and message classmates in real
+                time. One calm space built for everyday college life—on your phone and laptop.
               </p>
 
-              <div className="flex flex-wrap items-center gap-6 pt-2">
-                <button
-                  type="button"
-                  onClick={() => openAuth('signup')}
-                  className="min-h-[48px] px-6 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>Make yourself at home</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+              {/* High-Conversion Handle Claim Form */}
+              <form
+                onSubmit={handleClaimSubmit}
+                className="max-w-md rounded-2xl border border-slate-900/14 dark:border-white/15 bg-white dark:bg-[#121722] p-1.5 shadow-sm focus-within:ring-2 focus-within:ring-[#2553FF]/35 focus-within:border-[#2553FF] transition-all"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
+                  <label className="flex-1 flex items-center pl-3 pr-2 min-h-[46px] cursor-text">
+                    <span className="font-mono text-xs sm:text-sm text-slate-400 select-none shrink-0">
+                      campusly/@
+                    </span>
+                    <input
+                      type="text"
+                      value={claimHandle}
+                      onChange={(e) =>
+                        setClaimHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))
+                      }
+                      placeholder="yourhandle"
+                      aria-label="Choose your Campusly handle"
+                      className="w-full bg-transparent text-[16px] sm:text-sm font-semibold text-[#121417] dark:text-white placeholder:text-slate-400/80 placeholder:font-normal focus:outline-none ml-0.5"
+                    />
+                  </label>
 
+                  <button
+                    type="submit"
+                    className="min-h-[46px] px-5 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>Claim handle</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </form>
+
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-0.5">
                 <button
                   type="button"
                   onClick={() => openAuth('signin')}
-                  className="min-h-[44px] text-sm font-semibold text-[#121417] dark:text-[#F2F4F8] border-b border-slate-900/25 dark:border-white/25 hover:border-[#2553FF] hover:text-[#2553FF] dark:hover:border-[#6E92FF] dark:hover:text-[#6E92FF] pb-0.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[40px] text-sm font-semibold text-[#121417] dark:text-[#F2F4F8] border-b border-slate-900/25 dark:border-white/25 hover:border-[#2553FF] hover:text-[#2553FF] dark:hover:border-[#6E92FF] dark:hover:text-[#6E92FF] transition-colors whitespace-nowrap cursor-pointer"
                 >
                   Already a member? Log in
                 </button>
+
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Free for students · Ready in 30 seconds
+                </span>
               </div>
             </div>
 
             <div className="pt-4 border-t border-slate-900/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
               <div className="flex items-center gap-3">
                 <span className="w-6 h-px bg-[#2553FF] dark:bg-[#6E92FF]" aria-hidden="true" />
-                <span>Good people. Shared study rooms. Real campus life.</span>
+                <span>Real-time feeds · Study spaces · Phone-ready PWA</span>
               </div>
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 {resolvedTheme === 'dark' ? (
                   <>
                     <Sun className="w-3.5 h-3.5" />
-                    <span>Light</span>
+                    <span>Preview Light</span>
                   </>
                 ) : (
                   <>
                     <Moon className="w-3.5 h-3.5" />
-                    <span>Dark</span>
+                    <span>Preview Dark</span>
                   </>
                 )}
               </button>
             </div>
           </div>
 
-          {/* Right Column: Layered Campus Scene + Interactive Pip */}
+          {/* Right Column: Tactile Layered Campus Stage + Interactive Pip */}
           <div className="lg:col-span-6 flex">
             <div
               onMouseMove={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
                 const x = (e.clientX - rect.left) / rect.width - 0.5;
                 const y = (e.clientY - rect.top) / rect.height - 0.5;
-                setTilt({ rx: -y * 3.5, ry: x * 4.5 });
+                setTilt({ rx: -y * 3.2, ry: x * 4.2 });
               }}
               onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
               style={{
                 transform: `perspective(1200px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
               }}
-              className="w-full rounded-3xl bg-[#ECEAE2] dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-5 sm:p-6 flex flex-col justify-between gap-5 transition-transform duration-200 ease-out will-change-transform"
+              className="w-full rounded-3xl bg-[#ECEAE2] dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 transition-transform duration-200 ease-out will-change-transform"
             >
               {/* Primary Campus Visual */}
               <div className="relative aspect-[16/10] w-full rounded-2xl overflow-hidden bg-gradient-to-br from-[#2553FF]/15 via-slate-200 to-[#F9632B]/15 dark:from-[#2553FF]/25 dark:via-[#192130] dark:to-[#F9632B]/20">
@@ -721,60 +860,66 @@ export function AuthScreen() {
                     className="w-full h-full object-cover"
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
-                <div className="absolute bottom-4 left-5 right-5 text-white space-y-1">
-                  <p className="text-xs font-medium text-white/80">
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+                <div className="absolute bottom-4 left-4 right-4 sm:bottom-5 sm:left-5 sm:right-5 text-white space-y-1">
+                  <p className="text-[11px] sm:text-xs font-medium text-white/80">
                     The open commons · For You · Following · My Campus
                   </p>
-                  <p className="font-display text-lg sm:text-xl font-semibold leading-snug">
+                  <p className="font-display text-base sm:text-xl font-semibold leading-snug">
                     Golden hour on the quad, club nights & midnight study jams
                   </p>
                 </div>
               </div>
 
-              {/* Architectural Two-Tile Strip (inspired by layered campus scene cards) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Mobile-Swipeable / Desktop 2-Col Quick Preview Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => scrollToSection('inside')}
-                  className="text-left rounded-2xl bg-[#F6F5F0] dark:bg-[#0E131D] border border-slate-900/10 dark:border-white/10 px-4 py-3.5 hover:border-[#2553FF]/45 dark:hover:border-[#6E92FF]/45 transition-colors cursor-pointer"
+                  onClick={() => {
+                    setTourTab('study');
+                    scrollToSection('tour');
+                  }}
+                  className="text-left rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121C] border border-slate-900/10 dark:border-white/10 px-4 py-3.5 hover:border-[#2553FF]/45 dark:hover:border-[#6E92FF]/45 transition-colors cursor-pointer"
                 >
                   <p className="text-xs font-medium text-[#2553FF] dark:text-[#6E92FF]">
                     Ideas in motion
                   </p>
-                  <p className="font-display text-base font-semibold text-[#121417] dark:text-white mt-1">
+                  <p className="font-display text-base font-semibold text-[#121417] dark:text-white mt-0.5">
                     Study together
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    Course spaces, shared notes, Q&A threads, and live study chat.
+                    Course spaces, shared notes, Q&A threads, and 25m focus timers.
                   </p>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => scrollToSection('inside')}
-                  className="text-left rounded-2xl bg-[#F6F5F0] dark:bg-[#0E131D] border border-slate-900/10 dark:border-white/10 px-4 py-3.5 hover:border-[#2553FF]/45 dark:hover:border-[#6E92FF]/45 transition-colors cursor-pointer"
+                  onClick={() => {
+                    setTourTab('clubs');
+                    scrollToSection('tour');
+                  }}
+                  className="text-left rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121C] border border-slate-900/10 dark:border-white/10 px-4 py-3.5 hover:border-[#2553FF]/45 dark:hover:border-[#6E92FF]/45 transition-colors cursor-pointer"
                 >
                   <p className="text-xs font-medium text-[#F9632B] dark:text-[#FF8A5C]">
                     What&apos;s happening
                   </p>
-                  <p className="font-display text-base font-semibold text-[#121417] dark:text-white mt-1">
-                    Clubs & campus life
+                  <p className="font-display text-base font-semibold text-[#121417] dark:text-white mt-0.5">
+                    Clubs, DMs & RSVPs
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    Student collectives, event RSVPs, direct messages, and internships.
+                    Student collectives, campus meetups, live alerts, and internships.
                   </p>
                 </button>
               </div>
 
-              {/* Interactive Pip Stage */}
+              {/* Interactive Pip Companion Strip */}
               <div className="pt-3 border-t border-slate-900/10 dark:border-white/10 flex items-center justify-between gap-4">
                 <div className="min-w-0 space-y-0.5">
                   <p className="text-sm font-semibold text-[#121417] dark:text-white">
-                    Meet Pip, your campus owl
+                    Meet Pip — tap, double-tap flip, or toss
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Tap, drag, or toss Pip across the screen before heading in.
+                    Unlock 5 outfits & Pip&apos;s study Pomodoro timer once you&apos;re inside.
                   </p>
                 </div>
                 <div className="shrink-0 -my-2">
@@ -785,7 +930,113 @@ export function AuthScreen() {
           </div>
         </section>
 
-        {/* 2. Editorial Manifesto ("Room to be all of you.") */}
+        {/* 2. Interactive Feature Tour (Touch-First Tabs + Editorial Showcase) */}
+        <section
+          id="tour"
+          className="border-t border-slate-900/10 dark:border-white/10 pt-8 pb-16 sm:pb-24 space-y-8"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+            <div className="space-y-2 max-w-xl">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Take a quick look inside
+              </p>
+              <h2 className="font-display text-[clamp(2rem,5vw,3.25rem)] font-semibold tracking-[-0.032em] leading-[1.03] text-[#121417] dark:text-white [text-wrap:balance]">
+                Everything campus life needs,{' '}
+                <span className="text-[#2553FF] dark:text-[#6E92FF]">in one calm flow.</span>
+              </h2>
+            </div>
+
+            {/* Horizontal Swipeable Segmented Controls */}
+            <div
+              role="tablist"
+              aria-label="Campusly spaces tour"
+              className="flex items-center gap-1 p-1 rounded-2xl bg-[#EAE8DF] dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 overflow-x-auto no-scrollbar max-w-full"
+            >
+              {TOUR_TABS.map((item) => {
+                const active = item.id === tourTab;
+                const Icon = item.Icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTourTab(item.id)}
+                    className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-white dark:bg-[#1E2738] text-[#121417] dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-[#121417] dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Active Tour Panel */}
+          <div
+            key={activeTour.id}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch animate-campus-fade"
+          >
+            <div className="lg:col-span-7 relative rounded-3xl overflow-hidden border border-slate-900/10 dark:border-white/10 min-h-[260px] sm:min-h-[380px] bg-gradient-to-br from-slate-200 to-slate-300 dark:from-[#161E2E] dark:to-[#0D121C]">
+              {!failedImages[activeTour.id] && (
+                <img
+                  src={activeTour.image}
+                  alt={activeTour.imageAlt}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedImages((prev) => ({ ...prev, [activeTour.id]: true }))
+                  }
+                  className="w-full h-full object-cover"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+              <div className="absolute bottom-5 left-5 right-5 text-white">
+                <p className="text-xs font-medium text-white/80">{activeTour.eyebrow}</p>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-6 sm:p-8 flex flex-col justify-between gap-6">
+              <div className="space-y-4">
+                <p className="text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF]">
+                  {activeTour.label}
+                </p>
+                <h3 className="font-display text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] leading-tight text-[#121417] dark:text-white [text-wrap:balance]">
+                  {activeTour.title}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {activeTour.description}
+                </p>
+
+                <ul className="space-y-2.5 pt-2 border-t border-slate-900/[0.07] dark:border-white/[0.08]">
+                  {activeTour.points.map((pt) => (
+                    <li
+                      key={pt}
+                      className="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-200"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF] shrink-0 mt-0.5" />
+                      <span>{pt}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => openAuth('signup', claimHandle)}
+                className="w-full sm:w-auto self-start min-h-[46px] px-5 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <span>{activeTour.ctaLabel}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Editorial Manifesto ("Room to be all of you.") */}
         <section
           id="manifesto"
           className="border-t border-slate-900/10 dark:border-white/10 pt-8 pb-16 sm:pb-24"
@@ -795,8 +1046,8 @@ export function AuthScreen() {
             <span className="font-mono tabular-nums">01 — 03</span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 items-end gap-8 py-10 sm:py-14">
-            <h2 className="lg:col-span-6 font-display text-[clamp(2.35rem,4.4vw,3.75rem)] font-semibold tracking-[-0.032em] leading-[1.02] text-[#121417] dark:text-white [text-wrap:balance]">
+          <div className="grid grid-cols-1 lg:grid-cols-12 items-end gap-6 sm:gap-8 py-9 sm:py-14">
+            <h2 className="lg:col-span-6 font-display text-[clamp(2.25rem,6vw,3.75rem)] font-semibold tracking-[-0.032em] leading-[1.02] text-[#121417] dark:text-white [text-wrap:balance]">
               Room to be
               <br />
               <span className="text-[#2553FF] dark:text-[#6E92FF]">all of you.</span>
@@ -804,13 +1055,13 @@ export function AuthScreen() {
 
             <p className="lg:col-span-6 lg:pl-10 text-[15px] sm:text-base text-slate-600 dark:text-slate-300 max-w-lg leading-[1.78]">
               Campus is more than lectures and attendance sheets. It is the people you click with,
-              the side projects you care about, and the unscripted moments that turn a school into
-              yours.
+              the late-night projects you care about, and the unscripted moments that turn a school
+              into yours.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 border-t border-slate-900/10 dark:border-white/10 divide-y md:divide-y-0 md:divide-x divide-slate-900/10 dark:divide-white/10">
-            <article className="py-7 md:pr-8 space-y-3">
+            <article className="py-6 sm:py-7 md:pr-8 space-y-2.5">
               <p className="font-mono text-xs font-medium text-[#2553FF] dark:text-[#6E92FF] tabular-nums">
                 01.
               </p>
@@ -823,7 +1074,7 @@ export function AuthScreen() {
               </p>
             </article>
 
-            <article className="py-7 md:px-8 space-y-3">
+            <article className="py-6 sm:py-7 md:px-8 space-y-2.5">
               <p className="font-mono text-xs font-medium text-[#2553FF] dark:text-[#6E92FF] tabular-nums">
                 02.
               </p>
@@ -836,7 +1087,7 @@ export function AuthScreen() {
               </p>
             </article>
 
-            <article className="py-7 md:pl-8 space-y-3">
+            <article className="py-6 sm:py-7 md:pl-8 space-y-2.5">
               <p className="font-mono text-xs font-medium text-[#2553FF] dark:text-[#6E92FF] tabular-nums">
                 03.
               </p>
@@ -851,142 +1102,91 @@ export function AuthScreen() {
           </div>
         </section>
 
-        {/* 3. Asymmetric Editorial Showcase ("Inside Campusly") */}
-        <section
-          id="inside"
-          className="border-t border-slate-900/10 dark:border-white/10 pt-8 pb-16 sm:pb-24 space-y-10"
-        >
+        {/* 4. Mobile & Everyday Craft Highlights */}
+        <section className="border-t border-slate-900/10 dark:border-white/10 pt-8 pb-16 sm:pb-24 space-y-8">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span>Inside Campusly</span>
-            <span>Built for everyday student life</span>
+            <span>Built for phone & desktop</span>
+            <span>Fast, private, installable</span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            {/* Wide Marquee Photo Card */}
-            <div className="lg:col-span-7 relative rounded-3xl overflow-hidden border border-slate-900/10 dark:border-white/10 min-h-[340px] sm:min-h-[420px] bg-gradient-to-br from-slate-200 to-slate-300 dark:from-[#161E2E] dark:to-[#0E131D] flex flex-col justify-end">
-              {!failedImages.coffeeStudy && (
-                <img
-                  src={CAMPUS_IMAGES.coffeeStudy}
-                  alt="Students collaborating over laptops and notebooks in a campus coffee lounge"
-                  referrerPolicy="no-referrer"
-                  onError={() => setFailedImages((prev) => ({ ...prev, coffeeStudy: true }))}
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="rounded-2xl bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-5 space-y-2.5">
+              <Smartphone className="w-5 h-5 text-[#2553FF] dark:text-[#6E92FF]" />
+              <h3 className="font-display text-base font-semibold text-[#121417] dark:text-white">
+                Runs like a native app
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Install to your phone home screen with thumb-zone navigation, slide-up sheets, and
+                double-tap photo hearts.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-5 space-y-2.5">
+              <Bell className="w-5 h-5 text-[#2553FF] dark:text-[#6E92FF]" />
+              <h3 className="font-display text-base font-semibold text-[#121417] dark:text-white">
+                Instant live notifications
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Opt into phone and desktop alerts for new DMs, comments, and followers—with custom
+                category controls.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-5 space-y-2.5">
+              <Lock className="w-5 h-5 text-[#2553FF] dark:text-[#6E92FF]" />
+              <h3 className="font-display text-base font-semibold text-[#121417] dark:text-white">
+                Privacy you control
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Choose open or approval-only private profiles, restrict DMs to people you follow,
+                and block anyone anytime.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-5 space-y-2.5">
+              {resolvedTheme === 'dark' ? (
+                <Sun className="w-5 h-5 text-amber-400" />
+              ) : (
+                <Moon className="w-5 h-5 text-[#2553FF]" />
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
-              <div className="relative z-10 p-6 sm:p-8 text-white max-w-xl space-y-2">
-                <p className="text-xs font-medium text-white/80">
-                  Study Spaces · Peer Notes · Course Q&A
-                </p>
-                <h3 className="font-display text-2xl sm:text-3xl font-semibold leading-tight [text-wrap:balance]">
-                  Built for exam week and midnight study breakthroughs
-                </h3>
-                <p className="text-sm text-white/85 leading-relaxed">
-                  Organize spaces by subject, trade study guides and past papers, mark accepted
-                  answers, and talk live with classmates preparing for the same finals.
-                </p>
-              </div>
-            </div>
-
-            {/* Asymmetric Secondary Editorial Panel */}
-            <div className="lg:col-span-5 rounded-3xl overflow-hidden border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#121722] flex flex-col">
-              <div className="relative aspect-[16/10] w-full bg-gradient-to-br from-[#2553FF]/15 to-[#F9632B]/15 dark:from-[#1B253A] dark:to-[#121722]">
-                {!failedImages.designClub && (
-                  <img
-                    src={CAMPUS_IMAGES.designClub}
-                    alt="Student design and builder collective collaborating together on campus"
-                    referrerPolicy="no-referrer"
-                    onError={() => setFailedImages((prev) => ({ ...prev, designClub: true }))}
-                    className="w-full h-full object-cover"
-                  />
-                )}
-              </div>
-              <div className="p-6 sm:p-7 flex-1 flex flex-col justify-between gap-5">
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Communities · Campus Events · Opportunities
-                  </p>
-                  <h3 className="font-display text-2xl font-semibold text-[#121417] dark:text-white leading-snug">
-                    Clubs, meetups, and what comes next
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Start student-led communities, publish campus workshops and mixers with live
-                    RSVPs, and keep a personal tracker for internships, hackathons, and
-                    scholarships.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => openAuth('signup')}
-                  className="self-start inline-flex items-center gap-1.5 text-sm font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline underline-offset-4 cursor-pointer"
-                >
-                  <span>Start your profile</span>
-                  <ArrowUpRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Clean Hairline Capability Rail */}
-          <div className="grid grid-cols-1 md:grid-cols-3 border-t border-slate-900/10 dark:border-white/10 divide-y md:divide-y-0 md:divide-x divide-slate-900/10 dark:divide-white/10">
-            <div className="py-6 md:pr-8 space-y-1.5">
-              <h4 className="font-display text-base font-semibold text-[#121417] dark:text-white">
-                Real-time direct messaging
-              </h4>
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Start 1-to-1 conversations with live delivery, read states, and photo sharing.
-              </p>
-            </div>
-            <div className="py-6 md:px-8 space-y-1.5">
-              <h4 className="font-display text-base font-semibold text-[#121417] dark:text-white">
-                Privacy on your terms
-              </h4>
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Choose open or private accounts, approve follow requests, and control who can
-                message you.
-              </p>
-            </div>
-            <div className="py-6 md:pl-8 space-y-1.5">
-              <h4 className="font-display text-base font-semibold text-[#121417] dark:text-white">
-                Installable campus app
-              </h4>
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Add Campusly to your phone or desktop for full-screen access with light and dark
-                themes.
+              <h3 className="font-display text-base font-semibold text-[#121417] dark:text-white">
+                Paper-light & obsidian-dark
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Easy on the eyes from 8 AM lectures to 2 AM study sessions—synced automatically
+                across your devices.
               </p>
             </div>
           </div>
         </section>
 
-        {/* 4. Editorial Closing CTA Band */}
+        {/* 5. High-Conversion Editorial Closing Band */}
         <section className="border-t border-slate-900/10 dark:border-white/10 py-14 sm:py-20 flex flex-col lg:flex-row lg:items-end justify-between gap-8">
           <div className="space-y-3 max-w-xl">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
               Open for students
             </p>
-            <h2 className="font-display text-[clamp(2rem,3.8vw,3.1rem)] font-semibold tracking-[-0.03em] leading-[1.05] text-[#121417] dark:text-white [text-wrap:balance]">
+            <h2 className="font-display text-[clamp(2rem,6vw,3.25rem)] font-semibold tracking-[-0.03em] leading-[1.04] text-[#121417] dark:text-white [text-wrap:balance]">
               Ready to step into the commons?
             </h2>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-              Sign up with your email and handle in seconds, set up your campus profile, and make
-              the space yours.
+              Claim your handle in under a minute, meet Pip, and make Campusly your own.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-5 shrink-0">
             <button
               type="button"
-              onClick={() => openAuth('signup')}
-              className="min-h-[48px] px-6 py-2.5 rounded-xl campus-btn-primary text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              onClick={() => openAuth('signup', claimHandle)}
+              className="w-full sm:w-auto min-h-[50px] px-6 py-3 rounded-xl campus-btn-primary text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
-              <span>Create your account</span>
+              <span>Create free account</span>
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => openAuth('signin')}
-              className="min-h-[44px] px-2 text-sm font-semibold text-[#121417] dark:text-[#F2F4F8] hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors whitespace-nowrap cursor-pointer"
+              className="w-full sm:w-auto min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-900/12 dark:border-white/12 sm:border-transparent text-sm font-semibold text-[#121417] dark:text-[#F2F4F8] hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors whitespace-nowrap cursor-pointer"
             >
               Log in
             </button>
@@ -995,7 +1195,7 @@ export function AuthScreen() {
       </main>
 
       {/* Quiet Editorial Footer */}
-      <footer className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-8 border-t border-slate-900/10 dark:border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <footer className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-8 border-t border-slate-900/10 dark:border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-safe">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <a
             href="#commons"
@@ -1016,7 +1216,24 @@ export function AuthScreen() {
           <PWAInstallButton variant="compact" />
           <button
             type="button"
-            onClick={() => openAuth('signup')}
+            onClick={toggleTheme}
+            className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] transition-colors cursor-pointer"
+          >
+            {resolvedTheme === 'dark' ? (
+              <>
+                <Sun className="w-3.5 h-3.5" />
+                <span>Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5" />
+                <span>Dark</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => openAuth('signup', claimHandle)}
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
           >
             <span>Come on in</span>

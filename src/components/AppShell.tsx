@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -22,6 +22,14 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import {
+  getNotificationPreferences,
+  playNotificationChime,
+  sendBrowserNotification,
+  shouldNotifyForItem,
+  syncAppBadgeAndTitle,
+} from '../lib/notifications';
+import {
+  markNotificationRead,
   subscribeConversations,
   subscribeEvents,
   subscribeNotifications,
@@ -79,6 +87,9 @@ export function AppShell() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [upcomingEvents, setUpcomingEvents] = useState<CampusEvent[]>([]);
+  const [liveAlert, setLiveAlert] = useState<NotificationItem | null>(null);
+  const seenNotifIdsRef = useRef<Set<string> | null>(null);
+  const liveAlertTimerRef = useRef<number | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -87,7 +98,7 @@ export function AppShell() {
     }, 2600);
   };
 
-  // Global Cmd+K / Ctrl+K shortcut for Quick Jump Command Palette
+  // Global Cmd+K / Ctrl+K shortcut for Quick Jump Command Palette & preview alert listener
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -95,20 +106,85 @@ export function AppShell() {
         setCommandOpen((o) => !o);
       }
     };
+    const onPreviewAlert = (e: Event) => {
+      const detail = (e as CustomEvent<{ title?: string; body?: string }>).detail;
+      if (!detail) return;
+      const previewItem: NotificationItem = {
+        id: `preview-${Date.now()}`,
+        recipientId: profile?.uid || '',
+        actorId: profile?.uid || '',
+        actorName: profile?.displayName || 'Campusly',
+        actorUsername: profile?.username || 'campusly',
+        actorAvatarUrl: profile?.avatarUrl || '',
+        type: 'comment',
+        title: detail.title || 'Test alert from Campusly',
+        body: detail.body || 'Live in-app alerts are active on this device.',
+        targetId: '',
+        targetType: 'post',
+        isRead: true,
+        createdAt: new Date().toISOString(),
+      };
+      setLiveAlert(previewItem);
+      if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+      liveAlertTimerRef.current = window.setTimeout(() => setLiveAlert(null), 5000);
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    window.addEventListener('campusly:preview-alert', onPreviewAlert);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('campusly:preview-alert', onPreviewAlert);
+    };
+  }, [profile]);
 
   useEffect(() => {
     if (!profile) return;
     setViewedProfileUid((prev) => prev || profile.uid);
+    seenNotifIdsRef.current = null;
     const u1 = subscribeConversations(profile.uid, setConversations);
-    const u2 = subscribeNotifications(profile.uid, setNotifications);
+    const u2 = subscribeNotifications(profile.uid, (items) => {
+      setNotifications(items);
+
+      // Seed seen IDs on first snapshot so login never spams old notifications
+      if (seenNotifIdsRef.current === null) {
+        seenNotifIdsRef.current = new Set(items.map((n) => n.id));
+        return;
+      }
+
+      const freshUnread = items.filter(
+        (n) => !n.isRead && !seenNotifIdsRef.current!.has(n.id),
+      );
+      for (const n of items) {
+        seenNotifIdsRef.current.add(n.id);
+      }
+
+      if (freshUnread.length > 0) {
+        const latest = freshUnread[0];
+        const prefs = getNotificationPreferences();
+        if (shouldNotifyForItem(latest, prefs)) {
+          if (prefs.inAppBanners) {
+            setLiveAlert(latest);
+            if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+            liveAlertTimerRef.current = window.setTimeout(() => setLiveAlert(null), 5000);
+          }
+          if (prefs.soundEnabled) {
+            playNotificationChime();
+          }
+          if (prefs.browserEnabled) {
+            void sendBrowserNotification({
+              title: latest.title,
+              body: latest.body,
+              tag: latest.id,
+            });
+          }
+        }
+      }
+    });
     const u3 = subscribeEvents(setUpcomingEvents);
     return () => {
       u1();
       u2();
       u3();
+      if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
     };
   }, [profile]);
 
@@ -121,6 +197,12 @@ export function AppShell() {
     () => notifications.filter((n) => !n.isRead).length,
     [notifications],
   );
+
+  // Sync browser tab title & installed PWA app badge count
+  useEffect(() => {
+    syncAppBadgeAndTitle(unreadMessagesCount + unreadNotificationsCount);
+    return () => syncAppBadgeAndTitle(0);
+  }, [unreadMessagesCount, unreadNotificationsCount]);
 
   if (!profile) return null;
 
@@ -232,7 +314,7 @@ export function AppShell() {
       {/* Main Responsive Container */}
       <div className="max-w-[1380px] mx-auto px-3 sm:px-6 lg:grid lg:grid-cols-12 lg:gap-8">
         {/* Desktop Left Navigation Rail */}
-        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between sticky top-0 h-screen py-5">
+        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between gap-4 sticky top-0 h-screen overflow-y-auto no-scrollbar py-5">
           <div className="space-y-5">
             <div className="px-2 flex items-center justify-between gap-2">
               <button
@@ -706,6 +788,48 @@ export function AppShell() {
         onOpenCommunity={openCommunity}
         onOpenQuickCompose={() => setQuickComposeOpen(true)}
       />
+
+      {/* Live Clickable In-App Notification Banner */}
+      {liveAlert && (
+        <div
+          role="status"
+          className="fixed top-16 lg:top-5 right-3 left-3 sm:left-auto sm:right-5 sm:w-[360px] z-50 animate-campus-fade"
+        >
+          <div className="bg-white dark:bg-[#161E2E] border border-slate-900/12 dark:border-white/14 rounded-2xl shadow-2xl p-3.5 flex items-start gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (!liveAlert.id.startsWith('preview-')) {
+                  if (!liveAlert.isRead) void markNotificationRead(liveAlert.id).catch(() => {});
+                  handleNotificationTarget(liveAlert);
+                } else {
+                  setRoute('notifications');
+                }
+                setLiveAlert(null);
+              }}
+              className="flex-1 min-w-0 flex items-start gap-3 text-left cursor-pointer"
+            >
+              <Avatar src={liveAlert.actorAvatarUrl} name={liveAlert.actorName} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-[#121417] dark:text-white truncate">
+                  {liveAlert.title}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5 leading-snug">
+                  {liveAlert.body}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLiveAlert(null)}
+              aria-label="Dismiss notification"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#121417] dark:hover:text-white shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Brief Tactile Toast Notification */}
       {toastMessage && (
