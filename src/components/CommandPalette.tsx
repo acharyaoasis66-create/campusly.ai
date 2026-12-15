@@ -6,6 +6,7 @@ import {
   Briefcase,
   Calendar,
   Compass,
+  Flame,
   Home,
   MessageSquare,
   Moon,
@@ -108,6 +109,16 @@ export function CommandPalette({
         Icon: Home,
         run: () => {
           onNavigate('feed');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-quests',
+        label: 'Campusly Quests',
+        hint: 'Mysteries, Brain Rush, Builds & XP',
+        Icon: Flame,
+        run: () => {
+          onNavigate('quests');
           onClose();
         },
       },

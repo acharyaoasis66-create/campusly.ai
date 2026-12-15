@@ -33,6 +33,7 @@ export interface UserProfile {
   academicYear: string;
   interests: string[];
   isPrivate: boolean;
+  isAdmin?: boolean;
   onboardingCompleted: boolean;
   createdAt: TimestampValue;
   updatedAt: TimestampValue;
@@ -203,7 +204,10 @@ export type NotificationType =
   | 'note'
   | 'community'
   | 'opportunity'
-  | 'event';
+  | 'event'
+  | 'quest'
+  | 'quest_invite'
+  | 'call';
 
 export interface NotificationItem {
   id: string;
@@ -355,9 +359,213 @@ export interface EventRsvp {
   createdAt: TimestampValue;
 }
 
+export type QuestCategory =
+  | 'brain_rush'
+  | 'build_something'
+  | 'campus_missions'
+  | 'creative_chaos'
+  | 'career_xp'
+  | 'social_quests'
+  | 'mystery_quests';
+
+export type QuestType = 'solo' | 'team' | 'timed' | 'multi_stage' | 'weekly' | 'event';
+export type QuestDifficulty = 'starter' | 'medium' | 'hard' | 'legendary';
+export type QuestSubmissionMode = 'auto_puzzle' | 'review';
+export type QuestParticipantStatus =
+  | 'saved'
+  | 'joined'
+  | 'in_progress'
+  | 'submitted'
+  | 'completed'
+  | 'rejected';
+
+export interface QuestStage {
+  id: string;
+  title: string;
+  prompt: string;
+  hint?: string;
+  placeholder?: string;
+}
+
+export interface Quest {
+  id: string;
+  slug: string;
+  title: string;
+  tagline: string;
+  description: string;
+  category: QuestCategory;
+  questType: QuestType;
+  difficulty: QuestDifficulty;
+  estimatedMinutes: number;
+  timeLimitMinutes: number | null;
+  xpReward: number;
+  instructions: string[];
+  stages: QuestStage[];
+  submissionMode: QuestSubmissionMode;
+  submissionTypes: string[];
+  minTeamSize: number;
+  maxTeamSize: number;
+  deadline: string | null;
+  isFeatured: boolean;
+  isPublished: boolean;
+  badgeCode: string;
+  badgeLabel: string;
+  creatorId: string | null;
+  participantsCount: number;
+  completionsCount: number;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
+}
+
+export interface QuestParticipant {
+  questId: string;
+  userId: string;
+  status: QuestParticipantStatus;
+  teamId: string | null;
+  completedStageIds: string[];
+  startedAt: TimestampValue;
+  completedAt: TimestampValue;
+  updatedAt: TimestampValue;
+}
+
+export interface QuestTeamMember {
+  teamId: string;
+  questId: string;
+  userId: string;
+  displayName: string;
+  username: string;
+  avatarUrl: string;
+  role: 'leader' | 'member';
+  joinedAt: TimestampValue;
+}
+
+export interface QuestTeam {
+  id: string;
+  questId: string;
+  name: string;
+  leaderId: string;
+  inviteCode: string;
+  createdAt: TimestampValue;
+  members: QuestTeamMember[];
+}
+
+export type QuestSubmissionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface QuestSubmission {
+  id: string;
+  questId: string;
+  userId: string;
+  teamId: string | null;
+  authorDisplayName: string;
+  authorUsername: string;
+  authorAvatarUrl: string;
+  summary: string;
+  artifactUrl: string;
+  mediaUrl: string;
+  fileUrl: string;
+  fileName: string;
+  status: QuestSubmissionStatus;
+  reviewerId: string | null;
+  reviewFeedback: string;
+  reviewedAt: TimestampValue;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
+}
+
+export interface QuestBadge {
+  code: string;
+  label: string;
+  questId: string;
+  awardedAt: string;
+}
+
+export interface QuestXpEntry {
+  id: string;
+  userId: string;
+  questId: string;
+  xpAmount: number;
+  reason: string;
+  badgeCode: string;
+  badgeLabel: string;
+  awardedAt: TimestampValue;
+}
+
+export interface UserQuestStats {
+  userId: string;
+  totalXp: number;
+  completedCount: number;
+  level: number;
+  badges: QuestBadge[];
+  showOnLeaderboard: boolean;
+  updatedAt: TimestampValue;
+}
+
+export interface QuestLeaderboardEntry {
+  userId: string;
+  displayName: string;
+  username: string;
+  avatarUrl: string;
+  college: string;
+  xp: number;
+  completedCount: number;
+  level: number;
+  badgesCount: number;
+}
+
+export interface FriendQuestActivity {
+  userId: string;
+  displayName: string;
+  username: string;
+  avatarUrl: string;
+  questId: string;
+  questTitle: string;
+  status: QuestParticipantStatus;
+  updatedAt: TimestampValue;
+}
+
+export type CallStatus =
+  | 'ringing'
+  | 'connecting'
+  | 'connected'
+  | 'declined'
+  | 'missed'
+  | 'busy'
+  | 'ended'
+  | 'failed';
+
+export interface CallSession {
+  id: string;
+  conversationId: string;
+  callerId: string;
+  calleeId: string;
+  callerName: string;
+  callerAvatarUrl: string;
+  calleeName: string;
+  calleeAvatarUrl: string;
+  status: CallStatus;
+  endedReason: string;
+  createdAt: TimestampValue;
+  answeredAt: TimestampValue;
+  endedAt: TimestampValue;
+  expiresAt: TimestampValue;
+}
+
+export type CallSignalType = 'offer' | 'answer' | 'ice' | 'hangup';
+
+export interface CallSignal {
+  id: string;
+  callId: string;
+  senderId: string;
+  recipientId: string;
+  signalType: CallSignalType;
+  payload: Record<string, unknown>;
+  createdAt: TimestampValue;
+}
+
 export type AppRoute =
   | 'feed'
   | 'explore'
+  | 'quests'
   | 'messages'
   | 'communities'
   | 'study'
@@ -366,3 +574,4 @@ export type AppRoute =
   | 'notifications'
   | 'profile'
   | 'settings';
+

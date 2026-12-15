@@ -17,6 +17,7 @@ import {
   MoreHorizontal,
   Paperclip,
   Pencil,
+  Phone,
   Pin,
   PinOff,
   RotateCcw,
@@ -26,6 +27,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useAudioCall } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import { supabase } from '../lib/supabase';
@@ -35,6 +37,7 @@ import {
   ensureConversation,
   fetchAllProfiles,
   fetchOlderMessages,
+  markConversationNotificationsRead,
   markConversationRead,
   sendDirectMessage,
   subscribeConversationMessages,
@@ -178,6 +181,7 @@ export function MessagesView({
   onOpenProfile,
 }: MessagesViewProps) {
   const { profile } = useAuth();
+  const { startCall, activeCall } = useAudioCall();
   const [searchQuery, setSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<'all' | 'unread'>('all');
   const [convPrefs, setConvPrefs] = useState<Record<string, ConversationUserPref>>({});
@@ -365,9 +369,11 @@ export function MessagesView({
     return unsub;
   }, [activeConversationId]);
 
-  // Clear unread count & mark incoming messages read when viewing
+  // Clear unread count, message read receipts, & matching message notifications when viewing
   useEffect(() => {
-    if (!activeConversationId || !profile || serverMessages.length === 0) return;
+    if (!activeConversationId || !profile) return;
+    void markConversationNotificationsRead(activeConversationId, profile.uid);
+    if (serverMessages.length === 0) return;
     const unreadIds = serverMessages
       .filter((m) => m.senderId !== profile.uid && !m.readBy?.includes(profile.uid))
       .map((m) => m.id);
@@ -989,8 +995,28 @@ export function MessagesView({
                 </button>
               </div>
 
-              {/* Pin & Mute Thread Controls */}
+              {/* Audio Call, Pin & Mute Thread Controls */}
               <div className="relative flex items-center gap-1 shrink-0">
+                {peerId && (
+                  <button
+                    type="button"
+                    disabled={Boolean(activeCall)}
+                    onClick={() =>
+                      void startCall({
+                        conversationId: activeConv.id,
+                        peerId,
+                        peerName: peerProfile?.displayName || 'Student',
+                        peerAvatarUrl: peerProfile?.avatarUrl || '',
+                      })
+                    }
+                    title={activeCall ? 'Call already in progress' : 'Start free audio call'}
+                    aria-label={`Audio call ${peerProfile?.displayName || 'student'}`}
+                    className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#2553FF]/10 hover:bg-[#2553FF]/18 text-[#2553FF] dark:text-[#7898FF] disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span className="hidden lg:inline text-xs font-semibold">Call</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleTogglePref(activeConv.id, 'isPinned')}

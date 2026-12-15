@@ -42,11 +42,271 @@ function makeId(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
+export interface LiveProfileSnapshot {
+  uid: string;
+  displayName: string;
+  username: string;
+  avatarUrl: string;
+}
+
+const profileIdentityListeners = new Set<() => void>();
+let sharedProfilesChannel: ReturnType<typeof supabase.channel> | null = null;
+
+function ensureProfilesRealtimeBus() {
+  if (sharedProfilesChannel) return;
+  sharedProfilesChannel = supabase
+    .channel('campusly_live_profiles_identity')
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, () => {
+      for (const listener of profileIdentityListeners) {
+        listener();
+      }
+    })
+    .subscribe();
+}
+
+export function onProfileIdentityChange(listener: () => void): Unsubscribe {
+  ensureProfilesRealtimeBus();
+  profileIdentityListeners.add(listener);
+  return () => {
+    profileIdentityListeners.delete(listener);
+  };
+}
+
+export function emitLocalProfileIdentityChange(): void {
+  for (const listener of profileIdentityListeners) {
+    listener();
+  }
+}
+
+export async function fetchLiveProfileSnapshots(
+  userIds: string[],
+): Promise<Map<string, LiveProfileSnapshot>> {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  const map = new Map<string, LiveProfileSnapshot>();
+  if (uniqueIds.length === 0) return map;
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, display_name, username, avatar_url')
+    .in('id', uniqueIds.slice(0, 150));
+
+  if (error || !data) return map;
+  for (const row of data) {
+    map.set(String(row.id), {
+      uid: String(row.id),
+      displayName: row.display_name || 'Campus Student',
+      username: row.username || '',
+      avatarUrl: row.avatar_url || '',
+    });
+  }
+  return map;
+}
+
+async function hydratePostsWithLiveProfiles(posts: Post[]): Promise<Post[]> {
+  if (posts.length === 0) return posts;
+  const live = await fetchLiveProfileSnapshots(posts.map((p) => p.authorId));
+  if (live.size === 0) return posts;
+  return posts.map((post) => {
+    const p = live.get(post.authorId);
+    if (!p) return post;
+    return {
+      ...post,
+      authorAvatarUrl: p.avatarUrl,
+      authorDisplayName: p.displayName,
+      authorUsername: p.username,
+    };
+  });
+}
+
+async function hydrateCommentsWithLiveProfiles(items: CommentItem[]): Promise<CommentItem[]> {
+  if (items.length === 0) return items;
+  const live = await fetchLiveProfileSnapshots(items.map((c) => c.authorId));
+  if (live.size === 0) return items;
+  return items.map((c) => {
+    const p = live.get(c.authorId);
+    if (!p) return c;
+    return {
+      ...c,
+      authorAvatarUrl: p.avatarUrl,
+      authorDisplayName: p.displayName,
+      authorUsername: p.username,
+    };
+  });
+}
+
+async function hydrateConversationsWithLiveProfiles(
+  conversations: Conversation[],
+): Promise<Conversation[]> {
+  if (conversations.length === 0) return conversations;
+  const allIds: string[] = [];
+  for (const c of conversations) {
+    for (const id of c.participantIds) allIds.push(id);
+  }
+  const live = await fetchLiveProfileSnapshots(allIds);
+  if (live.size === 0) return conversations;
+
+  return conversations.map((conv) => {
+    const nextProfiles: Record<string, ParticipantMiniProfile> = {
+      ...(conv.participantProfiles || {}),
+    };
+    for (const pid of conv.participantIds) {
+      const p = live.get(pid);
+      if (p) {
+        nextProfiles[pid] = {
+          displayName: p.displayName,
+          username: p.username,
+          avatarUrl: p.avatarUrl,
+        };
+      }
+    }
+    return { ...conv, participantProfiles: nextProfiles };
+  });
+}
+
+async function hydrateNotificationsWithLiveProfiles(
+  items: NotificationItem[],
+): Promise<NotificationItem[]> {
+  if (items.length === 0) return items;
+  const live = await fetchLiveProfileSnapshots(items.map((n) => n.actorId));
+  if (live.size === 0) return items;
+  return items.map((n) => {
+    const p = live.get(n.actorId);
+    if (!p) return n;
+    return {
+      ...n,
+      actorAvatarUrl: p.avatarUrl,
+      actorName: p.displayName,
+      actorUsername: p.username,
+    };
+  });
+}
+
+async function hydrateStoriesWithLiveProfiles(stories: StoryItem[]): Promise<StoryItem[]> {
+  if (stories.length === 0) return stories;
+  const live = await fetchLiveProfileSnapshots(stories.map((s) => s.authorId));
+  if (live.size === 0) return stories;
+  return stories.map((s) => {
+    const p = live.get(s.authorId);
+    if (!p) return s;
+    return {
+      ...s,
+      authorAvatarUrl: p.avatarUrl,
+      authorDisplayName: p.displayName,
+      authorUsername: p.username,
+    };
+  });
+}
+
+async function hydrateStoryViewsWithLiveProfiles(views: StoryView[]): Promise<StoryView[]> {
+  if (views.length === 0) return views;
+  const live = await fetchLiveProfileSnapshots(views.map((v) => v.viewerId));
+  if (live.size === 0) return views;
+  return views.map((v) => {
+    const p = live.get(v.viewerId);
+    if (!p) return v;
+    return {
+      ...v,
+      viewerAvatarUrl: p.avatarUrl,
+      viewerName: p.displayName,
+      viewerUsername: p.username,
+    };
+  });
+}
+
+async function hydrateNotesWithLiveProfiles(notes: CampusNote[]): Promise<CampusNote[]> {
+  if (notes.length === 0) return notes;
+  const live = await fetchLiveProfileSnapshots(notes.map((n) => n.authorId));
+  if (live.size === 0) return notes;
+  return notes.map((n) => {
+    const p = live.get(n.authorId);
+    if (!p) return n;
+    return {
+      ...n,
+      authorAvatarUrl: p.avatarUrl,
+      authorDisplayName: p.displayName,
+      authorUsername: p.username,
+    };
+  });
+}
+
+async function hydrateCommunityMembersWithLiveProfiles(
+  members: CommunityMember[],
+): Promise<CommunityMember[]> {
+  if (members.length === 0) return members;
+  const live = await fetchLiveProfileSnapshots(members.map((m) => m.userId));
+  if (live.size === 0) return members;
+  return members.map((m) => {
+    const p = live.get(m.userId);
+    if (!p) return m;
+    return {
+      ...m,
+      avatarUrl: p.avatarUrl,
+      displayName: p.displayName,
+      username: p.username,
+    };
+  });
+}
+
+/**
+ * Best-effort client-side fallback propagation for a user's own denormalized rows
+ * (complements the server-side AFTER UPDATE trigger in 20261215_sync_profile_avatar_everywhere.sql).
+ */
+export async function propagateOwnProfileIdentity(updated: UserProfile): Promise<void> {
+  const uid = updated.uid;
+  const authorPatch = {
+    author_avatar_url: updated.avatarUrl || '',
+    author_display_name: updated.displayName,
+    author_username: updated.username,
+  };
+
+  await Promise.allSettled([
+    supabase.from('posts').update(authorPatch).eq('author_id', uid),
+    supabase.from('post_comments').update(authorPatch).eq('author_id', uid),
+    supabase.from('stories').update(authorPatch).eq('author_id', uid),
+    supabase.from('notes').update(authorPatch).eq('author_id', uid),
+    supabase
+      .from('community_members')
+      .update({
+        avatar_url: updated.avatarUrl || '',
+        display_name: updated.displayName,
+        username: updated.username,
+      })
+      .eq('user_id', uid),
+    (async () => {
+      const { data: convs } = await supabase
+        .from('conversations')
+        .select('id, participant_profiles')
+        .contains('participant_ids', [uid])
+        .limit(60);
+      if (!convs || convs.length === 0) return;
+      await Promise.allSettled(
+        convs.map((c) => {
+          const nextProfiles = {
+            ...((c.participant_profiles || {}) as Record<string, ParticipantMiniProfile>),
+            [uid]: {
+              displayName: updated.displayName,
+              username: updated.username,
+              avatarUrl: updated.avatarUrl || '',
+            },
+          };
+          return supabase
+            .from('conversations')
+            .update({ participant_profiles: nextProfiles })
+            .eq('id', c.id);
+        }),
+      );
+    })(),
+  ]);
+
+  emitLocalProfileIdentityChange();
+}
+
 function subscribeTable(
   channelName: string,
   table: string,
   filter: string | undefined,
   fetcher: () => Promise<void>,
+  refreshOnProfileChange = false,
 ): Unsubscribe {
   let active = true;
   const safeFetch = () => {
@@ -70,8 +330,11 @@ function subscribeTable(
   }
   channel.subscribe();
 
+  const unsubProfile = refreshOnProfileChange ? onProfileIdentityChange(safeFetch) : null;
+
   return () => {
     active = false;
+    unsubProfile?.();
     void supabase.removeChannel(channel);
   };
 }
@@ -94,6 +357,7 @@ export function mapProfile(row: any): UserProfile {
     academicYear: row.academic_year || '',
     interests: Array.isArray(row.interests) ? row.interests : [],
     isPrivate: Boolean(row.is_private),
+    isAdmin: Boolean(row.is_admin),
     onboardingCompleted: Boolean(row.onboarding_completed),
     createdAt: row.created_at ?? null,
     updatedAt: row.updated_at ?? null,
@@ -561,17 +825,23 @@ export function subscribeNotifications(
   uid: string,
   onData: (items: NotificationItem[]) => void,
 ): Unsubscribe {
-  return subscribeTable(`notifications_${uid}`, 'notifications', `recipient_id=eq.${uid}`, async () => {
-    const { data, error } = await supabase
-      .from('notifications')
-      .select('*')
-      .eq('recipient_id', uid)
-      .order('created_at', { ascending: false })
-      .limit(50);
-    if (!error && data) {
-      onData(data.map(mapNotification));
-    }
-  });
+  return subscribeTable(
+    `notifications_${uid}`,
+    'notifications',
+    `recipient_id=eq.${uid}`,
+    async () => {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('recipient_id', uid)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (!error && data) {
+        onData(await hydrateNotificationsWithLiveProfiles(data.map(mapNotification)));
+      }
+    },
+    true,
+  );
 }
 
 export async function markNotificationRead(notificationId: string): Promise<void> {
@@ -812,7 +1082,7 @@ export async function fetchFeedPosts(options: {
 
   const { data, error } = await q;
   if (error) throw new Error(formatSupabaseError(error, 'Unable to load posts.'));
-  const posts = (data || []).map(mapPost);
+  const posts = await hydratePostsWithLiveProfiles((data || []).map(mapPost));
   const lastDoc = posts.length > 0 ? String(posts[posts.length - 1].createdAt || '') || null : null;
   return { posts, lastDoc };
 }
@@ -834,9 +1104,10 @@ export function subscribeRecentPosts(
       }
       const { data, error } = await q;
       if (!error && data) {
-        onData(data.map(mapPost));
+        onData(await hydratePostsWithLiveProfiles(data.map(mapPost)));
       }
     },
+    true,
   );
 }
 
@@ -932,21 +1203,27 @@ export async function fetchBookmarkedPosts(postIds: string[]): Promise<Post[]> {
     .in('id', postIds.slice(0, 30))
     .order('created_at', { ascending: false });
   if (error) throw new Error(formatSupabaseError(error, 'Unable to load saved posts.'));
-  return (data || []).map(mapPost);
+  return hydratePostsWithLiveProfiles((data || []).map(mapPost));
 }
 
 export function subscribeComments(postId: string, onData: (items: CommentItem[]) => void): Unsubscribe {
-  return subscribeTable(`comments_${postId}`, 'post_comments', `post_id=eq.${postId}`, async () => {
-    const { data, error } = await supabase
-      .from('post_comments')
-      .select('*')
-      .eq('post_id', postId)
-      .order('created_at', { ascending: true })
-      .limit(100);
-    if (!error && data) {
-      onData(data.map(mapComment));
-    }
-  });
+  return subscribeTable(
+    `comments_${postId}`,
+    'post_comments',
+    `post_id=eq.${postId}`,
+    async () => {
+      const { data, error } = await supabase
+        .from('post_comments')
+        .select('*')
+        .eq('post_id', postId)
+        .order('created_at', { ascending: true })
+        .limit(100);
+      if (!error && data) {
+        onData(await hydrateCommentsWithLiveProfiles(data.map(mapComment)));
+      }
+    },
+    true,
+  );
 }
 
 export async function addComment(input: {
@@ -1106,17 +1383,23 @@ export function subscribeConversations(
   uid: string,
   onData: (items: Conversation[]) => void,
 ): Unsubscribe {
-  return subscribeTable(`conversations_${uid}`, 'conversations', undefined, async () => {
-    const { data, error } = await supabase
-      .from('conversations')
-      .select('*')
-      .contains('participant_ids', [uid])
-      .order('updated_at', { ascending: false })
-      .limit(50);
-    if (!error && data) {
-      onData(data.map(mapConversation));
-    }
-  });
+  return subscribeTable(
+    `conversations_${uid}`,
+    'conversations',
+    undefined,
+    async () => {
+      const { data, error } = await supabase
+        .from('conversations')
+        .select('*')
+        .contains('participant_ids', [uid])
+        .order('updated_at', { ascending: false })
+        .limit(50);
+      if (!error && data) {
+        onData(await hydrateConversationsWithLiveProfiles(data.map(mapConversation)));
+      }
+    },
+    true,
+  );
 }
 
 export function subscribeConversationMessages(
@@ -1349,16 +1632,37 @@ export async function updateConversationPref(
   if (error) throw new Error(formatSupabaseError(error, 'Unable to update conversation preference.'));
 }
 
+export async function markConversationNotificationsRead(
+  conversationId: string,
+  uid: string,
+): Promise<void> {
+  if (!conversationId || !uid) return;
+  const { error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('recipient_id', uid)
+    .eq('target_type', 'conversation')
+    .eq('target_id', conversationId)
+    .eq('type', 'message')
+    .eq('is_read', false);
+  if (error) {
+    console.warn('Mark conversation notifications read skipped:', error.message);
+  }
+}
+
 export async function markConversationRead(
   conversationId: string,
-  _uid: string,
+  uid: string,
   _unreadMessageIds: string[],
 ): Promise<void> {
-  const { error } = await supabase.rpc('mark_conversation_read', {
-    p_conversation_id: conversationId,
-  });
-  if (error) {
-    console.warn('Mark conversation read skipped:', error.message);
+  const [rpcRes] = await Promise.all([
+    supabase.rpc('mark_conversation_read', {
+      p_conversation_id: conversationId,
+    }),
+    markConversationNotificationsRead(conversationId, uid),
+  ]);
+  if (rpcRes.error) {
+    console.warn('Mark conversation read skipped:', rpcRes.error.message);
   }
 }
 
@@ -1458,9 +1762,10 @@ export function subscribeCommunityMembers(
         .order('joined_at', { ascending: true })
         .limit(100);
       if (!error && data) {
-        onData(data.map(mapCommunityMember));
+        onData(await hydrateCommunityMembersWithLiveProfiles(data.map(mapCommunityMember)));
       }
     },
+    true,
   );
 }
 
@@ -1851,17 +2156,23 @@ export async function getUserEventRsvp(eventId: string, uid: string): Promise<Ev
 // Stories (24-Hour Ephemeral Image & Video Stories)
 // ============================================================================
 export function subscribeActiveStories(onData: (stories: StoryItem[]) => void): Unsubscribe {
-  return subscribeTable('stories_active', 'stories', undefined, async () => {
-    const { data, error } = await supabase
-      .from('stories')
-      .select('*')
-      .gt('expires_at', new Date().toISOString())
-      .order('created_at', { ascending: true })
-      .limit(120);
-    if (!error && data) {
-      onData(data.map(mapStory));
-    }
-  });
+  return subscribeTable(
+    'stories_active',
+    'stories',
+    undefined,
+    async () => {
+      const { data, error } = await supabase
+        .from('stories')
+        .select('*')
+        .gt('expires_at', new Date().toISOString())
+        .order('created_at', { ascending: true })
+        .limit(120);
+      if (!error && data) {
+        onData(await hydrateStoriesWithLiveProfiles(data.map(mapStory)));
+      }
+    },
+    true,
+  );
 }
 
 export async function createStory(input: {
@@ -1935,7 +2246,7 @@ export async function fetchStoryViewers(storyId: string): Promise<StoryView[]> {
     .order('viewed_at', { ascending: false })
     .limit(200);
   if (error) throw new Error(formatSupabaseError(error, 'Unable to load story viewers.'));
-  return (data || []).map(mapStoryView);
+  return hydrateStoryViewsWithLiveProfiles((data || []).map(mapStoryView));
 }
 
 export async function reactToStory(
@@ -1997,17 +2308,23 @@ export async function replyToStoryViaDM(
 // Instagram-Style 24-Hour Notes
 // ============================================================================
 export function subscribeActiveNotes(onData: (notes: CampusNote[]) => void): Unsubscribe {
-  return subscribeTable('notes_active', 'notes', undefined, async () => {
-    const { data, error } = await supabase
-      .from('notes')
-      .select('*')
-      .gt('expires_at', new Date().toISOString())
-      .order('created_at', { ascending: false })
-      .limit(80);
-    if (!error && data) {
-      onData(data.map(mapNote));
-    }
-  });
+  return subscribeTable(
+    'notes_active',
+    'notes',
+    undefined,
+    async () => {
+      const { data, error } = await supabase
+        .from('notes')
+        .select('*')
+        .gt('expires_at', new Date().toISOString())
+        .order('created_at', { ascending: false })
+        .limit(80);
+      if (!error && data) {
+        onData(await hydrateNotesWithLiveProfiles(data.map(mapNote)));
+      }
+    },
+    true,
+  );
 }
 
 export async function upsertCampusNote(input: {

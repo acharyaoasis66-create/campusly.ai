@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Award,
   Bookmark,
   Check,
   Edit3,
@@ -28,7 +29,8 @@ import {
   toggleFollowUser,
   uploadMediaFile,
 } from '../services/campuslyService';
-import type { FollowEdge, Post, UserProfile } from '../types/campusly';
+import { fetchUserQuestStats } from '../services/questsService';
+import type { FollowEdge, Post, UserProfile, UserQuestStats } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
 
@@ -70,6 +72,7 @@ export function ProfileView({
   const [copiedShare, setCopiedShare] = useState(false);
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [questStats, setQuestStats] = useState<UserQuestStats | null>(null);
 
   // Edit profile form state
   const [editForm, setEditForm] = useState({
@@ -98,14 +101,16 @@ export function ProfileView({
       isOwn ? Promise.resolve(currentUser) : fetchUserProfile(targetUid),
       fetchFeedPosts({ authorId: targetUid, pageSize: 30 }),
       fetchFollowersAndFollowing(targetUid),
+      fetchUserQuestStats(targetUid).catch(() => null),
     ])
-      .then(([prof, postsRes, graph]) => {
+      .then(([prof, postsRes, graph, qStats]) => {
         if (!active) return;
         setViewedProfile(prof);
         setPosts(postsRes.posts);
         setFollowers(graph.followers);
         setFollowing(graph.following);
         setPendingRequests(graph.pendingRequests);
+        setQuestStats(qStats);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -381,6 +386,31 @@ export function ProfileView({
                 <span className="text-slate-500">Posts</span>
               </span>
             </div>
+
+            {questStats && (questStats.totalXp > 0 || questStats.badges.length > 0) && (
+              <div className="mt-3 pt-3 border-t border-slate-900/[0.07] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#F9632B]">
+                    <Award className="w-3.5 h-3.5" />
+                    Quest Level {questStats.level}
+                  </span>
+                  <span className="text-slate-400">·</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    {questStats.totalXp} XP
+                  </span>
+                  <span className="text-slate-400">·</span>
+                  <span className="text-slate-600 dark:text-slate-400">
+                    {questStats.completedCount}{' '}
+                    {questStats.completedCount === 1 ? 'quest completed' : 'quests completed'}
+                  </span>
+                </div>
+                {questStats.badges.length > 0 && (
+                  <p className="text-slate-500 dark:text-slate-400">
+                    Badges: {questStats.badges.slice(0, 4).map((b) => b.label).join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </section>

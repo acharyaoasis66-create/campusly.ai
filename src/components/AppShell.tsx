@@ -6,6 +6,7 @@ import {
   Briefcase,
   Calendar,
   Compass,
+  Flame,
   Home,
   Menu,
   MessageSquare,
@@ -19,6 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AudioCallProvider } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import {
@@ -31,12 +33,14 @@ import {
   syncAppBadgeAndTitle,
 } from '../lib/notifications';
 import {
+  markConversationNotificationsRead,
   markNotificationRead,
   subscribeConversations,
   subscribeEvents,
   subscribeNotifications,
 } from '../services/campuslyService';
 import type { AppRoute, CampusEvent, Conversation, NotificationItem } from '../types/campusly';
+import { AudioCallOverlay } from './AudioCallOverlay';
 import { Avatar } from './Avatar';
 import { CommandPalette } from './CommandPalette';
 import { CommunitiesView } from './CommunitiesView';
@@ -50,6 +54,7 @@ import { PipMascot } from './PipMascot';
 import { PostComposer } from './PostComposer';
 import { ProfileView } from './ProfileView';
 import { PWAInstallButton } from './PWAInstallButton';
+import { QuestsView } from './QuestsView';
 import { SettingsView } from './SettingsView';
 import { StudyView } from './StudyView';
 
@@ -79,6 +84,7 @@ export function AppShell() {
   const [route, setRoute] = useState<AppRoute>('feed');
   const [viewedProfileUid, setViewedProfileUid] = useState<string>(profile?.uid || '');
   const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
+  const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
@@ -93,6 +99,32 @@ export function AppShell() {
   const [liveAlert, setLiveAlert] = useState<NotificationItem | null>(null);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
   const liveAlertTimerRef = useRef<number | null>(null);
+  const routeRef = useRef<AppRoute>(route);
+  const activeConversationIdRef = useRef<string | null>(activeConversationId);
+
+  useEffect(() => {
+    routeRef.current = route;
+    activeConversationIdRef.current = activeConversationId;
+  }, [route, activeConversationId]);
+
+  // Immediately clear unread message notifications for whichever conversation is open
+  useEffect(() => {
+    if (!profile || route !== 'messages' || !activeConversationId) return;
+    setNotifications((prev) =>
+      prev.map((n) =>
+        !n.isRead &&
+        n.type === 'message' &&
+        n.targetType === 'conversation' &&
+        n.targetId === activeConversationId
+          ? { ...n, isRead: true }
+          : n,
+      ),
+    );
+    setLiveAlert((prev) =>
+      prev && prev.type === 'message' && prev.targetId === activeConversationId ? null : prev,
+    );
+    void markConversationNotificationsRead(activeConversationId, profile.uid);
+  }, [profile, route, activeConversationId]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -149,6 +181,7 @@ export function AppShell() {
         const uid = parsed.searchParams.get('uid');
         const comm = parsed.searchParams.get('community');
         const story = parsed.searchParams.get('story');
+        const quest = parsed.searchParams.get('quest');
 
         if (conv) {
           setActiveConversationId(conv);
@@ -159,6 +192,9 @@ export function AppShell() {
         } else if (comm) {
           setSelectedCommunityId(comm);
           setRoute('communities');
+        } else if (quest) {
+          setSelectedQuestId(quest);
+          setRoute('quests');
         } else if (story) {
           setActiveStoryId(story);
           setRoute('feed');
@@ -167,6 +203,7 @@ export function AppShell() {
           [
             'feed',
             'explore',
+            'quests',
             'messages',
             'communities',
             'study',
@@ -208,6 +245,9 @@ export function AppShell() {
       } else if (data.targetType === 'community' && data.targetId) {
         setSelectedCommunityId(data.targetId);
         setRoute('communities');
+      } else if (data.targetType === 'quest' && data.targetId) {
+        setSelectedQuestId(data.targetId);
+        setRoute('quests');
       } else if (data.targetType === 'story' && data.targetId) {
         setActiveStoryId(data.targetId);
         setRoute('feed');
@@ -236,7 +276,29 @@ export function AppShell() {
 
     const u1 = subscribeConversations(profile.uid, setConversations);
     const u2 = subscribeNotifications(profile.uid, (items) => {
-      setNotifications(items);
+      const viewingConvId =
+        routeRef.current === 'messages' ? activeConversationIdRef.current : null;
+
+      // Auto-mark incoming message notifications read if that exact conversation is already open
+      const autoReadIds = viewingConvId
+        ? items
+            .filter(
+              (n) =>
+                !n.isRead &&
+                n.type === 'message' &&
+                n.targetType === 'conversation' &&
+                n.targetId === viewingConvId,
+            )
+            .map((n) => n.id)
+        : [];
+
+      if (autoReadIds.length > 0) {
+        const autoReadSet = new Set(autoReadIds);
+        setNotifications(items.map((n) => (autoReadSet.has(n.id) ? { ...n, isRead: true } : n)));
+        void markConversationNotificationsRead(viewingConvId!, profile.uid);
+      } else {
+        setNotifications(items);
+      }
 
       // Seed seen IDs on first snapshot so login never spams old notifications
       if (seenNotifIdsRef.current === null) {
@@ -245,7 +307,15 @@ export function AppShell() {
       }
 
       const freshUnread = items.filter(
-        (n) => !n.isRead && !seenNotifIdsRef.current!.has(n.id),
+        (n) =>
+          !n.isRead &&
+          !seenNotifIdsRef.current!.has(n.id) &&
+          !(
+            viewingConvId &&
+            n.type === 'message' &&
+            n.targetType === 'conversation' &&
+            n.targetId === viewingConvId
+          ),
       );
       for (const n of items) {
         seenNotifIdsRef.current.add(n.id);
@@ -271,9 +341,11 @@ export function AppShell() {
                   ? `/?route=profile&uid=${encodeURIComponent(latest.targetId)}`
                   : latest.targetType === 'community' && latest.targetId
                     ? `/?route=communities&community=${encodeURIComponent(latest.targetId)}`
-                    : latest.targetType === 'story' && latest.targetId
-                      ? `/?route=feed&story=${encodeURIComponent(latest.targetId)}`
-                      : '/?route=notifications';
+                    : latest.targetType === 'quest' && latest.targetId
+                      ? `/?route=quests&quest=${encodeURIComponent(latest.targetId)}`
+                      : latest.targetType === 'story' && latest.targetId
+                        ? `/?route=feed&story=${encodeURIComponent(latest.targetId)}`
+                        : '/?route=notifications';
             void sendBrowserNotification({
               title: latest.title,
               body: latest.body,
@@ -344,6 +416,9 @@ export function AppShell() {
       openProfile(item.targetId);
     } else if (item.targetType === 'community') {
       openCommunity(item.targetId);
+    } else if (item.targetType === 'quest') {
+      setSelectedQuestId(item.targetId || null);
+      setRoute('quests');
     } else if (item.targetType === 'story') {
       setActiveStoryId(item.targetId);
       setRoute('feed');
@@ -359,6 +434,7 @@ export function AppShell() {
     badge?: number;
   }> = [
     { id: 'feed', label: 'Feed', Icon: Home },
+    { id: 'quests', label: 'Quests', Icon: Flame },
     { id: 'explore', label: 'Explore', Icon: Compass },
     { id: 'messages', label: 'Messages', Icon: MessageSquare, badge: unreadMessagesCount },
     { id: 'communities', label: 'Communities', Icon: Users },
@@ -378,6 +454,7 @@ export function AppShell() {
   const isMobileChatOpen = route === 'messages' && Boolean(activeConversationId);
 
   return (
+    <AudioCallProvider>
     <div className="min-h-screen bg-[#F6F5F0] dark:bg-[#0A0D13] text-[#121417] dark:text-[#F2F4F8]">
       {/* Compact Mobile Top Bar (52px, stays within 15% sticky budget with bottom bar) */}
       <header className="lg:hidden sticky top-0 z-30 h-[52px] px-4 bg-[#F6F5F0]/90 dark:bg-[#0A0D13]/90 backdrop-blur-md border-b border-slate-900/[0.08] dark:border-white/[0.08] flex items-center justify-between gap-4">
@@ -537,6 +614,14 @@ export function AppShell() {
               onInitialStoryHandled={() => setActiveStoryId(null)}
             />
           )}
+          {route === 'quests' && (
+            <QuestsView
+              initialQuestId={selectedQuestId}
+              onClearInitialQuest={() => setSelectedQuestId(null)}
+              onOpenProfile={openProfile}
+              onOpenFeed={() => setRoute('feed')}
+            />
+          )}
           {route === 'explore' && (
             <ExploreView
               initialQuery={globalSearchQuery}
@@ -667,6 +752,14 @@ export function AppShell() {
                 Campus Spaces
               </h2>
               <div className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.06] text-xs">
+                <button
+                  type="button"
+                  onClick={() => setRoute('quests')}
+                  className="w-full py-2.5 text-left text-[#F9632B] hover:opacity-80 flex items-center justify-between transition-colors font-semibold cursor-pointer"
+                >
+                  <span>Campusly Quests & Mysteries</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setRoute('study')}
@@ -810,6 +903,7 @@ export function AppShell() {
             <div className="grid grid-cols-2 gap-2.5">
               {(
                 [
+                  { id: 'quests', label: 'Campus Quests', Icon: Flame },
                   { id: 'communities', label: 'Communities', Icon: Users },
                   { id: 'study', label: 'Study Spaces', Icon: BookOpen },
                   { id: 'opportunities', label: 'Opportunities', Icon: Briefcase },
@@ -972,6 +1066,10 @@ export function AppShell() {
           onNavigate={(next) => setRoute(next)}
         />
       )}
+
+      {/* Global Free WebRTC Audio Calling Overlay */}
+      <AudioCallOverlay />
     </div>
+    </AudioCallProvider>
   );
 }

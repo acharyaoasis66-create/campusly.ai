@@ -6,7 +6,11 @@ import {
   isSupabaseConfigured,
   supabase,
 } from '../lib/supabase';
-import { mapPrivateSettings, mapProfile } from '../services/campuslyService';
+import {
+  mapPrivateSettings,
+  mapProfile,
+  propagateOwnProfileIdentity,
+} from '../services/campuslyService';
 import type { UserPrivateSettings, UserProfile } from '../types/campusly';
 import { useTheme } from './ThemeContext';
 
@@ -449,7 +453,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (data) {
-      setProfile(mapProfile(data));
+      const mapped = mapProfile(data);
+      setProfile(mapped);
+      if (
+        updates.avatarUrl !== undefined ||
+        updates.displayName !== undefined ||
+        updates.username !== undefined
+      ) {
+        void propagateOwnProfileIdentity(mapped).catch(() => {
+          // Server-side trigger handles authoritative sync when installed
+        });
+      }
     }
   };
 
