@@ -43,20 +43,37 @@ const TOUR_TABS: Array<{
 }> = [
   {
     id: 'feed',
-    label: 'Campus Feed',
-    eyebrow: 'For You · Following · My Campus · Saved',
-    title: 'Your campus pulse without the algorithm noise',
+    label: 'Stories & Feed',
+    eyebrow: '24h Stories · For You · Following · My Campus',
+    title: 'Your campus pulse in stories, polls, and calm streams',
     description:
-      'Switch between everyone on campus, people you follow, and your own college stream. Post photos, quick polls, and links, double-tap photos to react, and save notes for later.',
+      'Share 24-hour photo and video stories right above the feed, post campus polls and project updates, and switch between everyone on campus, people you follow, and your Saved archive.',
     points: [
-      'Real-time updates as classmates post and reply',
-      'Built-in campus polls with instant live results',
-      'Dedicated Saved tab for bookmarked posts and guides',
+      'Full-screen 24-hour photo & video stories with viewer lists and reactions',
+      'Pinch-to-zoom mobile photo viewer and real-time campus polls',
+      'Clean chronological and campus-scoped feeds with zero algorithm clutter',
     ],
     image: CAMPUS_IMAGES.heroQuad,
     imageAlt: 'Students sharing campus updates on a sunlit university quad',
     ctaLabel: 'Open your campus feed',
     Icon: Home,
+  },
+  {
+    id: 'chat',
+    label: 'Notes & DMs',
+    eyebrow: '24h Notes · Live Presence · Reactions · File Sharing',
+    title: 'Floating campus notes and instant student DMs',
+    description:
+      'Drop a 60-character note above the inbox when you are at the library or grabbing coffee, then jump into real-time 1-to-1 threads with replies, emoji reactions, photos, study files, and typing indicators.',
+    points: [
+      '24-hour floating Notes above your inbox—tap any classmate note to reply',
+      'Replies, message reactions, edits, file attachments, and read receipts',
+      'Background push alerts, conversation pinning, muting, and DM privacy controls',
+    ],
+    image: CAMPUS_IMAGES.designClub,
+    imageAlt: 'Students talking and collaborating together in a campus studio',
+    ctaLabel: 'Start chatting on Campusly',
+    Icon: MessageSquare,
   },
   {
     id: 'study',
@@ -76,23 +93,6 @@ const TOUR_TABS: Array<{
     Icon: BookOpen,
   },
   {
-    id: 'chat',
-    label: 'Direct Messages',
-    eyebrow: '1-to-1 Messaging · Read States · Live Alerts',
-    title: 'Fast student DMs that stay on your terms',
-    description:
-      'Message classmates directly with real-time delivery, read indicators, and photo sharing. Control who can start new chats and turn on live phone or desktop notifications.',
-    points: [
-      'Real-time 1-to-1 conversations with photo attachments',
-      'Instant device alerts and clickable in-app banners',
-      'DM privacy toggle: open to all students or people you follow',
-    ],
-    image: CAMPUS_IMAGES.designClub,
-    imageAlt: 'Students talking and collaborating together in a campus studio',
-    ctaLabel: 'Start chatting on Campusly',
-    Icon: MessageSquare,
-  },
-  {
     id: 'clubs',
     label: 'Clubs & Events',
     eyebrow: 'Communities · Campus RSVPs · Opportunity Tracker',
@@ -100,7 +100,7 @@ const TOUR_TABS: Array<{
     description:
       'Launch student communities for your dorm, major, or hobby, publish workshops and campus nights with live RSVPs, and track internships, hackathons, and scholarships from saved to accepted.',
     points: [
-      'Public or private student communities with member roles',
+      'Public or private student communities with owner & moderator roles',
       'Campus event listings with one-tap Going / Interested RSVPs',
       'Personal tracker for internships, hackathons, and scholarships',
     ],
@@ -666,17 +666,17 @@ export function AuthScreen() {
   return (
     <div className="min-h-screen bg-[#F6F5F0] dark:bg-[#0A0D13] text-[#121417] dark:text-[#F2F4F8] flex flex-col">
       {/* Strict 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#F6F5F0]/90 dark:bg-[#0A0D13]/90 backdrop-blur-md border-b border-slate-900/10 dark:border-white/10">
-        <div className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 h-16 sm:h-20 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 bg-[#F6F5F0]/92 dark:bg-[#0A0D13]/92 backdrop-blur-md border-b border-slate-900/10 dark:border-white/10">
+        <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-8 lg:px-12 h-16 sm:h-20 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#commons"
             onClick={(e) => {
               e.preventDefault();
               scrollToSection('commons');
             }}
-            className="font-display text-[24px] sm:text-[26px] font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap shrink-0"
+            className="font-display text-[23px] sm:text-[26px] font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap shrink-0"
           >
-            campusly<span className="text-[#2553FF] dark:text-[#6E92FF]">.</span>
+            campusly<span className="text-[#F9632B]">.</span>
           </a>
 
           <nav
@@ -722,11 +722,18 @@ export function AuthScreen() {
             </button>
           </nav>
 
-          <div className="shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openAuth('signin')}
+              className="md:hidden min-h-[40px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
+            >
+              Log in
+            </button>
             <button
               type="button"
               onClick={() => openAuth('signup')}
-              className="min-h-[42px] px-4 sm:px-5 py-2 rounded-xl bg-[#121417] dark:bg-[#F2F4F8] text-[#F6F5F0] dark:text-[#0A0D13] hover:bg-[#2553FF] dark:hover:bg-[#6E92FF] dark:hover:text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98] cursor-pointer"
+              className="min-h-[42px] px-3.5 sm:px-5 py-2 rounded-xl bg-[#121417] dark:bg-[#F2F4F8] text-[#F6F5F0] dark:text-[#0A0D13] hover:bg-[#F9632B] dark:hover:bg-[#F9632B] dark:hover:text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98] cursor-pointer"
             >
               <span>Join Campusly</span>
               <ArrowUpRight className="w-4 h-4" />
@@ -735,31 +742,34 @@ export function AuthScreen() {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12">
+      <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-8 lg:px-12">
         {/* 1. Editorial Hero + Instant Handle Claim Bar */}
         <section
           id="commons"
-          className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-10 items-stretch py-9 sm:py-14 lg:py-20"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-stretch py-8 sm:py-14 lg:py-20"
         >
-          <div className="lg:col-span-6 flex flex-col justify-between gap-8 sm:gap-10">
-            <div className="space-y-5 sm:space-y-6">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-2">
+          <div className="lg:col-span-6 flex flex-col justify-between gap-7 sm:gap-10">
+            <div className="space-y-4 sm:space-y-6">
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-2">
+                <span className="inline-block w-2 h-2 rounded-full bg-[#F9632B]" aria-hidden="true" />
                 <span>Made for the in-between</span>
                 <span aria-hidden="true">·</span>
                 <span>Student Social Commons</span>
               </p>
 
-              <h1 className="font-display text-[clamp(2.55rem,8.4vw,4.7rem)] font-semibold tracking-[-0.038em] leading-[0.97] text-[#121417] dark:text-white [text-wrap:balance]">
+              <h1 className="font-display text-[clamp(2.3rem,9vw,4.7rem)] font-semibold tracking-[-0.038em] leading-[0.96] text-[#121417] dark:text-white [text-wrap:balance]">
                 Your campus.
                 <br />
                 Your people.
                 <br />
-                <span className="text-[#2553FF] dark:text-[#6E92FF]">Your kind of place.</span>
+                <span className="text-[#2553FF] dark:text-[#6E92FF]">Your kind of place</span>
+                <span className="text-[#F9632B]">.</span>
               </h1>
 
-              <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-300 max-w-md leading-[1.72]">
-                Find your circle, trade course notes, join clubs, and message classmates in real
-                time. One calm space built for everyday college life—on your phone and laptop.
+              <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-300 max-w-md leading-[1.7]">
+                Share 24-hour stories and quick campus notes, trade course guides, join clubs, and
+                message classmates in real time. One calm home built for everyday college life—on
+                your phone and laptop.
               </p>
 
               {/* High-Conversion Handle Claim Form */}
@@ -768,7 +778,7 @@ export function AuthScreen() {
                 className="max-w-md rounded-2xl border border-slate-900/14 dark:border-white/15 bg-white dark:bg-[#121722] p-1.5 shadow-sm focus-within:ring-2 focus-within:ring-[#2553FF]/35 focus-within:border-[#2553FF] transition-all"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center gap-1.5">
-                  <label className="flex-1 flex items-center pl-3 pr-2 min-h-[46px] cursor-text">
+                  <label className="flex-1 flex items-center pl-3 pr-2 min-h-[46px] cursor-text min-w-0">
                     <span className="font-mono text-xs sm:text-sm text-slate-400 select-none shrink-0">
                       campusly/@
                     </span>
@@ -780,7 +790,7 @@ export function AuthScreen() {
                       }
                       placeholder="yourhandle"
                       aria-label="Choose your Campusly handle"
-                      className="w-full bg-transparent text-[16px] sm:text-sm font-semibold text-[#121417] dark:text-white placeholder:text-slate-400/80 placeholder:font-normal focus:outline-none ml-0.5"
+                      className="w-full min-w-0 bg-transparent text-[16px] sm:text-sm font-semibold text-[#121417] dark:text-white placeholder:text-slate-400/80 placeholder:font-normal focus:outline-none ml-0.5"
                     />
                   </label>
 
@@ -794,11 +804,11 @@ export function AuthScreen() {
                 </div>
               </form>
 
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5">
                 <button
                   type="button"
                   onClick={() => openAuth('signin')}
-                  className="min-h-[40px] text-sm font-semibold text-[#121417] dark:text-[#F2F4F8] border-b border-slate-900/25 dark:border-white/25 hover:border-[#2553FF] hover:text-[#2553FF] dark:hover:border-[#6E92FF] dark:hover:text-[#6E92FF] transition-colors whitespace-nowrap cursor-pointer"
+                  className="min-h-[40px] text-sm font-semibold text-[#121417] dark:text-[#F2F4F8] border-b border-slate-900/25 dark:border-white/25 hover:border-[#F9632B] hover:text-[#F9632B] transition-colors whitespace-nowrap cursor-pointer"
                 >
                   Already a member? Log in
                 </button>
@@ -809,10 +819,10 @@ export function AuthScreen() {
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-900/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-              <div className="flex items-center gap-3">
-                <span className="w-6 h-px bg-[#2553FF] dark:bg-[#6E92FF]" aria-hidden="true" />
-                <span>Real-time feeds · Study spaces · Phone-ready PWA</span>
+            <div className="pt-4 border-t border-slate-900/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex items-center gap-2.5">
+                <span className="w-6 h-px bg-[#F9632B]" aria-hidden="true" />
+                <span>Stories & Notes · Live DMs · Study spaces · Installable PWA</span>
               </div>
               <button
                 type="button"
@@ -838,41 +848,65 @@ export function AuthScreen() {
           <div className="lg:col-span-6 flex">
             <div
               onMouseMove={(e) => {
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
                 const rect = e.currentTarget.getBoundingClientRect();
                 const x = (e.clientX - rect.left) / rect.width - 0.5;
                 const y = (e.clientY - rect.top) / rect.height - 0.5;
-                setTilt({ rx: -y * 3.2, ry: x * 4.2 });
+                setTilt({ rx: -y * 2.8, ry: x * 3.6 });
               }}
               onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
               style={{
                 transform: `perspective(1200px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
               }}
-              className="w-full rounded-3xl bg-[#ECEAE2] dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 transition-transform duration-200 ease-out will-change-transform"
+              className="w-full rounded-3xl bg-[#ECEAE2] dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-3.5 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 transition-transform duration-200 ease-out"
             >
-              {/* Primary Campus Visual */}
-              <div className="relative aspect-[16/10] w-full rounded-2xl overflow-hidden bg-gradient-to-br from-[#2553FF]/15 via-slate-200 to-[#F9632B]/15 dark:from-[#2553FF]/25 dark:via-[#192130] dark:to-[#F9632B]/20">
+              {/* Primary Campus Visual (LCP optimized) */}
+              <div className="relative aspect-[16/10] w-full rounded-2xl overflow-hidden bg-[#DDDAD0] dark:bg-[#192130]">
                 {!failedImages.heroQuad && (
                   <img
                     src={CAMPUS_IMAGES.heroQuad}
                     alt="Students collaborating on a sunlit university campus quad"
+                    width={1200}
+                    height={750}
+                    fetchPriority="high"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => setFailedImages((prev) => ({ ...prev, heroQuad: true }))}
                     className="w-full h-full object-cover"
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-                <div className="absolute bottom-4 left-4 right-4 sm:bottom-5 sm:left-5 sm:right-5 text-white space-y-1">
+                <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/22 to-transparent" />
+                <div className="absolute bottom-3.5 left-3.5 right-3.5 sm:bottom-5 sm:left-5 sm:right-5 text-white space-y-1">
                   <p className="text-[11px] sm:text-xs font-medium text-white/80">
-                    The open commons · For You · Following · My Campus
+                    24h Stories · Floating Notes · Campus Feed
                   </p>
-                  <p className="font-display text-base sm:text-xl font-semibold leading-snug">
+                  <p className="font-display text-[15px] sm:text-xl font-semibold leading-snug">
                     Golden hour on the quad, club nights & midnight study jams
                   </p>
                 </div>
               </div>
 
-              {/* Mobile-Swipeable / Desktop 2-Col Quick Preview Cards */}
+              {/* 2-Col Quick Preview Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTourTab('chat');
+                    scrollToSection('tour');
+                  }}
+                  className="text-left rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121C] border border-slate-900/10 dark:border-white/10 px-4 py-3.5 hover:border-[#F9632B]/55 transition-colors cursor-pointer"
+                >
+                  <p className="text-xs font-semibold text-[#F9632B] dark:text-[#FF8A5C]">
+                    24-hour social
+                  </p>
+                  <p className="font-display text-base font-semibold text-[#121417] dark:text-white mt-0.5">
+                    Stories, Notes & DMs
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                    Photo & video stories, floating inbox notes, reactions, replies, and file sharing.
+                  </p>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -881,39 +915,20 @@ export function AuthScreen() {
                   }}
                   className="text-left rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121C] border border-slate-900/10 dark:border-white/10 px-4 py-3.5 hover:border-[#2553FF]/45 dark:hover:border-[#6E92FF]/45 transition-colors cursor-pointer"
                 >
-                  <p className="text-xs font-medium text-[#2553FF] dark:text-[#6E92FF]">
-                    Ideas in motion
+                  <p className="text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF]">
+                    Academic & clubs
                   </p>
                   <p className="font-display text-base font-semibold text-[#121417] dark:text-white mt-0.5">
-                    Study together
+                    Study rooms & RSVPs
                   </p>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    Course spaces, shared notes, Q&A threads, and 25m focus timers.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTourTab('clubs');
-                    scrollToSection('tour');
-                  }}
-                  className="text-left rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121C] border border-slate-900/10 dark:border-white/10 px-4 py-3.5 hover:border-[#2553FF]/45 dark:hover:border-[#6E92FF]/45 transition-colors cursor-pointer"
-                >
-                  <p className="text-xs font-medium text-[#F9632B] dark:text-[#FF8A5C]">
-                    What&apos;s happening
-                  </p>
-                  <p className="font-display text-base font-semibold text-[#121417] dark:text-white mt-0.5">
-                    Clubs, DMs & RSVPs
-                  </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    Student collectives, campus meetups, live alerts, and internships.
+                    Course spaces, shared notes, Q&A threads, student clubs, and internships.
                   </p>
                 </button>
               </div>
 
               {/* Interactive Pip Companion Strip */}
-              <div className="pt-3 border-t border-slate-900/10 dark:border-white/10 flex items-center justify-between gap-4">
+              <div className="pt-3 border-t border-slate-900/10 dark:border-white/10 flex items-center justify-between gap-3 sm:gap-4">
                 <div className="min-w-0 space-y-0.5">
                   <p className="text-sm font-semibold text-[#121417] dark:text-white">
                     Meet Pip — tap, double-tap flip, or toss
@@ -979,13 +994,17 @@ export function AuthScreen() {
           {/* Active Tour Panel */}
           <div
             key={activeTour.id}
-            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch animate-campus-fade"
+            className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch animate-campus-fade"
           >
-            <div className="lg:col-span-7 relative rounded-3xl overflow-hidden border border-slate-900/10 dark:border-white/10 min-h-[260px] sm:min-h-[380px] bg-gradient-to-br from-slate-200 to-slate-300 dark:from-[#161E2E] dark:to-[#0D121C]">
+            <div className="lg:col-span-7 relative rounded-3xl overflow-hidden border border-slate-900/10 dark:border-white/10 aspect-[16/10] lg:aspect-auto lg:min-h-[380px] bg-[#DDDAD0] dark:bg-[#161E2E]">
               {!failedImages[activeTour.id] && (
                 <img
                   src={activeTour.image}
                   alt={activeTour.imageAlt}
+                  width={1200}
+                  height={750}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() =>
                     setFailedImages((prev) => ({ ...prev, [activeTour.id]: true }))
@@ -994,14 +1013,14 @@ export function AuthScreen() {
                 />
               )}
               <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-              <div className="absolute bottom-5 left-5 right-5 text-white">
-                <p className="text-xs font-medium text-white/80">{activeTour.eyebrow}</p>
+              <div className="absolute bottom-4 left-4 right-4 sm:bottom-5 sm:left-5 sm:right-5 text-white">
+                <p className="text-xs font-medium text-white/85">{activeTour.eyebrow}</p>
               </div>
             </div>
 
-            <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-6 sm:p-8 flex flex-col justify-between gap-6">
+            <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-5 sm:p-8 flex flex-col justify-between gap-6">
               <div className="space-y-4">
-                <p className="text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF]">
+                <p className="text-xs font-semibold text-[#F9632B]">
                   {activeTour.label}
                 </p>
                 <h3 className="font-display text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] leading-tight text-[#121417] dark:text-white [text-wrap:balance]">
@@ -1122,13 +1141,13 @@ export function AuthScreen() {
             </div>
 
             <div className="rounded-2xl bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/10 p-5 space-y-2.5">
-              <Bell className="w-5 h-5 text-[#2553FF] dark:text-[#6E92FF]" />
+              <Bell className="w-5 h-5 text-[#F9632B]" />
               <h3 className="font-display text-base font-semibold text-[#121417] dark:text-white">
-                Instant live notifications
+                Background push alerts
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Opt into phone and desktop alerts for new DMs, comments, and followers—with custom
-                category controls.
+                Opt into Web Push notifications for DMs, replies, and followers—even when your
+                browser tab is closed.
               </p>
             </div>
 
@@ -1195,7 +1214,7 @@ export function AuthScreen() {
       </main>
 
       {/* Quiet Editorial Footer */}
-      <footer className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-8 border-t border-slate-900/10 dark:border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-safe">
+      <footer className="w-full max-w-[1320px] mx-auto px-4 sm:px-8 lg:px-12 py-8 border-t border-slate-900/10 dark:border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-safe">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <a
             href="#commons"
@@ -1205,7 +1224,7 @@ export function AuthScreen() {
             }}
             className="font-display text-xl font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap"
           >
-            campusly<span className="text-[#2553FF] dark:text-[#6E92FF]">.</span>
+            campusly<span className="text-[#F9632B]">.</span>
           </a>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Made for students, made together.

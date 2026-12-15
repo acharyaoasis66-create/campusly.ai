@@ -119,12 +119,77 @@ export interface DirectMessage {
   senderId: string;
   text: string;
   imageUrl?: string;
+  fileUrl?: string;
+  fileName?: string;
+  fileSize?: number;
+  fileType?: string;
+  replyToId?: string | null;
+  replyToText?: string;
+  replyToSenderName?: string;
+  reactions?: Record<string, string>;
+  isEdited?: boolean;
+  isDeleted?: boolean;
+  updatedAt?: TimestampValue;
   readBy: string[];
   createdAt: TimestampValue;
   // Client-only optimistic state
   clientTempId?: string;
   pending?: boolean;
   failed?: boolean;
+}
+
+export interface ConversationUserPref {
+  conversationId: string;
+  userId: string;
+  isPinned: boolean;
+  isMuted: boolean;
+  updatedAt: TimestampValue;
+}
+
+export type StoryMediaType = 'image' | 'video';
+export type EphemeralPrivacy = 'everyone' | 'followers';
+
+export interface StoryItem {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string;
+  mediaUrl: string;
+  mediaType: StoryMediaType;
+  caption: string;
+  privacy: EphemeralPrivacy;
+  viewsCount: number;
+  createdAt: TimestampValue;
+  expiresAt: TimestampValue;
+}
+
+export interface StoryView {
+  storyId: string;
+  viewerId: string;
+  viewerName: string;
+  viewerUsername: string;
+  viewerAvatarUrl: string;
+  viewedAt: TimestampValue;
+}
+
+export interface StoryReaction {
+  storyId: string;
+  userId: string;
+  emoji: string;
+  createdAt: TimestampValue;
+}
+
+export interface CampusNote {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string;
+  content: string;
+  privacy: EphemeralPrivacy;
+  createdAt: TimestampValue;
+  expiresAt: TimestampValue;
 }
 
 export type NotificationType =
@@ -134,6 +199,8 @@ export type NotificationType =
   | 'comment'
   | 'reply'
   | 'message'
+  | 'story'
+  | 'note'
   | 'community'
   | 'opportunity'
   | 'event';

@@ -17,17 +17,25 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme, type ThemePreference } from '../contexts/ThemeContext';
 import {
+  getActivePushSubscription,
   getBlockedNotificationGuidance,
   getBrowserNotificationPermission,
   getNotificationPreferences,
   isEmbeddedFrame,
+  isVapidConfigured,
+  registerWebPushSubscription,
   requestBrowserNotificationPermission,
   saveNotificationPreferences,
   sendBrowserNotification,
   subscribePermissionChanges,
   triggerInAppAlertPreview,
+  unregisterWebPushSubscription,
   type NotificationPreferences,
 } from '../lib/notifications';
+import {
+  invokeBackgroundTestPush,
+  updatePushSubscriptionCategoryPrefs,
+} from '../services/campuslyService';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export function SettingsView() {
@@ -50,38 +58,61 @@ export function SettingsView() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [notifPermission, setNotifPermission] = useState(getBrowserNotificationPermission());
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(getNotificationPreferences());
+  const [hasPushSub, setHasPushSub] = useState(false);
   const [notifMsg, setNotifMsg] = useState<string | null>(null);
 
   const embedded = isEmbeddedFrame();
+  const vapidReady = isVapidConfigured();
   const blockedGuidance = getBlockedNotificationGuidance();
 
   useEffect(() => {
+    void getActivePushSubscription().then((sub) => setHasPushSub(Boolean(sub)));
+
     const sync = () => {
       setNotifPrefs(getNotificationPreferences());
       setNotifPermission(getBrowserNotificationPermission());
+      void getActivePushSubscription().then((sub) => setHasPushSub(Boolean(sub)));
     };
     window.addEventListener('campusly:notif-prefs-changed', sync);
     const unsubPerm = subscribePermissionChanges((nextPerm) => {
       setNotifPermission(nextPerm);
-      if (nextPerm === 'granted') {
-        setNotifPrefs(saveNotificationPreferences({ browserEnabled: true }));
-        setNotifMsg('Device notifications unlocked and enabled on this browser.');
+      if (nextPerm === 'granted' && profile) {
+        const updated = saveNotificationPreferences({ browserEnabled: true });
+        setNotifPrefs(updated);
+        void registerWebPushSubscription(profile.uid, updated).then((res) => {
+          setHasPushSub(res.mode === 'web_push');
+          setNotifMsg(
+            res.mode === 'web_push'
+              ? 'Background Web Push unlocked and registered on this device.'
+              : 'Device notifications unlocked on this browser.',
+          );
+        });
       }
     });
     return () => {
       window.removeEventListener('campusly:notif-prefs-changed', sync);
       unsubPerm();
     };
-  }, []);
+  }, [profile]);
 
   const updateDeviceNotifPref = (patch: Partial<NotificationPreferences>) => {
-    setNotifPrefs(saveNotificationPreferences(patch));
+    const next = saveNotificationPreferences(patch);
+    setNotifPrefs(next);
+    if (profile && (patch.notifyMessages !== undefined || patch.notifySocial !== undefined)) {
+      void updatePushSubscriptionCategoryPrefs(profile.uid, {
+        notifyMessages: next.notifyMessages,
+        notifySocial: next.notifySocial,
+      }).catch(() => {});
+    }
   };
 
   const handleToggleBrowserAlerts = async (checked: boolean) => {
     setNotifMsg(null);
     if (!checked) {
       updateDeviceNotifPref({ browserEnabled: false });
+      await unregisterWebPushSubscription();
+      setHasPushSub(false);
+      setNotifMsg('Device push alerts disabled for this browser.');
       return;
     }
     if (embedded) {
@@ -92,8 +123,19 @@ export function SettingsView() {
     const perm = await requestBrowserNotificationPermission();
     setNotifPermission(perm);
     if (perm === 'granted') {
-      updateDeviceNotifPref({ browserEnabled: true });
-      setNotifMsg('Device notifications enabled on this browser.');
+      const next = saveNotificationPreferences({ browserEnabled: true });
+      setNotifPrefs(next);
+      if (profile) {
+        const res = await registerWebPushSubscription(profile.uid, next);
+        setHasPushSub(res.mode === 'web_push');
+        setNotifMsg(
+          res.mode === 'web_push'
+            ? 'Background Web Push registered—alerts will arrive even when Campusly is closed.'
+            : vapidReady
+              ? `In-tab alerts enabled.${res.error ? ` (${res.error})` : ''}`
+              : 'In-tab device alerts enabled. Configure VITE_VAPID_PUBLIC_KEY & Edge Function for closed-tab delivery.',
+        );
+      }
     } else if (perm === 'denied') {
       updateDeviceNotifPref({ browserEnabled: false });
       setNotifMsg(blockedGuidance.message);
@@ -106,8 +148,7 @@ export function SettingsView() {
     const current = getBrowserNotificationPermission();
     setNotifPermission(current);
     if (current === 'granted') {
-      updateDeviceNotifPref({ browserEnabled: true });
-      setNotifMsg('Notifications allowed! Device push alerts are now enabled.');
+      void handleToggleBrowserAlerts(true);
     } else if (current === 'denied') {
       setNotifMsg(blockedGuidance.message);
     } else {
@@ -121,7 +162,7 @@ export function SettingsView() {
   const isPasswordProvider = authProvider === 'email';
 
   const handleThemeChange = async (next: ThemePreference) => {
-    setTheme(next); // Immediate UI change (<16ms)
+    setTheme(next);
     try {
       await updatePrivateSettings({ theme: next });
     } catch {
@@ -163,7 +204,7 @@ export function SettingsView() {
           Settings & Account
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Manage your appearance, privacy, notifications, and active session.
+          Manage your appearance, privacy, background push notifications, and active session.
         </p>
       </div>
 
@@ -182,7 +223,7 @@ export function SettingsView() {
               key={id}
               type="button"
               onClick={() => handleThemeChange(id)}
-              className={`min-h-[44px] px-3 py-2.5 rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+              className={`min-h-[44px] px-3 py-2.5 rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 theme === id
                   ? 'border-[#2553FF] bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF] shadow-xs'
                   : 'border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60'
@@ -204,23 +245,37 @@ export function SettingsView() {
         <PWAInstallButton variant="settings" />
       </section>
 
-      {/* Live & Device Notifications */}
+      {/* Live & Background Push Notifications */}
       <section className="campus-card rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <BellRing className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF]" />
             <h2 className="text-sm font-bold text-[#121417] dark:text-white">
-              Notifications & Alerts
+              Notifications & Background Push
             </h2>
           </div>
           <button
             type="button"
             onClick={async () => {
+              setNotifMsg(null);
               triggerInAppAlertPreview({
                 title: 'Campusly test notification',
                 body: 'Live alerts are active—new DMs, replies, and follows will notify you here.',
               });
               if (notifPermission === 'granted' && notifPrefs.browserEnabled) {
+                if (hasPushSub) {
+                  try {
+                    const res = await invokeBackgroundTestPush();
+                    if (res.sent > 0) {
+                      setNotifMsg(
+                        `Background Web Push delivered to ${res.sent} subscribed device${res.sent === 1 ? '' : 's'}.`,
+                      );
+                      return;
+                    }
+                  } catch {
+                    // Fall back to local notification if Edge Function isn't deployed yet
+                  }
+                }
                 const ok = await sendBrowserNotification({
                   title: 'Campusly test notification',
                   body: 'Device alerts are configured and ready on this device.',
@@ -280,10 +335,12 @@ export function SettingsView() {
         <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
           <div>
             <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              Device push alerts
+              Background device push alerts
             </p>
             <p className="text-xs text-slate-500">
-              Show native phone or desktop notifications when new messages or replies arrive.
+              {hasPushSub && notifPermission === 'granted' && notifPrefs.browserEnabled
+                ? 'Active via Web Push—alerts arrive even when Campusly is closed.'
+                : 'Register this device with Web Push for phone & desktop notifications.'}
             </p>
           </div>
           <input
@@ -342,7 +399,7 @@ export function SettingsView() {
           </label>
           <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5 cursor-pointer">
             <span className="text-xs font-semibold text-[#121417] dark:text-slate-100">
-              Follows, reactions & replies
+              Follows, stories, reactions & replies
             </span>
             <input
               type="checkbox"
@@ -386,7 +443,7 @@ export function SettingsView() {
               Private student profile
             </p>
             <p className="text-xs text-slate-500">
-              Approve new followers before they can see your posts.
+              Approve new followers before they can see your posts, stories, and notes.
             </p>
           </div>
           <input
@@ -473,7 +530,7 @@ export function SettingsView() {
             )}
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold hover:opacity-90 transition-opacity"
+              className="px-4 py-2 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
             >
               Update password
             </button>
@@ -493,7 +550,7 @@ export function SettingsView() {
           <button
             type="button"
             onClick={logout}
-            className="min-h-[40px] px-4 py-2 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 text-xs font-semibold flex items-center gap-2 transition-colors"
+            className="min-h-[40px] px-4 py-2 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
             <span>Sign out</span>
@@ -505,7 +562,7 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => setDeleteConfirm(true)}
-              className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1.5"
+              className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Delete Campusly account</span>
@@ -521,7 +578,7 @@ export function SettingsView() {
                 <button
                   type="button"
                   onClick={() => setDeleteConfirm(false)}
-                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131822]"
+                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131822] cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -538,7 +595,7 @@ export function SettingsView() {
                       );
                     }
                   }}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white"
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white cursor-pointer"
                 >
                   Confirm permanent deletion
                 </button>

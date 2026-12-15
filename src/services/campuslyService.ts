@@ -2,11 +2,14 @@ import { EMPTY_REACTIONS } from '../lib/constants';
 import { formatSupabaseError, MEDIA_BUCKET, supabase } from '../lib/supabase';
 import type {
   CampusEvent,
+  CampusNote,
   CommentItem,
   Community,
   CommunityMember,
   Conversation,
+  ConversationUserPref,
   DirectMessage,
+  EphemeralPrivacy,
   EventRsvp,
   FeedScope,
   FollowEdge,
@@ -20,6 +23,9 @@ import type {
   ReactionCounts,
   ReactionType,
   SavedOpportunityRecord,
+  StoryItem,
+  StoryMediaType,
+  StoryView,
   StudyAnswer,
   StudyQuestion,
   StudyResource,
@@ -189,8 +195,67 @@ function mapDirectMessage(row: any): DirectMessage {
     senderId: row.sender_id,
     text: row.text || '',
     imageUrl: row.image_url || '',
+    fileUrl: row.file_url || '',
+    fileName: row.file_name || '',
+    fileSize: Number(row.file_size || 0),
+    fileType: row.file_type || '',
+    replyToId: row.reply_to_id ?? null,
+    replyToText: row.reply_to_text || '',
+    replyToSenderName: row.reply_to_sender_name || '',
+    reactions:
+      row.reactions && typeof row.reactions === 'object'
+        ? (row.reactions as Record<string, string>)
+        : {},
+    isEdited: Boolean(row.is_edited),
+    isDeleted: Boolean(row.is_deleted),
+    updatedAt: row.updated_at ?? null,
     readBy: Array.isArray(row.read_by) ? row.read_by : [],
     createdAt: row.created_at ?? null,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapStory(row: any): StoryItem {
+  return {
+    id: row.id,
+    authorId: row.author_id,
+    authorUsername: row.author_username || '',
+    authorDisplayName: row.author_display_name || 'Student',
+    authorAvatarUrl: row.author_avatar_url || '',
+    mediaUrl: row.media_url || '',
+    mediaType: (row.media_type === 'video' ? 'video' : 'image') as StoryMediaType,
+    caption: row.caption || '',
+    privacy: (row.privacy === 'followers' ? 'followers' : 'everyone') as EphemeralPrivacy,
+    viewsCount: Number(row.views_count || 0),
+    createdAt: row.created_at ?? null,
+    expiresAt: row.expires_at ?? null,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapStoryView(row: any): StoryView {
+  return {
+    storyId: row.story_id,
+    viewerId: row.viewer_id,
+    viewerName: row.viewer_name || 'Student',
+    viewerUsername: row.viewer_username || '',
+    viewerAvatarUrl: row.viewer_avatar_url || '',
+    viewedAt: row.viewed_at ?? null,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapNote(row: any): CampusNote {
+  return {
+    id: row.id,
+    authorId: row.author_id,
+    authorUsername: row.author_username || '',
+    authorDisplayName: row.author_display_name || 'Student',
+    authorAvatarUrl: row.author_avatar_url || '',
+    content: row.content || '',
+    privacy: (row.privacy === 'followers' ? 'followers' : 'everyone') as EphemeralPrivacy,
+    createdAt: row.created_at ?? null,
+    expiresAt: row.expires_at ?? null,
   };
 }
 
@@ -395,6 +460,71 @@ export async function uploadMediaFile(uid: string, folder: string, file: File): 
   return data.publicUrl;
 }
 
+export async function uploadStoryMediaFile(
+  uid: string,
+  file: File,
+): Promise<{ url: string; mediaType: StoryMediaType }> {
+  const isVideo = file.type.startsWith('video/');
+  const isImage = file.type.startsWith('image/');
+  if (!isVideo && !isImage) {
+    throw new Error('Please choose an image (JPG, PNG, WebP) or video (MP4, WebM, MOV) file.');
+  }
+  const maxBytes = isVideo ? 25 * 1024 * 1024 : 8 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error(isVideo ? 'Story video must be under 25 MB.' : 'Story image must be under 8 MB.');
+  }
+  const fallbackExt = isVideo ? 'mp4' : 'jpg';
+  const safeExt =
+    (file.name.split('.').pop() || fallbackExt).replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) ||
+    fallbackExt;
+  const path = `${uid}/stories/${makeId('story')}.${safeExt}`;
+
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file, {
+    cacheControl: '3600',
+    upsert: false,
+    contentType: file.type || undefined,
+  });
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Unable to upload story media.'));
+  }
+
+  const { data } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(path);
+  return { url: data.publicUrl, mediaType: isVideo ? 'video' : 'image' };
+}
+
+export async function uploadAttachmentFile(
+  uid: string,
+  file: File,
+): Promise<{ url: string; name: string; size: number; type: string }> {
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('File attachment must be smaller than 10 MB.');
+  }
+  const blockedExts = new Set(['exe', 'bat', 'cmd', 'sh', 'msi', 'js', 'html', 'htm', 'svg']);
+  const rawExt = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (blockedExts.has(rawExt)) {
+    throw new Error('This file type cannot be sent for security reasons.');
+  }
+  const safeExt = rawExt.slice(0, 8) || 'bin';
+  const path = `${uid}/attachments/${makeId('file')}.${safeExt}`;
+
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file, {
+    cacheControl: '3600',
+    upsert: false,
+    contentType: file.type || 'application/octet-stream',
+  });
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Unable to upload attachment.'));
+  }
+
+  const { data } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(path);
+  return {
+    url: data.publicUrl,
+    name: file.name.slice(0, 120),
+    size: file.size,
+    type: file.type || 'application/octet-stream',
+  };
+}
+
 // ============================================================================
 // Notifications
 // ============================================================================
@@ -535,13 +665,16 @@ export async function toggleFollowUser(
   }
 
   const status: 'pending' | 'accepted' = target.isPrivate ? 'pending' : 'accepted';
-  const { error } = await supabase.from('follows').upsert({
-    id: followId,
-    follower_id: actor.uid,
-    target_id: target.uid,
-    status,
-    updated_at: new Date().toISOString(),
-  });
+  const { error } = await supabase.from('follows').upsert(
+    {
+      id: followId,
+      follower_id: actor.uid,
+      target_id: target.uid,
+      status,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'follower_id,target_id' },
+  );
   if (error) throw new Error(formatSupabaseError(error, 'Unable to follow user.'));
 
   await createNotification({
@@ -732,11 +865,14 @@ export async function togglePostReaction(input: {
       .eq('user_id', input.actor.uid);
     if (error) throw new Error(formatSupabaseError(error, 'Unable to remove reaction.'));
   } else {
-    const { error } = await supabase.from('post_reactions').upsert({
-      post_id: input.post.id,
-      user_id: input.actor.uid,
-      type: input.nextReaction,
-    });
+    const { error } = await supabase.from('post_reactions').upsert(
+      {
+        post_id: input.post.id,
+        user_id: input.actor.uid,
+        type: input.nextReaction,
+      },
+      { onConflict: 'post_id,user_id' },
+    );
     if (error) throw new Error(formatSupabaseError(error, 'Unable to save reaction.'));
   }
 
@@ -867,9 +1003,43 @@ export async function deleteComment(_postId: string, commentId: string): Promise
   if (error) throw new Error(formatSupabaseError(error, 'Unable to delete comment.'));
 }
 
+export async function fetchUserCommentLikes(
+  commentIds: string[],
+  uid: string,
+): Promise<Set<string>> {
+  if (!commentIds.length || !uid) return new Set();
+  const { data, error } = await supabase
+    .from('comment_likes')
+    .select('comment_id')
+    .eq('user_id', uid)
+    .in('comment_id', commentIds.slice(0, 200));
+  if (error || !data) return new Set();
+  return new Set(data.map((row) => String(row.comment_id)));
+}
+
+export async function toggleCommentLike(
+  commentId: string,
+): Promise<{ liked: boolean; likesCount: number }> {
+  const { data, error } = await supabase.rpc('toggle_comment_like', {
+    p_comment_id: commentId,
+  });
+  if (error) {
+    throw new Error(
+      formatSupabaseError(
+        error,
+        'Unable to update comment like. Ensure the Phase 2 SQL migration has been applied.',
+      ),
+    );
+  }
+  const parsed = (data || {}) as { liked?: boolean; likesCount?: number };
+  return {
+    liked: Boolean(parsed.liked),
+    likesCount: Number(parsed.likesCount ?? 0),
+  };
+}
+
 export async function likeComment(_postId: string, commentId: string): Promise<void> {
-  const { error } = await supabase.rpc('like_comment', { p_comment_id: commentId });
-  if (error) throw new Error(formatSupabaseError(error, 'Unable to like comment.'));
+  await toggleCommentLike(commentId);
 }
 
 export async function submitReport(input: {
@@ -999,22 +1169,53 @@ export async function sendDirectMessage(input: {
   recipientId: string;
   text: string;
   imageUrl?: string;
+  fileUrl?: string;
+  fileName?: string;
+  fileSize?: number;
+  fileType?: string;
+  replyTo?: { id: string; text: string; senderName: string } | null;
 }): Promise<void> {
-  const preview = input.text.trim()
-    ? input.text.trim().slice(0, 120)
+  const trimmedText = input.text.trim();
+  const preview = trimmedText
+    ? trimmedText.slice(0, 120)
     : input.imageUrl
-      ? 'Sent an image'
-      : '';
+      ? 'Sent a photo'
+      : input.fileName
+        ? `Sent file: ${input.fileName.slice(0, 60)}`
+        : '';
   const now = new Date().toISOString();
 
-  const { error: msgErr } = await supabase.from('direct_messages').insert({
+  const fullRow = {
     id: input.messageId,
     conversation_id: input.conversationId,
     sender_id: input.sender.uid,
-    text: input.text.trim().slice(0, 2000),
+    text: trimmedText.slice(0, 2000),
     image_url: (input.imageUrl || '').slice(0, 1024),
+    file_url: (input.fileUrl || '').slice(0, 1024),
+    file_name: (input.fileName || '').slice(0, 120),
+    file_size: Number(input.fileSize || 0),
+    file_type: (input.fileType || '').slice(0, 100),
+    reply_to_id: input.replyTo?.id || null,
+    reply_to_text: (input.replyTo?.text || '').slice(0, 180),
+    reply_to_sender_name: (input.replyTo?.senderName || '').slice(0, 80),
     read_by: [input.sender.uid],
-  });
+  };
+
+  let { error: msgErr } = await supabase.from('direct_messages').insert(fullRow);
+
+  // Graceful fallback if Phase 2 migration columns haven't been run yet
+  if (msgErr && msgErr.message?.toLowerCase().includes('column')) {
+    const fallbackRes = await supabase.from('direct_messages').insert({
+      id: input.messageId,
+      conversation_id: input.conversationId,
+      sender_id: input.sender.uid,
+      text: trimmedText.slice(0, 2000),
+      image_url: (input.imageUrl || '').slice(0, 1024),
+      read_by: [input.sender.uid],
+    });
+    msgErr = fallbackRes.error;
+  }
+
   if (msgErr) throw new Error(formatSupabaseError(msgErr, 'Unable to send message.'));
 
   const { data: conv } = await supabase
@@ -1049,6 +1250,103 @@ export async function sendDirectMessage(input: {
     targetType: 'conversation',
     targetId: input.conversationId,
   });
+}
+
+export async function editDirectMessage(messageId: string, nextText: string): Promise<void> {
+  const cleaned = nextText.trim().slice(0, 2000);
+  if (!cleaned) throw new Error('Message cannot be empty.');
+  const { error } = await supabase
+    .from('direct_messages')
+    .update({
+      text: cleaned,
+      is_edited: true,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', messageId);
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to edit message.'));
+}
+
+export async function deleteDirectMessage(messageId: string): Promise<void> {
+  const { error } = await supabase
+    .from('direct_messages')
+    .update({
+      text: '',
+      image_url: '',
+      file_url: '',
+      file_name: '',
+      is_deleted: true,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', messageId);
+  if (error) {
+    // Fallback hard delete if soft-delete column isn't migrated yet
+    const delRes = await supabase.from('direct_messages').delete().eq('id', messageId);
+    if (delRes.error) {
+      throw new Error(formatSupabaseError(delRes.error, 'Unable to delete message.'));
+    }
+  }
+}
+
+export async function toggleMessageReaction(
+  messageId: string,
+  emoji: string,
+): Promise<Record<string, string>> {
+  const { data, error } = await supabase.rpc('toggle_message_reaction', {
+    p_message_id: messageId,
+    p_emoji: emoji,
+  });
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to react to message.'));
+  return (data && typeof data === 'object' ? data : {}) as Record<string, string>;
+}
+
+export function subscribeConversationPrefs(
+  uid: string,
+  onData: (prefs: Record<string, ConversationUserPref>) => void,
+): Unsubscribe {
+  return subscribeTable(`conv_prefs_${uid}`, 'conversation_user_prefs', `user_id=eq.${uid}`, async () => {
+    const { data, error } = await supabase
+      .from('conversation_user_prefs')
+      .select('*')
+      .eq('user_id', uid);
+    if (!error && data) {
+      const map: Record<string, ConversationUserPref> = {};
+      for (const row of data) {
+        map[row.conversation_id] = {
+          conversationId: row.conversation_id,
+          userId: row.user_id,
+          isPinned: Boolean(row.is_pinned),
+          isMuted: Boolean(row.is_muted),
+          updatedAt: row.updated_at ?? null,
+        };
+      }
+      onData(map);
+    }
+  });
+}
+
+export async function updateConversationPref(
+  conversationId: string,
+  uid: string,
+  patch: Partial<Pick<ConversationUserPref, 'isPinned' | 'isMuted'>>,
+): Promise<void> {
+  const { data: existing } = await supabase
+    .from('conversation_user_prefs')
+    .select('is_pinned, is_muted')
+    .eq('conversation_id', conversationId)
+    .eq('user_id', uid)
+    .maybeSingle();
+
+  const { error } = await supabase.from('conversation_user_prefs').upsert(
+    {
+      conversation_id: conversationId,
+      user_id: uid,
+      is_pinned: patch.isPinned ?? Boolean(existing?.is_pinned),
+      is_muted: patch.isMuted ?? Boolean(existing?.is_muted),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'conversation_id,user_id' },
+  );
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to update conversation preference.'));
 }
 
 export async function markConversationRead(
@@ -1129,14 +1427,17 @@ export async function toggleCommunityMembership(
       .eq('user_id', user.uid);
     if (error) throw new Error(formatSupabaseError(error, 'Unable to leave community.'));
   } else {
-    const { error } = await supabase.from('community_members').upsert({
-      community_id: communityId,
-      user_id: user.uid,
-      role: 'member',
-      display_name: user.displayName,
-      username: user.username,
-      avatar_url: user.avatarUrl || '',
-    });
+    const { error } = await supabase.from('community_members').upsert(
+      {
+        community_id: communityId,
+        user_id: user.uid,
+        role: 'member',
+        display_name: user.displayName,
+        username: user.username,
+        avatar_url: user.avatarUrl || '',
+      },
+      { onConflict: 'community_id,user_id' },
+    );
     if (error) throw new Error(formatSupabaseError(error, 'Unable to join community.'));
   }
 }
@@ -1544,4 +1845,293 @@ export async function getUserEventRsvp(eventId: string, uid: string): Promise<Ev
     .eq('user_id', uid)
     .maybeSingle();
   return data ? mapEventRsvp(data) : null;
+}
+
+// ============================================================================
+// Stories (24-Hour Ephemeral Image & Video Stories)
+// ============================================================================
+export function subscribeActiveStories(onData: (stories: StoryItem[]) => void): Unsubscribe {
+  return subscribeTable('stories_active', 'stories', undefined, async () => {
+    const { data, error } = await supabase
+      .from('stories')
+      .select('*')
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: true })
+      .limit(120);
+    if (!error && data) {
+      onData(data.map(mapStory));
+    }
+  });
+}
+
+export async function createStory(input: {
+  author: UserProfile;
+  mediaUrl: string;
+  mediaType: StoryMediaType;
+  caption?: string;
+  privacy?: EphemeralPrivacy;
+}): Promise<StoryItem> {
+  const id = makeId('story');
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  const privacy: EphemeralPrivacy =
+    input.privacy || (input.author.isPrivate ? 'followers' : 'everyone');
+
+  const { data, error } = await supabase
+    .from('stories')
+    .insert({
+      id,
+      author_id: input.author.uid,
+      author_username: input.author.username,
+      author_display_name: input.author.displayName,
+      author_avatar_url: input.author.avatarUrl || '',
+      media_url: input.mediaUrl.slice(0, 1024),
+      media_type: input.mediaType,
+      caption: (input.caption || '').trim().slice(0, 220),
+      privacy,
+      views_count: 0,
+      expires_at: expiresAt,
+    })
+    .select('*')
+    .single();
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to publish story.'));
+  return mapStory(data);
+}
+
+export async function deleteStory(storyId: string): Promise<void> {
+  const { error } = await supabase.from('stories').delete().eq('id', storyId);
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to delete story.'));
+}
+
+export async function fetchUserViewedStoryIds(uid: string): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from('story_views')
+    .select('story_id')
+    .eq('viewer_id', uid)
+    .limit(500);
+  if (error || !data) return new Set();
+  return new Set(data.map((r) => String(r.story_id)));
+}
+
+export async function recordStoryView(storyId: string, viewer: UserProfile): Promise<void> {
+  await supabase.from('story_views').upsert(
+    {
+      story_id: storyId,
+      viewer_id: viewer.uid,
+      viewer_name: viewer.displayName.slice(0, 80),
+      viewer_username: viewer.username.slice(0, 30),
+      viewer_avatar_url: (viewer.avatarUrl || '').slice(0, 1024),
+      viewed_at: new Date().toISOString(),
+    },
+    { onConflict: 'story_id,viewer_id', ignoreDuplicates: true },
+  );
+}
+
+export async function fetchStoryViewers(storyId: string): Promise<StoryView[]> {
+  const { data, error } = await supabase
+    .from('story_views')
+    .select('*')
+    .eq('story_id', storyId)
+    .order('viewed_at', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to load story viewers.'));
+  return (data || []).map(mapStoryView);
+}
+
+export async function reactToStory(
+  story: StoryItem,
+  actor: UserProfile,
+  emoji: string,
+): Promise<void> {
+  const cleanEmoji = emoji.trim().slice(0, 12);
+  if (!cleanEmoji) return;
+  const { error } = await supabase.from('story_reactions').upsert(
+    {
+      story_id: story.id,
+      user_id: actor.uid,
+      emoji: cleanEmoji,
+      created_at: new Date().toISOString(),
+    },
+    { onConflict: 'story_id,user_id' },
+  );
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to send story reaction.'));
+
+  await createNotification({
+    recipientId: story.authorId,
+    actor,
+    type: 'story',
+    title: `${actor.displayName} reacted ${cleanEmoji} to your story`,
+    body: story.caption ? `"${story.caption.slice(0, 80)}"` : 'Check out your active story.',
+    targetType: 'story',
+    targetId: story.id,
+  });
+}
+
+export async function replyToStoryViaDM(
+  story: StoryItem,
+  actor: UserProfile,
+  replyText: string,
+): Promise<string> {
+  const cleaned = replyText.trim();
+  if (!cleaned) throw new Error('Reply cannot be empty.');
+  const peer = await fetchUserProfile(story.authorId);
+  if (!peer) throw new Error('Unable to find story author.');
+  const convId = await ensureConversation(actor, peer);
+  const msgId = makeId('msg');
+  await sendDirectMessage({
+    conversationId: convId,
+    messageId: msgId,
+    sender: actor,
+    recipientId: peer.uid,
+    text: cleaned,
+    replyTo: {
+      id: story.id,
+      text: story.caption ? `Replied to your story: "${story.caption.slice(0, 70)}"` : 'Replied to your story',
+      senderName: story.authorDisplayName,
+    },
+  });
+  return convId;
+}
+
+// ============================================================================
+// Instagram-Style 24-Hour Notes
+// ============================================================================
+export function subscribeActiveNotes(onData: (notes: CampusNote[]) => void): Unsubscribe {
+  return subscribeTable('notes_active', 'notes', undefined, async () => {
+    const { data, error } = await supabase
+      .from('notes')
+      .select('*')
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: false })
+      .limit(80);
+    if (!error && data) {
+      onData(data.map(mapNote));
+    }
+  });
+}
+
+export async function upsertCampusNote(input: {
+  author: UserProfile;
+  content: string;
+  privacy?: EphemeralPrivacy;
+}): Promise<CampusNote> {
+  const cleaned = input.content.trim().slice(0, 60);
+  if (!cleaned) throw new Error('Note cannot be empty.');
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const privacy: EphemeralPrivacy =
+    input.privacy || (input.author.isPrivate ? 'followers' : 'everyone');
+
+  const { data, error } = await supabase
+    .from('notes')
+    .upsert(
+      {
+        id: `note_${input.author.uid}`,
+        author_id: input.author.uid,
+        author_username: input.author.username,
+        author_display_name: input.author.displayName,
+        author_avatar_url: input.author.avatarUrl || '',
+        content: cleaned,
+        privacy,
+        created_at: new Date().toISOString(),
+        expires_at: expiresAt,
+      },
+      { onConflict: 'author_id' },
+    )
+    .select('*')
+    .single();
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to publish note.'));
+  return mapNote(data);
+}
+
+export async function deleteCampusNote(authorId: string): Promise<void> {
+  const { error } = await supabase.from('notes').delete().eq('author_id', authorId);
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to delete note.'));
+}
+
+export async function replyToNoteViaDM(
+  note: CampusNote,
+  actor: UserProfile,
+  replyText: string,
+): Promise<string> {
+  const cleaned = replyText.trim();
+  if (!cleaned) throw new Error('Reply cannot be empty.');
+  const peer = await fetchUserProfile(note.authorId);
+  if (!peer) throw new Error('Unable to find note author.');
+  const convId = await ensureConversation(actor, peer);
+  const msgId = makeId('msg');
+  await sendDirectMessage({
+    conversationId: convId,
+    messageId: msgId,
+    sender: actor,
+    recipientId: peer.uid,
+    text: cleaned,
+    replyTo: {
+      id: note.id,
+      text: `Note: "${note.content}"`,
+      senderName: note.authorDisplayName,
+    },
+  });
+  return convId;
+}
+
+// ============================================================================
+// Web Push Subscriptions (VAPID Persistence in Supabase)
+// ============================================================================
+export async function savePushSubscriptionToSupabase(input: {
+  userId: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  notifyMessages: boolean;
+  notifySocial: boolean;
+}): Promise<void> {
+  const { error } = await supabase.from('push_subscriptions').upsert(
+    {
+      user_id: input.userId,
+      endpoint: input.endpoint,
+      p256dh: input.p256dh,
+      auth: input.auth,
+      user_agent: (typeof navigator !== 'undefined' ? navigator.userAgent : '').slice(0, 240),
+      notify_messages: input.notifyMessages,
+      notify_social: input.notifySocial,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'endpoint' },
+  );
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to save push subscription.'));
+}
+
+export async function deletePushSubscriptionFromSupabase(endpoint: string): Promise<void> {
+  const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint);
+  if (error) {
+    console.warn('Push subscription removal skipped:', error.message);
+  }
+}
+
+export async function updatePushSubscriptionCategoryPrefs(
+  userId: string,
+  prefs: { notifyMessages: boolean; notifySocial: boolean },
+): Promise<void> {
+  await supabase
+    .from('push_subscriptions')
+    .update({
+      notify_messages: prefs.notifyMessages,
+      notify_social: prefs.notifySocial,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', userId);
+}
+
+export async function invokeBackgroundTestPush(): Promise<{
+  sent: number;
+  failed?: number;
+  message?: string;
+}> {
+  const { data, error } = await supabase.functions.invoke('send-push-notification', {
+    body: { action: 'test' },
+  });
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Background push Edge Function is not deployed yet.'));
+  }
+  return (data || { sent: 0 }) as { sent: number; failed?: number; message?: string };
 }

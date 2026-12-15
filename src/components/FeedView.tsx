@@ -5,12 +5,16 @@ import { fetchFeedPosts, subscribeRecentPosts } from '../services/campuslyServic
 import type { Post } from '../types/campusly';
 import { PostCard } from './PostCard';
 import { PostComposer } from './PostComposer';
+import { StoriesBar } from './StoriesBar';
 
 type FeedTab = 'for_you' | 'following' | 'campus' | 'saved';
 
 interface FeedViewProps {
   onOpenProfile: (uid: string) => void;
   onOpenCommunity: (communityId: string) => void;
+  onOpenConversation?: (conversationId: string) => void;
+  initialStoryId?: string | null;
+  onInitialStoryHandled?: () => void;
 }
 
 function getTimeGreeting(): string {
@@ -21,7 +25,13 @@ function getTimeGreeting(): string {
   return 'Good evening';
 }
 
-export function FeedView({ onOpenProfile, onOpenCommunity }: FeedViewProps) {
+export function FeedView({
+  onOpenProfile,
+  onOpenCommunity,
+  onOpenConversation,
+  initialStoryId,
+  onInitialStoryHandled,
+}: FeedViewProps) {
   const { profile, followingIds, bookmarkedPostIds } = useAuth();
   const [tab, setTab] = useState<FeedTab>('for_you');
   const [posts, setPosts] = useState<Post[]>([]);
@@ -98,6 +108,14 @@ export function FeedView({ onOpenProfile, onOpenCommunity }: FeedViewProps) {
           <span className="hidden sm:inline">Refresh</span>
         </button>
       </div>
+
+      {/* Horizontally Scrollable 24-Hour Campus Stories Tray */}
+      <StoriesBar
+        onOpenProfile={onOpenProfile}
+        onOpenConversation={onOpenConversation}
+        initialStoryId={initialStoryId}
+        onInitialStoryHandled={onInitialStoryHandled}
+      />
 
       {/* Scrollable Touch-Friendly Segmented Feed Switcher */}
       <div className="flex items-center gap-1 p-1 bg-[#EAE7DF] dark:bg-[#121722] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.07] overflow-x-auto no-scrollbar">

@@ -22,8 +22,10 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import {
+  getBrowserNotificationPermission,
   getNotificationPreferences,
   playNotificationChime,
+  registerWebPushSubscription,
   sendBrowserNotification,
   shouldNotifyForItem,
   syncAppBadgeAndTitle,
@@ -78,6 +80,7 @@ export function AppShell() {
   const [viewedProfileUid, setViewedProfileUid] = useState<string>(profile?.uid || '');
   const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [quickComposeOpen, setQuickComposeOpen] = useState(false);
@@ -136,10 +139,101 @@ export function AppShell() {
     };
   }, [profile]);
 
+  // Deep-link routing from closed-tab Web Push notifications (URL query params & SW postMessage)
+  useEffect(() => {
+    const applyDeepLinkFromUrl = (rawUrl: string) => {
+      try {
+        const parsed = new URL(rawUrl, window.location.origin);
+        const r = parsed.searchParams.get('route');
+        const conv = parsed.searchParams.get('conversation');
+        const uid = parsed.searchParams.get('uid');
+        const comm = parsed.searchParams.get('community');
+        const story = parsed.searchParams.get('story');
+
+        if (conv) {
+          setActiveConversationId(conv);
+          setRoute('messages');
+        } else if (uid) {
+          setViewedProfileUid(uid);
+          setRoute('profile');
+        } else if (comm) {
+          setSelectedCommunityId(comm);
+          setRoute('communities');
+        } else if (story) {
+          setActiveStoryId(story);
+          setRoute('feed');
+        } else if (
+          r &&
+          [
+            'feed',
+            'explore',
+            'messages',
+            'communities',
+            'study',
+            'opportunities',
+            'events',
+            'notifications',
+            'profile',
+            'settings',
+          ].includes(r)
+        ) {
+          setRoute(r as AppRoute);
+        }
+      } catch {
+        // Ignore malformed URL
+      }
+    };
+
+    if (window.location.search) {
+      applyDeepLinkFromUrl(window.location.href);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        url?: string;
+        targetType?: string;
+        targetId?: string;
+      };
+      if (!data || data.type !== 'CAMPUSLY_NOTIFICATION_NAVIGATE') return;
+      if (data.url) {
+        applyDeepLinkFromUrl(data.url);
+      } else if (data.targetType === 'conversation' && data.targetId) {
+        setActiveConversationId(data.targetId);
+        setRoute('messages');
+      } else if (data.targetType === 'profile' && data.targetId) {
+        setViewedProfileUid(data.targetId);
+        setRoute('profile');
+      } else if (data.targetType === 'community' && data.targetId) {
+        setSelectedCommunityId(data.targetId);
+        setRoute('communities');
+      } else if (data.targetType === 'story' && data.targetId) {
+        setActiveStoryId(data.targetId);
+        setRoute('feed');
+      } else {
+        setRoute('notifications');
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+      return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    }
+    return undefined;
+  }, []);
+
   useEffect(() => {
     if (!profile) return;
     setViewedProfileUid((prev) => prev || profile.uid);
     seenNotifIdsRef.current = null;
+
+    // Quietly keep VAPID Web Push subscription synced in Supabase if already granted
+    const currentPrefs = getNotificationPreferences();
+    if (currentPrefs.browserEnabled && getBrowserNotificationPermission() === 'granted') {
+      void registerWebPushSubscription(profile.uid, currentPrefs).catch(() => {});
+    }
+
     const u1 = subscribeConversations(profile.uid, setConversations);
     const u2 = subscribeNotifications(profile.uid, (items) => {
       setNotifications(items);
@@ -169,11 +263,25 @@ export function AppShell() {
           if (prefs.soundEnabled) {
             playNotificationChime();
           }
-          if (prefs.browserEnabled) {
+          if (prefs.browserEnabled && document.visibilityState !== 'visible') {
+            const targetUrl =
+              latest.targetType === 'conversation' && latest.targetId
+                ? `/?route=messages&conversation=${encodeURIComponent(latest.targetId)}`
+                : latest.targetType === 'profile' && latest.targetId
+                  ? `/?route=profile&uid=${encodeURIComponent(latest.targetId)}`
+                  : latest.targetType === 'community' && latest.targetId
+                    ? `/?route=communities&community=${encodeURIComponent(latest.targetId)}`
+                    : latest.targetType === 'story' && latest.targetId
+                      ? `/?route=feed&story=${encodeURIComponent(latest.targetId)}`
+                      : '/?route=notifications';
             void sendBrowserNotification({
               title: latest.title,
               body: latest.body,
               tag: latest.id,
+              url: targetUrl,
+              targetType: latest.targetType,
+              targetId: latest.targetId,
+              onClick: () => handleNotificationTarget(latest),
             });
           }
         }
@@ -236,6 +344,9 @@ export function AppShell() {
       openProfile(item.targetId);
     } else if (item.targetType === 'community') {
       openCommunity(item.targetId);
+    } else if (item.targetType === 'story') {
+      setActiveStoryId(item.targetId);
+      setRoute('feed');
     } else {
       setRoute('feed');
     }
@@ -312,7 +423,11 @@ export function AppShell() {
       </header>
 
       {/* Main Responsive Container */}
-      <div className="max-w-[1380px] mx-auto px-3 sm:px-6 lg:grid lg:grid-cols-12 lg:gap-8">
+      <div
+        className={`max-w-[1380px] mx-auto lg:grid lg:grid-cols-12 lg:gap-8 ${
+          isMobileChatOpen ? 'px-0 md:px-6' : 'px-3 sm:px-6'
+        }`}
+      >
         {/* Desktop Left Navigation Rail */}
         <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between gap-4 sticky top-0 h-screen overflow-y-auto no-scrollbar py-5">
           <div className="space-y-5">
@@ -407,14 +522,20 @@ export function AppShell() {
 
         {/* Center Main Content */}
         <main
-          className={`py-4 sm:py-6 ${
+          className={`${
             route === 'messages'
               ? 'lg:col-span-9 xl:col-span-10'
               : 'lg:col-span-9 xl:col-span-7'
-          } ${isMobileChatOpen ? 'pb-2' : 'pb-24 lg:pb-10'}`}
+          } ${isMobileChatOpen ? 'py-0 md:py-6 pb-0' : 'py-4 sm:py-6 pb-24 lg:pb-10'}`}
         >
           {route === 'feed' && (
-            <FeedView onOpenProfile={openProfile} onOpenCommunity={openCommunity} />
+            <FeedView
+              onOpenProfile={openProfile}
+              onOpenCommunity={openCommunity}
+              onOpenConversation={openChat}
+              initialStoryId={activeStoryId}
+              onInitialStoryHandled={() => setActiveStoryId(null)}
+            />
           )}
           {route === 'explore' && (
             <ExploreView

@@ -21,17 +21,19 @@ import {
   deleteComment,
   deletePost,
   editComment,
+  fetchUserCommentLikes,
   getUserPollVote,
   getUserPostReaction,
-  likeComment,
   submitReport,
   subscribeComments,
   toggleBookmark,
+  toggleCommentLike,
   togglePostReaction,
   updatePostContent,
 } from '../services/campuslyService';
 import type { CommentItem, Post, ReactionCounts, ReactionType } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { ImageLightbox } from './ImageLightbox';
 
 interface PostCardProps {
   post: Post;
@@ -60,7 +62,7 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
   const [menuOpen, setMenuOpen] = useState(false);
   const [isEditingPost, setIsEditingPost] = useState(false);
   const [editContent, setEditContent] = useState(post.content);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('Spam or misleading');
@@ -68,17 +70,10 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
   const [actionError, setActionError] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
   const [heartBurstIdx, setHeartBurstIdx] = useState<number | null>(null);
+  const [likedCommentIds, setLikedCommentIds] = useState<Set<string>>(new Set());
+  const commentLikeLocksRef = useRef<Set<string>>(new Set());
   const lastImageTapRef = useRef<{ idx: number; time: number }>({ idx: -1, time: 0 });
   const longPressTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!lightboxUrl) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxUrl(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [lightboxUrl]);
 
   const isAuthor = profile?.uid === post.authorId;
   const isBookmarked = bookmarkedPostIds.has(post.id);
@@ -109,6 +104,69 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
     if (!commentsOpen) return;
     return subscribeComments(post.id, setComments);
   }, [commentsOpen, post.id]);
+
+  // Fetch which comments the signed-in student has liked (backed by DB unique constraint)
+  useEffect(() => {
+    if (!commentsOpen || !profile || comments.length === 0) return;
+    let active = true;
+    const ids = comments.map((c) => c.id);
+    void fetchUserCommentLikes(ids, profile.uid).then((likedSet) => {
+      if (active) setLikedCommentIds(likedSet);
+    });
+    return () => {
+      active = false;
+    };
+  }, [commentsOpen, comments, profile]);
+
+  const handleToggleCommentLike = async (comment: CommentItem) => {
+    if (!profile) return;
+    // Prevent duplicate concurrent toggles while request is in flight
+    if (commentLikeLocksRef.current.has(comment.id)) return;
+    commentLikeLocksRef.current.add(comment.id);
+
+    const wasLiked = likedCommentIds.has(comment.id);
+    const prevCount = comment.likesCount || 0;
+    const optimisticCount = Math.max(0, prevCount + (wasLiked ? -1 : 1));
+
+    // Optimistic UI update
+    setLikedCommentIds((prev) => {
+      const next = new Set(prev);
+      if (wasLiked) next.delete(comment.id);
+      else next.add(comment.id);
+      return next;
+    });
+    setComments((prev) =>
+      prev.map((c) => (c.id === comment.id ? { ...c, likesCount: optimisticCount } : c)),
+    );
+
+    try {
+      const result = await toggleCommentLike(comment.id);
+      // Reconcile with authoritative DB result
+      setLikedCommentIds((prev) => {
+        const next = new Set(prev);
+        if (result.liked) next.add(comment.id);
+        else next.delete(comment.id);
+        return next;
+      });
+      setComments((prev) =>
+        prev.map((c) => (c.id === comment.id ? { ...c, likesCount: result.likesCount } : c)),
+      );
+    } catch (err) {
+      // Rollback optimistic change on failure
+      setLikedCommentIds((prev) => {
+        const next = new Set(prev);
+        if (wasLiked) next.add(comment.id);
+        else next.delete(comment.id);
+        return next;
+      });
+      setComments((prev) =>
+        prev.map((c) => (c.id === comment.id ? { ...c, likesCount: prevCount } : c)),
+      );
+      setActionError(err instanceof Error ? err.message : 'Unable to update comment like.');
+    } finally {
+      commentLikeLocksRef.current.delete(comment.id);
+    }
+  };
 
   const totalReactions = useMemo(
     () => Object.values(counts).reduce((sum, val) => sum + (val || 0), 0),
@@ -247,7 +305,12 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
     }
   };
 
-  const handleImageTap = (url: string, idx: number) => {
+  const safePostImages = useMemo(
+    () => (post.imageUrls || []).filter((u) => isSafeUrl(u)),
+    [post.imageUrls],
+  );
+
+  const handleImageTap = (idx: number) => {
     const now = performance.now();
     if (lastImageTapRef.current.idx === idx && now - lastImageTapRef.current.time < 300) {
       // Double-tap to love photo!
@@ -262,7 +325,7 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
     lastImageTapRef.current = { idx, time: now };
     window.setTimeout(() => {
       if (lastImageTapRef.current.idx === idx && lastImageTapRef.current.time === now) {
-        setLightboxUrl(url);
+        setLightboxIndex(idx);
       }
     }, 260);
   };
@@ -423,17 +486,16 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
       )}
 
       {/* Images */}
-      {post.imageUrls && post.imageUrls.length > 0 && (
+      {safePostImages.length > 0 && (
         <div
           className={`grid gap-2 ${
-            post.imageUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+            safePostImages.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
           }`}
         >
-          {post.imageUrls.map((url, idx) => {
-            if (!isSafeUrl(url)) return null;
-            const spanFull = post.imageUrls.length === 3 && idx === 0;
+          {safePostImages.map((url, idx) => {
+            const spanFull = safePostImages.length === 3 && idx === 0;
             const sizeClass =
-              post.imageUrls.length === 1
+              safePostImages.length === 1
                 ? 'max-h-[420px]'
                 : spanFull
                   ? 'col-span-2 aspect-[16/9]'
@@ -449,7 +511,7 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
               <button
                 key={`${url}_${idx}`}
                 type="button"
-                onClick={() => handleImageTap(url, idx)}
+                onClick={() => handleImageTap(idx)}
                 className={`relative group overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800 ring-1 ring-inset ring-slate-900/[0.06] dark:ring-white/[0.08] cursor-pointer ${sizeClass}`}
               >
                 <img
@@ -731,6 +793,8 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
                       comment={c}
                       postId={post.id}
                       currentUid={profile?.uid}
+                      isLiked={likedCommentIds.has(c.id)}
+                      onToggleLike={() => handleToggleCommentLike(c)}
                       editingId={editingCommentId}
                       editingText={editingCommentText}
                       onStartEdit={(item) => {
@@ -754,6 +818,8 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
                             comment={r}
                             postId={post.id}
                             currentUid={profile?.uid}
+                            isLiked={likedCommentIds.has(r.id)}
+                            onToggleLike={() => handleToggleCommentLike(r)}
                             editingId={editingCommentId}
                             editingText={editingCommentText}
                             onStartEdit={(item) => {
@@ -835,28 +901,14 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
         </div>
       )}
 
-      {/* Image Lightbox */}
-      {lightboxUrl && (
-        <div
-          onClick={() => setLightboxUrl(null)}
-          className="fixed inset-0 z-50 bg-black/88 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxUrl(null)}
-            aria-label="Close image preview"
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="Expanded media"
-            referrerPolicy="no-referrer"
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[88vh] rounded-2xl object-contain shadow-2xl"
-          />
-        </div>
+      {/* Portal Full-Screen Mobile & Desktop Image Viewer */}
+      {lightboxIndex !== null && (
+        <ImageLightbox
+          images={safePostImages}
+          initialIndex={lightboxIndex}
+          caption={post.content}
+          onClose={() => setLightboxIndex(null)}
+        />
       )}
     </article>
   );
@@ -866,6 +918,8 @@ function CommentRow({
   comment,
   postId,
   currentUid,
+  isLiked,
+  onToggleLike,
   editingId,
   editingText,
   onStartEdit,
@@ -878,6 +932,8 @@ function CommentRow({
   comment: CommentItem;
   postId: string;
   currentUid?: string;
+  isLiked: boolean;
+  onToggleLike: () => void;
   editingId: string | null;
   editingText: string;
   onStartEdit: (c: CommentItem) => void;
@@ -935,26 +991,36 @@ function CommentRow({
         <div className="flex items-center gap-3 mt-1 px-1 text-[11px] text-slate-500">
           <button
             type="button"
-            onClick={() => likeComment(postId, comment.id)}
-            className="flex items-center gap-1 hover:text-rose-600"
+            onClick={onToggleLike}
+            aria-pressed={isLiked}
+            aria-label={isLiked ? 'Unlike comment' : 'Like comment'}
+            className={`flex items-center gap-1 font-semibold transition-colors cursor-pointer ${
+              isLiked
+                ? 'text-[#F9632B] dark:text-[#FF7847]'
+                : 'hover:text-[#F9632B] dark:hover:text-[#FF7847]'
+            }`}
           >
-            <Heart className="w-3 h-3" />
+            <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
             <span className="tabular-nums">{comment.likesCount || 0}</span>
           </button>
           {onReply && (
-            <button type="button" onClick={onReply} className="hover:text-blue-600">
+            <button type="button" onClick={onReply} className="hover:text-blue-600 cursor-pointer">
               Reply
             </button>
           )}
           {isOwner && !isEditing && (
             <>
-              <button type="button" onClick={() => onStartEdit(comment)} className="hover:text-slate-800">
+              <button
+                type="button"
+                onClick={() => onStartEdit(comment)}
+                className="hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+              >
                 Edit
               </button>
               <button
                 type="button"
                 onClick={() => deleteComment(postId, comment.id)}
-                className="hover:text-rose-600"
+                className="hover:text-rose-600 cursor-pointer"
               >
                 Delete
               </button>
