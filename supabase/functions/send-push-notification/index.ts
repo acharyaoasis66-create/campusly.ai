@@ -705,10 +705,11 @@ async function handlePushRequest(
     type: record.type || '',
   });
 
-  // Reuse actor_avatar_url from the notification record to avoid extra queries;
-  // fall back to fetching the sender's profiles.avatar_url only when missing.
+  // Reuse actor_avatar_url from the notification record for regular alerts;
+  // for calls (or whenever actor_avatar_url is missing), also look up the
+  // sender's live profiles.avatar_url so call notifications always show their real photo.
   let senderAvatarUrl = resolvePublicAvatarUrl(record.actor_avatar_url, supabaseUrl);
-  if (!senderAvatarUrl && record.actor_id) {
+  if ((isCall || !senderAvatarUrl) && record.actor_id) {
     const { data: actorProfile, error: actorProfileErr } = await adminClient
       .from('profiles')
       .select('avatar_url')
@@ -721,7 +722,10 @@ async function handlePushRequest(
         actorProfileErr.message,
       );
     } else if (actorProfile?.avatar_url) {
-      senderAvatarUrl = resolvePublicAvatarUrl(actorProfile.avatar_url, supabaseUrl);
+      const liveAvatar = resolvePublicAvatarUrl(actorProfile.avatar_url, supabaseUrl);
+      if (liveAvatar) {
+        senderAvatarUrl = liveAvatar;
+      }
     }
   }
 

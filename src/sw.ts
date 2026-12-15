@@ -152,13 +152,13 @@ async function resolveReachableIconUrl(candidateUrl: string, fallbackUrl: string
         cache: 'force-cache',
         signal: controller.signal,
       });
-      if (!res.ok) return fallbackUrl;
+      if (res.status === 404 || res.status === 410) return fallbackUrl;
       return candidateUrl;
     } finally {
       clearTimeout(timer);
     }
   } catch {
-    // On timeout or network hiccup, still pass the validated URL so OS can retry/fallback
+    // On timeout, CORS quirk, or network hiccup, still pass the validated URL so OS can load it directly
     return candidateUrl;
   }
 }

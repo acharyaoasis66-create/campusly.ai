@@ -586,6 +586,9 @@ export function shouldNotifyForItem(
   if (item.type === 'message') {
     return prefs.notifyMessages;
   }
+  if (item.type === 'call') {
+    return prefs.notifyMessages || prefs.notifySocial;
+  }
   return prefs.notifySocial;
 }
 

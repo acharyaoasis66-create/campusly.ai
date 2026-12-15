@@ -1847,6 +1847,41 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     };
   }, [cleanupCallResources, dismissNotice, profile, showNotice, startTone, updateActiveCall]);
 
+  // Ensure active call always has the peer's latest live profile picture & display name
+  useEffect(() => {
+    const peerId = activeCall?.peerId;
+    const callId = activeCall?.callId;
+    if (!peerId || !callId) return;
+
+    let cancelled = false;
+    void supabase
+      .from('profiles')
+      .select('display_name, avatar_url')
+      .eq('id', peerId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        const current = activeCallRef.current;
+        if (!current || current.callId !== callId || current.peerId !== peerId) return;
+        const liveAvatar = (data.avatar_url || '').trim();
+        const liveName = (data.display_name || '').trim();
+        if (
+          (liveAvatar && liveAvatar !== current.peerAvatarUrl) ||
+          (liveName && liveName !== current.peerName)
+        ) {
+          updateActiveCall({
+            ...current,
+            peerAvatarUrl: liveAvatar || current.peerAvatarUrl,
+            peerName: liveName || current.peerName,
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCall?.callId, activeCall?.peerId, updateActiveCall]);
+
   // Keep active calls registered with OS Media Session & Screen Wake Lock so audio runs in the background when minimized or another app is opened
   useEffect(() => {
     const isLive = Boolean(activeCall && isLiveCallPhase(activeCall.phase));
@@ -1873,9 +1908,30 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       try {
-        const artwork: MediaImage[] = activeCall.peerAvatarUrl
-          ? [{ src: activeCall.peerAvatarUrl, sizes: '256x256', type: 'image/png' }]
-          : [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }];
+        const rawAvatar = (activeCall.peerAvatarUrl || '').trim();
+        let resolvedAvatar = '';
+        if (rawAvatar) {
+          try {
+            const parsed = new URL(rawAvatar, window.location.origin);
+            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+              resolvedAvatar = parsed.href;
+            }
+          } catch {
+            // Fall back to default icon below
+          }
+        }
+
+        // Omit hardcoded type/sizes on external/user avatars so JPEG, WebP, and PNG profile pictures render reliably across Android & desktop MediaSession
+        const artwork: MediaImage[] = resolvedAvatar
+          ? [{ src: resolvedAvatar }]
+          : [
+              {
+                src: `${window.location.origin}/pwa-192x192.png`,
+                sizes: '192x192',
+                type: 'image/png',
+              },
+            ];
+
         navigator.mediaSession.metadata = new MediaMetadata({
           title: activeCall.peerName,
           artist:
