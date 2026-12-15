@@ -105,6 +105,10 @@ export interface ParticipantMiniProfile {
 
 export interface Conversation {
   id: string;
+  isGroup?: boolean;
+  groupName?: string;
+  groupAvatarUrl?: string;
+  createdBy?: string | null;
   participantIds: string[];
   participantProfiles: Record<string, ParticipantMiniProfile>;
   lastMessageText: string;

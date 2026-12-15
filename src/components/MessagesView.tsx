@@ -25,6 +25,7 @@ import {
   Send,
   Smile,
   Trash2,
+  Users,
   Video,
   X,
 } from 'lucide-react';
@@ -56,6 +57,7 @@ import type {
   UserProfile,
 } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { CreateGroupModal, GroupAvatar, GroupInfoModal } from './GroupChatModals';
 import { ImageLightbox } from './ImageLightbox';
 import { NotesStrip } from './NotesStrip';
 
@@ -87,6 +89,25 @@ const COMPOSER_EMOJIS = [
 ];
 
 const URL_REGEX = /(https?:\/\/[^\s<>"']+)/gi;
+
+const SENDER_NAME_TINTS = [
+  'text-[#1D44D8] dark:text-[#84A4FF]',
+  'text-[#C2410C] dark:text-[#FFA070]',
+  'text-[#0F766E] dark:text-[#6EE7D4]',
+  'text-[#6D28D9] dark:text-[#C4A5FF]',
+  'text-[#A16207] dark:text-[#FCD34D]',
+];
+
+function getSenderNameTint(uid: string): string {
+  let hash = 0;
+  for (let i = 0; i < uid.length; i += 1) {
+    hash = (hash * 31 + uid.charCodeAt(i)) >>> 0;
+  }
+  return SENDER_NAME_TINTS[hash % SENDER_NAME_TINTS.length];
+}
+
+const SWIPE_REPLY_THRESHOLD = 52;
+const SWIPE_MAX_OFFSET = 78;
 
 function toDateObj(ts: TimestampValue | undefined): Date | null {
   if (!ts) return null;
@@ -184,13 +205,15 @@ export function MessagesView({
   const { profile } = useAuth();
   const { startCall, activeCall } = useAudioCall();
   const [searchQuery, setSearchQuery] = useState('');
-  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread'>('all');
+  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups'>('all');
   const [convPrefs, setConvPrefs] = useState<Record<string, ConversationUserPref>>({});
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [typingByConv, setTypingByConv] = useState<Record<string, string>>({});
 
-  // New chat modal
+  // New chat & Group modals
   const [newChatOpen, setNewChatOpen] = useState(false);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [directory, setDirectory] = useState<UserProfile[]>([]);
   const [directoryFilter, setDirectoryFilter] = useState('');
   const [chatError, setChatError] = useState<string | null>(null);
@@ -219,7 +242,7 @@ export function MessagesView({
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
-  // Per-message interactions
+  // Per-message interactions & Instagram-style right-swipe-to-reply state
   const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
@@ -228,6 +251,8 @@ export function MessagesView({
     null,
   );
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [swipeState, setSwipeState] = useState<{ msgId: string; offset: number } | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -235,6 +260,16 @@ export function MessagesView({
   const typingChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const lastTypingBroadcastRef = useRef<number>(0);
   const typingTimeoutRef = useRef<number | null>(null);
+  const swipeGestureRef = useRef<{
+    msgId: string;
+    startX: number;
+    startY: number;
+    locked: 'horizontal' | 'vertical' | null;
+    triggeredHaptic: boolean;
+    offset: number;
+  } | null>(null);
+  const justSwipedRef = useRef(false);
+  const highlightTimerRef = useRef<number | null>(null);
 
   const activeConv = useMemo(
     () => conversations.find((c) => c.id === activeConversationId) || null,
@@ -435,21 +470,145 @@ export function MessagesView({
     }
   };
 
-  const openNewChatModal = async () => {
-    setChatError(null);
-    setNewChatOpen(true);
+  const loadDirectoryIfNeeded = async () => {
     try {
-      const list = await fetchAllProfiles(50);
+      const list = await fetchAllProfiles(60);
       setDirectory(list.filter((u) => u.uid !== profile?.uid));
     } catch (err) {
       setChatError(err instanceof Error ? err.message : 'Unable to load student directory.');
     }
   };
 
+  const openNewChatModal = async () => {
+    setChatError(null);
+    setNewChatOpen(true);
+    await loadDirectoryIfNeeded();
+  };
+
+  const openCreateGroupModal = async () => {
+    setChatError(null);
+    setNewChatOpen(false);
+    setCreateGroupOpen(true);
+    await loadDirectoryIfNeeded();
+  };
+
+  const openGroupInfoModal = async () => {
+    setGroupInfoOpen(true);
+    await loadDirectoryIfNeeded();
+  };
+
+  const triggerReplyForMessage = (msg: DirectMessage, senderDisplayName: string) => {
+    setReplyTo({
+      id: msg.id,
+      text: msg.text || (msg.imageUrl ? 'Photo' : msg.fileName || 'Attachment'),
+      senderName: senderDisplayName,
+    });
+    setActiveActionMsgId(null);
+    textareaRef.current?.focus();
+  };
+
+  const jumpToMessage = (messageId: string) => {
+    const target = scrollContainerRef.current?.querySelector(
+      `[data-msg-id="${CSS.escape(messageId)}"]`,
+    );
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(messageId);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedMsgId((cur) => (cur === messageId ? null : cur));
+    }, 1400);
+  };
+
+  const handleMessageTouchStart = (e: React.TouchEvent, msg: DirectMessage) => {
+    if (msg.isDeleted || msg.pending || editingMsgId === msg.id) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    swipeGestureRef.current = {
+      msgId: msg.id,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      locked: null,
+      triggeredHaptic: false,
+      offset: 0,
+    };
+  };
+
+  const handleMessageTouchMove = (e: React.TouchEvent, msg: DirectMessage) => {
+    const gesture = swipeGestureRef.current;
+    if (!gesture || gesture.msgId !== msg.id) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+
+    if (!gesture.locked) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        gesture.locked = 'vertical';
+        return;
+      }
+      if (dx > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        gesture.locked = 'horizontal';
+      } else {
+        return;
+      }
+    }
+
+    if (gesture.locked !== 'horizontal') return;
+
+    // Strictly right-swipe with Instagram-style rubber-band resistance
+    const clampedDx = Math.max(0, dx);
+    const damped =
+      clampedDx <= SWIPE_REPLY_THRESHOLD
+        ? clampedDx
+        : Math.min(SWIPE_MAX_OFFSET, SWIPE_REPLY_THRESHOLD + (clampedDx - SWIPE_REPLY_THRESHOLD) * 0.28);
+
+    gesture.offset = damped;
+    if (damped >= SWIPE_REPLY_THRESHOLD && !gesture.triggeredHaptic) {
+      gesture.triggeredHaptic = true;
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(12);
+        } catch {
+          // Ignore unsupported haptics
+        }
+      }
+    }
+    setSwipeState({ msgId: msg.id, offset: damped });
+  };
+
+  const handleMessageTouchEnd = (msg: DirectMessage, senderDisplayName: string) => {
+    const gesture = swipeGestureRef.current;
+    swipeGestureRef.current = null;
+    if (!gesture || gesture.msgId !== msg.id) return;
+
+    if (gesture.offset > 6) {
+      justSwipedRef.current = true;
+      window.setTimeout(() => {
+        justSwipedRef.current = false;
+      }, 260);
+    }
+
+    const shouldReply = gesture.offset >= SWIPE_REPLY_THRESHOLD;
+    setSwipeState(null);
+    if (shouldReply) {
+      triggerReplyForMessage(msg, senderDisplayName);
+    }
+  };
+
   if (!profile) return null;
 
-  const peerId = activeConv?.participantIds.find((id) => id !== profile.uid) || '';
-  const peerProfile = activeConv?.participantProfiles?.[peerId];
+  const isGroupConv = Boolean(activeConv?.isGroup);
+  const otherParticipantIds = activeConv
+    ? activeConv.participantIds.filter((id) => id !== profile.uid)
+    : [];
+  const peerId = !isGroupConv ? otherParticipantIds[0] || '' : '';
+  const peerProfile = peerId ? activeConv?.participantProfiles?.[peerId] : undefined;
+  const activeGroupParticipants = otherParticipantIds
+    .map((id) => activeConv?.participantProfiles?.[id])
+    .filter(Boolean) as Array<{ displayName: string; username: string; avatarUrl: string }>;
+  const activeGroupOnlineCount = otherParticipantIds.filter((id) => onlineUserIds.has(id)).length;
   const isPeerOnline = Boolean(peerId && onlineUserIds.has(peerId));
   const peerTypingName = activeConversationId ? typingByConv[activeConversationId] : undefined;
   const activePref = activeConversationId ? convPrefs[activeConversationId] : undefined;
@@ -457,6 +616,7 @@ export function MessagesView({
   const unreadConvCount = conversations.filter(
     (c) => (c.unreadCounts?.[profile.uid] || 0) > 0,
   ).length;
+  const groupConvCount = conversations.filter((c) => Boolean(c.isGroup)).length;
 
   const sortedAndFilteredConversations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -465,14 +625,20 @@ export function MessagesView({
         if (inboxFilter === 'unread' && (c.unreadCounts?.[profile.uid] || 0) === 0) {
           return false;
         }
+        if (inboxFilter === 'groups' && !c.isGroup) {
+          return false;
+        }
         if (!q) return true;
-        const otherId = c.participantIds.find((id) => id !== profile.uid) || '';
-        const other = c.participantProfiles?.[otherId];
-        return (
-          other?.displayName?.toLowerCase().includes(q) ||
-          other?.username?.toLowerCase().includes(q) ||
-          c.lastMessageText?.toLowerCase().includes(q)
-        );
+        if (c.groupName?.toLowerCase().includes(q)) return true;
+        if (c.lastMessageText?.toLowerCase().includes(q)) return true;
+        return c.participantIds.some((pid) => {
+          if (pid === profile.uid) return false;
+          const p = c.participantProfiles?.[pid];
+          return (
+            p?.displayName?.toLowerCase().includes(q) ||
+            p?.username?.toLowerCase().includes(q)
+          );
+        });
       })
       .sort((a, b) => {
         const pinA = convPrefs[a.id]?.isPinned ? 1 : 0;
@@ -529,7 +695,7 @@ export function MessagesView({
     },
     isRetry = false,
   ) => {
-    if (!activeConversationId || !peerId) return;
+    if (!activeConversationId || !activeConv || otherParticipantIds.length === 0) return;
     if (!isRetry) {
       const optimistic: DirectMessage = {
         id: msgId,
@@ -561,7 +727,9 @@ export function MessagesView({
         conversationId: activeConversationId,
         messageId: msgId,
         sender: profile,
-        recipientId: peerId,
+        recipientId: peerId || undefined,
+        recipientIds: otherParticipantIds,
+        groupName: isGroupConv ? activeConv.groupName || 'Group Chat' : undefined,
         text: payload.text,
         imageUrl: payload.imageUrl || '',
         fileUrl: payload.file?.url || '',
@@ -582,7 +750,14 @@ export function MessagesView({
     const text = draft.trim();
     const img = pendingImageUrl.trim();
     const file = pendingFile;
-    if ((!text && !img && !file) || !activeConversationId || !peerId || uploadingLabel) return;
+    if (
+      (!text && !img && !file) ||
+      !activeConversationId ||
+      otherParticipantIds.length === 0 ||
+      uploadingLabel
+    ) {
+      return;
+    }
     if (img && !isSafeUrl(img)) return;
     if (file && !isSafeUrl(file.url)) return;
 
@@ -719,14 +894,26 @@ export function MessagesView({
                   : 'Real-time student inbox'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={openNewChatModal}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <MessageSquarePlus className="w-4 h-4" />
-              <span>New</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void openCreateGroupModal()}
+                title="Create a group chat"
+                aria-label="Create group chat"
+                className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#F3F1EA] dark:bg-[#1A2233] hover:bg-[#E9E5DA] dark:hover:bg-[#232D43] text-[#121417] dark:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5 text-[#F9632B]" />
+                <span>Group</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void openNewChatModal()}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <MessageSquarePlus className="w-4 h-4" />
+                <span>New</span>
+              </button>
+            </div>
           </div>
 
           <div className="relative">
@@ -735,7 +922,7 @@ export function MessagesView({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search students or messages..."
+              placeholder="Search chats, groups, or classmates..."
               className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-[16px] sm:text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F7F6F2] dark:bg-[#0B0E14] text-[#121417] dark:text-white focus:outline-none focus:border-[#2553FF]"
             />
           </div>
@@ -768,6 +955,21 @@ export function MessagesView({
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setInboxFilter('groups')}
+              className={`min-h-[30px] px-3 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                inboxFilter === 'groups'
+                  ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417]'
+                  : 'bg-[#F3F1EA] dark:bg-[#192130] text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Users className="w-3 h-3" />
+              <span>Groups</span>
+              {groupConvCount > 0 && (
+                <span className="text-[10px] opacity-75 tabular-nums">{groupConvCount}</span>
+              )}
+            </button>
           </div>
         </div>
 
@@ -782,36 +984,76 @@ export function MessagesView({
           {sortedAndFilteredConversations.length === 0 ? (
             <div className="p-8 text-center space-y-2.5">
               <div className="w-11 h-11 rounded-2xl bg-[#F4F2EC] dark:bg-[#192130] text-[#2553FF] dark:text-[#6E92FF] flex items-center justify-center mx-auto">
-                <MessageSquarePlus className="w-5 h-5" />
+                {inboxFilter === 'groups' ? (
+                  <Users className="w-5 h-5" />
+                ) : (
+                  <MessageSquarePlus className="w-5 h-5" />
+                )}
               </div>
               <p className="text-sm font-semibold text-[#121417] dark:text-white">
                 {inboxFilter === 'unread'
                   ? 'No unread messages'
-                  : searchQuery.trim()
-                    ? 'No matching conversations'
-                    : 'Your inbox is quiet'}
+                  : inboxFilter === 'groups'
+                    ? 'No group chats yet'
+                    : searchQuery.trim()
+                      ? 'No matching conversations'
+                      : 'Your inbox is quiet'}
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-[220px] mx-auto leading-relaxed">
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-[230px] mx-auto leading-relaxed">
                 {inboxFilter === 'unread'
-                  ? 'You are completely caught up on all direct messages.'
-                  : 'Start a conversation with a classmate or tap any note above to reply.'}
+                  ? 'You are completely caught up on all messages.'
+                  : inboxFilter === 'groups'
+                    ? 'Create a study squad, project team, or dorm chat with classmates.'
+                    : 'Start a direct chat, create a group, or tap any note above to reply.'}
               </p>
+              {inboxFilter === 'groups' && (
+                <button
+                  type="button"
+                  onClick={() => void openCreateGroupModal()}
+                  className="mt-1 min-h-[38px] px-4 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Create a group</span>
+                </button>
+              )}
             </div>
           ) : (
             sortedAndFilteredConversations.map((conv) => {
-              const otherId = conv.participantIds.find((id) => id !== profile.uid) || '';
+              const isGroup = Boolean(conv.isGroup);
+              const others = conv.participantIds.filter((id) => id !== profile.uid);
+              const otherId = others[0] || '';
               const other = conv.participantProfiles?.[otherId] || {
                 displayName: 'Student',
                 username: 'student',
                 avatarUrl: '',
               };
+              const groupOtherProfiles = others
+                .map((id) => conv.participantProfiles?.[id])
+                .filter(Boolean) as Array<{
+                displayName: string;
+                username: string;
+                avatarUrl: string;
+              }>;
+              const rowTitle = isGroup
+                ? conv.groupName || 'Group Chat'
+                : other.displayName;
               const unread = conv.unreadCounts?.[profile.uid] || 0;
               const isSelected = conv.id === activeConversationId;
               const pref = convPrefs[conv.id];
               const isPinned = Boolean(pref?.isPinned);
               const isMuted = Boolean(pref?.isMuted);
-              const isOnline = Boolean(otherId && onlineUserIds.has(otherId));
-              const isTyping = Boolean(typingByConv[conv.id]);
+              const isOnline = isGroup
+                ? others.some((id) => onlineUserIds.has(id))
+                : Boolean(otherId && onlineUserIds.has(otherId));
+              const typingName = typingByConv[conv.id];
+              const lastSenderName =
+                conv.lastMessageSenderId === profile.uid
+                  ? 'You'
+                  : isGroup && conv.lastMessageSenderId
+                    ? (conv.participantProfiles?.[conv.lastMessageSenderId]?.displayName || '').split(
+                        ' ',
+                      )[0]
+                    : '';
 
               return (
                 <div
@@ -828,7 +1070,16 @@ export function MessagesView({
                     className="flex-1 min-w-0 px-4 py-3.5 text-left flex items-center gap-3 cursor-pointer"
                   >
                     <div className="relative shrink-0">
-                      <Avatar src={other.avatarUrl} name={other.displayName} size="md" />
+                      {isGroup ? (
+                        <GroupAvatar
+                          groupName={rowTitle}
+                          groupAvatarUrl={conv.groupAvatarUrl}
+                          participants={groupOtherProfiles}
+                          size="md"
+                        />
+                      ) : (
+                        <Avatar src={other.avatarUrl} name={other.displayName} size="md" />
+                      )}
                       {isOnline && (
                         <span
                           aria-label="Online"
@@ -840,8 +1091,13 @@ export function MessagesView({
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-1.5 min-w-0">
                           <span className="text-sm font-semibold text-[#121417] dark:text-slate-100 truncate">
-                            {other.displayName}
+                            {rowTitle}
                           </span>
+                          {isGroup && (
+                            <span className="text-[11px] font-medium text-slate-400 shrink-0 tabular-nums">
+                              · {conv.participantIds.length}
+                            </span>
+                          )}
                           {isPinned && (
                             <Pin className="w-3 h-3 text-[#F9632B] shrink-0 fill-current" />
                           )}
@@ -855,9 +1111,9 @@ export function MessagesView({
                       </div>
 
                       <div className="flex items-center justify-between gap-2 mt-0.5">
-                        {isTyping ? (
+                        {typingName ? (
                           <p className="text-xs font-medium text-[#2553FF] dark:text-[#6E92FF] truncate">
-                            typing...
+                            {isGroup ? `${typingName.split(' ')[0]} is typing...` : 'typing...'}
                           </p>
                         ) : (
                           <p
@@ -867,7 +1123,7 @@ export function MessagesView({
                                 : 'text-slate-500 dark:text-slate-400'
                             }`}
                           >
-                            {conv.lastMessageSenderId === profile.uid ? 'You: ' : ''}
+                            {lastSenderName ? `${lastSenderName}: ` : ''}
                             {conv.lastMessageText || 'Say hello!'}
                           </p>
                         )}
@@ -923,26 +1179,36 @@ export function MessagesView({
         }`}
       >
         {!activeConv ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3.5">
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
             <div className="w-14 h-14 rounded-3xl bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF] flex items-center justify-center">
               <MessageSquarePlus className="w-6 h-6" />
             </div>
             <div className="space-y-1">
               <h2 className="font-display text-xl font-bold text-[#121417] dark:text-white">
-                Campus Direct Messages
+                Campus Messages & Groups
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm leading-relaxed">
-                Select a conversation on the left, reply to a classmate&apos;s note, or start a new
-                chat with reactions, replies, photos, and study files.
+                Select a chat on the left, create a study group, or swipe right on any message to
+                reply inline.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={openNewChatModal}
-              className="min-h-[42px] px-5 py-2 rounded-xl campus-btn-primary text-xs font-semibold cursor-pointer"
-            >
-              Start a conversation
-            </button>
+            <div className="flex items-center justify-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => void openNewChatModal()}
+                className="min-h-[42px] px-5 py-2 rounded-xl campus-btn-primary text-xs font-semibold cursor-pointer"
+              >
+                New direct message
+              </button>
+              <button
+                type="button"
+                onClick={() => void openCreateGroupModal()}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-white dark:bg-[#161E2E] border border-slate-900/10 dark:border-white/12 hover:border-[#F9632B]/50 text-[#121417] dark:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-[#F9632B]" />
+                <span>Create group</span>
+              </button>
+            </div>
           </div>
         ) : (
           <>
@@ -960,27 +1226,51 @@ export function MessagesView({
 
                 <button
                   type="button"
-                  onClick={() => peerId && onOpenProfile(peerId)}
+                  onClick={() => {
+                    if (isGroupConv) {
+                      void openGroupInfoModal();
+                    } else if (peerId) {
+                      onOpenProfile(peerId);
+                    }
+                  }}
                   className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
                 >
                   <div className="relative shrink-0">
-                    <Avatar
-                      src={peerProfile?.avatarUrl}
-                      name={peerProfile?.displayName || 'Student'}
-                      size="sm"
-                    />
-                    {isPeerOnline && (
+                    {isGroupConv ? (
+                      <GroupAvatar
+                        groupName={activeConv.groupName || 'Group Chat'}
+                        groupAvatarUrl={activeConv.groupAvatarUrl}
+                        participants={activeGroupParticipants}
+                        size="sm"
+                      />
+                    ) : (
+                      <Avatar
+                        src={peerProfile?.avatarUrl}
+                        name={peerProfile?.displayName || 'Student'}
+                        size="sm"
+                      />
+                    )}
+                    {!isGroupConv && isPeerOnline && (
                       <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#121722]" />
                     )}
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-[#121417] dark:text-white truncate group-hover:text-[#2553FF] dark:group-hover:text-[#6E92FF] transition-colors">
-                      {peerProfile?.displayName || 'Student'}
+                      {isGroupConv
+                        ? activeConv.groupName || 'Group Chat'
+                        : peerProfile?.displayName || 'Student'}
                     </p>
                     <p className="text-[11px] truncate">
                       {peerTypingName ? (
                         <span className="text-[#2553FF] dark:text-[#6E92FF] font-medium">
-                          typing...
+                          {isGroupConv
+                            ? `${peerTypingName.split(' ')[0]} is typing...`
+                            : 'typing...'}
+                        </span>
+                      ) : isGroupConv ? (
+                        <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                          {activeConv.participantIds.length} members
+                          {activeGroupOnlineCount > 0 ? ` · ${activeGroupOnlineCount} online` : ''}
                         </span>
                       ) : isPeerOnline ? (
                         <span className="text-emerald-600 dark:text-emerald-400 font-medium">
@@ -996,49 +1286,62 @@ export function MessagesView({
                 </button>
               </div>
 
-              {/* Audio & Video Call, Pin & Mute Thread Controls */}
+              {/* Group Info OR 1-to-1 Audio & Video Call, Pin & Mute Thread Controls */}
               <div className="relative flex items-center gap-1 shrink-0">
-                {peerId && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={Boolean(activeCall)}
-                      onClick={() =>
-                        void startCall({
-                          conversationId: activeConv.id,
-                          peerId,
-                          peerName: peerProfile?.displayName || 'Student',
-                          peerAvatarUrl: peerProfile?.avatarUrl || '',
-                          callType: 'audio',
-                        })
-                      }
-                      title={activeCall ? 'Call already in progress' : 'Start free audio call'}
-                      aria-label={`Audio call ${peerProfile?.displayName || 'student'}`}
-                      className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#2553FF]/10 hover:bg-[#2553FF]/18 text-[#2553FF] dark:text-[#7898FF] disabled:opacity-40 transition-colors cursor-pointer"
-                    >
-                      <Phone className="w-4 h-4" />
-                      <span className="hidden xl:inline text-xs font-semibold">Audio</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={Boolean(activeCall)}
-                      onClick={() =>
-                        void startCall({
-                          conversationId: activeConv.id,
-                          peerId,
-                          peerName: peerProfile?.displayName || 'Student',
-                          peerAvatarUrl: peerProfile?.avatarUrl || '',
-                          callType: 'video',
-                        })
-                      }
-                      title={activeCall ? 'Call already in progress' : 'Start free video call'}
-                      aria-label={`Video call ${peerProfile?.displayName || 'student'}`}
-                      className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#F9632B]/12 hover:bg-[#F9632B]/20 text-[#D94A18] dark:text-[#FF8A5C] disabled:opacity-40 transition-colors cursor-pointer"
-                    >
-                      <Video className="w-4 h-4" />
-                      <span className="hidden xl:inline text-xs font-semibold">Video</span>
-                    </button>
-                  </>
+                {isGroupConv ? (
+                  <button
+                    type="button"
+                    onClick={() => void openGroupInfoModal()}
+                    title="View group members & settings"
+                    aria-label="Group members and info"
+                    className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#F3F1EA] dark:bg-[#1A2233] hover:bg-[#E9E5DA] dark:hover:bg-[#232D43] text-[#121417] dark:text-white transition-colors cursor-pointer"
+                  >
+                    <Users className="w-4 h-4 text-[#F9632B]" />
+                    <span className="hidden sm:inline text-xs font-semibold">Members</span>
+                  </button>
+                ) : (
+                  peerId && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={Boolean(activeCall)}
+                        onClick={() =>
+                          void startCall({
+                            conversationId: activeConv.id,
+                            peerId,
+                            peerName: peerProfile?.displayName || 'Student',
+                            peerAvatarUrl: peerProfile?.avatarUrl || '',
+                            callType: 'audio',
+                          })
+                        }
+                        title={activeCall ? 'Call already in progress' : 'Start free audio call'}
+                        aria-label={`Audio call ${peerProfile?.displayName || 'student'}`}
+                        className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#2553FF]/10 hover:bg-[#2553FF]/18 text-[#2553FF] dark:text-[#7898FF] disabled:opacity-40 transition-colors cursor-pointer"
+                      >
+                        <Phone className="w-4 h-4" />
+                        <span className="hidden xl:inline text-xs font-semibold">Audio</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(activeCall)}
+                        onClick={() =>
+                          void startCall({
+                            conversationId: activeConv.id,
+                            peerId,
+                            peerName: peerProfile?.displayName || 'Student',
+                            peerAvatarUrl: peerProfile?.avatarUrl || '',
+                            callType: 'video',
+                          })
+                        }
+                        title={activeCall ? 'Call already in progress' : 'Start free video call'}
+                        aria-label={`Video call ${peerProfile?.displayName || 'student'}`}
+                        className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#F9632B]/12 hover:bg-[#F9632B]/20 text-[#D94A18] dark:text-[#FF8A5C] disabled:opacity-40 transition-colors cursor-pointer"
+                      >
+                        <Video className="w-4 h-4" />
+                        <span className="hidden xl:inline text-xs font-semibold">Video</span>
+                      </button>
+                    </>
+                  )
                 )}
                 <button
                   type="button"
@@ -1134,18 +1437,33 @@ export function MessagesView({
               )}
 
               {mergedMessages.length === 0 ? (
-                <div className="py-16 text-center space-y-2">
-                  <Avatar
-                    src={peerProfile?.avatarUrl}
-                    name={peerProfile?.displayName || 'Student'}
-                    size="lg"
-                    className="mx-auto"
-                  />
+                <div className="py-16 text-center space-y-2.5">
+                  {isGroupConv ? (
+                    <div className="flex justify-center">
+                      <GroupAvatar
+                        groupName={activeConv.groupName || 'Group Chat'}
+                        groupAvatarUrl={activeConv.groupAvatarUrl}
+                        participants={activeGroupParticipants}
+                        size="lg"
+                      />
+                    </div>
+                  ) : (
+                    <Avatar
+                      src={peerProfile?.avatarUrl}
+                      name={peerProfile?.displayName || 'Student'}
+                      size="lg"
+                      className="mx-auto"
+                    />
+                  )}
                   <p className="text-sm font-semibold text-[#121417] dark:text-white pt-1">
-                    {peerProfile?.displayName || 'Your classmate'}
+                    {isGroupConv
+                      ? activeConv.groupName || 'Group Chat'
+                      : peerProfile?.displayName || 'Your classmate'}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Say hello — messages sync instantly across phone and laptop.
+                    {isGroupConv
+                      ? `${activeConv.participantIds.length} classmates · swipe right on any message to reply.`
+                      : 'Say hello — swipe right on any message to reply inline.'}
                   </p>
                 </div>
               ) : (
@@ -1155,7 +1473,23 @@ export function MessagesView({
                     const next = idx < mergedMessages.length - 1 ? mergedMessages[idx + 1] : null;
 
                     const isMine = msg.senderId === profile.uid;
-                    const isReadByPeer = isMine && msg.readBy?.includes(peerId);
+                    const senderProfile = isMine
+                      ? {
+                          displayName: profile.displayName,
+                          username: profile.username,
+                          avatarUrl: profile.avatarUrl || '',
+                        }
+                      : activeConv.participantProfiles?.[msg.senderId] ||
+                        peerProfile || {
+                          displayName: 'Student',
+                          username: 'student',
+                          avatarUrl: '',
+                        };
+                    const senderName = senderProfile.displayName || 'Student';
+                    const readByOthersCount = isMine
+                      ? (msg.readBy || []).filter((id) => id !== profile.uid).length
+                      : 0;
+                    const isReadByPeer = isMine && readByOthersCount > 0;
 
                     const curDate = toDateObj(msg.createdAt);
                     const prevDate = toDateObj(prev?.createdAt);
@@ -1203,6 +1537,11 @@ export function MessagesView({
                       !msg.isDeleted && msg.text ? extractFirstSafeUrl(msg.text) : null;
 
                     const showActions = activeActionMsgId === msg.id;
+                    const activeSwipeOffset =
+                      swipeState?.msgId === msg.id ? swipeState.offset : 0;
+                    const swipeProgress = Math.min(1, activeSwipeOffset / SWIPE_REPLY_THRESHOLD);
+                    const swipeReady = activeSwipeOffset >= SWIPE_REPLY_THRESHOLD;
+                    const isHighlighted = highlightedMsgId === msg.id;
 
                     return (
                       <React.Fragment key={msg.id}>
@@ -1215,24 +1554,83 @@ export function MessagesView({
                         )}
 
                         <div
-                          className={`group flex flex-col ${isMine ? 'items-end' : 'items-start'} ${
-                            samePrevSender ? 'mt-0.5' : 'mt-3'
+                          data-msg-id={msg.id}
+                          onTouchStart={(e) => handleMessageTouchStart(e, msg)}
+                          onTouchMove={(e) => handleMessageTouchMove(e, msg)}
+                          onTouchEnd={() => handleMessageTouchEnd(msg, senderName)}
+                          onTouchCancel={() => setSwipeState(null)}
+                          className={`group relative flex flex-col rounded-2xl transition-colors ${
+                            isMine ? 'items-end' : 'items-start'
+                          } ${samePrevSender ? 'mt-0.5' : 'mt-3'} ${
+                            isHighlighted ? 'bg-[#F9632B]/12 py-1 -mx-1.5 px-1.5' : ''
                           }`}
                         >
+                          {/* Instagram-Style Right-Swipe Reply Indicator */}
+                          {activeSwipeOffset > 4 && (
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                opacity: swipeProgress,
+                                transform: `translateY(-50%) scale(${0.7 + swipeProgress * 0.4})`,
+                              }}
+                              className={`pointer-events-none absolute left-1 top-1/2 z-10 w-8 h-8 rounded-full flex items-center justify-center shadow-md transition-colors ${
+                                swipeReady
+                                  ? 'bg-[#F9632B] text-white'
+                                  : 'bg-white dark:bg-[#1B2436] text-slate-500 dark:text-slate-300 border border-slate-900/10 dark:border-white/12'
+                              }`}
+                            >
+                              <CornerUpLeft className="w-4 h-4" />
+                            </div>
+                          )}
+
+                          {/* Group Sender Name above first bubble of each sender's burst */}
+                          {isGroupConv && !isMine && !samePrevSender && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenProfile(msg.senderId);
+                              }}
+                              className={`pl-9 mb-0.5 text-[11px] font-semibold hover:underline cursor-pointer ${getSenderNameTint(
+                                msg.senderId,
+                              )}`}
+                            >
+                              {senderName}
+                            </button>
+                          )}
+
                           <div
+                            style={{
+                              transform:
+                                activeSwipeOffset > 0
+                                  ? `translate3d(${activeSwipeOffset}px, 0, 0)`
+                                  : undefined,
+                            }}
                             className={`relative flex items-end gap-2 max-w-[88%] sm:max-w-[74%] ${
-                              isMine ? 'flex-row-reverse' : 'flex-row'
-                            }`}
+                              activeSwipeOffset > 0
+                                ? ''
+                                : 'transition-transform duration-200 ease-out'
+                            } ${isMine ? 'flex-row-reverse' : 'flex-row'}`}
                           >
-                            {/* Small peer avatar on last bubble in a group */}
+                            {/* Small sender avatar on last bubble in a group */}
                             {!isMine && (
                               <div className="w-7 shrink-0">
                                 {!sameNextSender && (
-                                  <Avatar
-                                    src={peerProfile?.avatarUrl}
-                                    name={peerProfile?.displayName || 'Student'}
-                                    size="xs"
-                                  />
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onOpenProfile(msg.senderId);
+                                    }}
+                                    aria-label={`Open ${senderName}'s profile`}
+                                    className="block cursor-pointer"
+                                  >
+                                    <Avatar
+                                      src={senderProfile.avatarUrl}
+                                      name={senderName}
+                                      size="xs"
+                                    />
+                                  </button>
                                 )}
                               </div>
                             )}
@@ -1274,6 +1672,7 @@ export function MessagesView({
                               ) : (
                                 <div
                                   onClick={(e) => {
+                                    if (justSwipedRef.current) return;
                                     if (msg.isDeleted || msg.pending) return;
                                     e.stopPropagation();
                                     setActiveActionMsgId((prevId) =>
@@ -1292,10 +1691,15 @@ export function MessagesView({
                                     <p className="text-xs">This message was deleted</p>
                                   ) : (
                                     <>
-                                      {/* Quoted Reply Context */}
+                                      {/* Quoted Reply Context (tap to jump to original message) */}
                                       {msg.replyToText && (
-                                        <div
-                                          className={`px-2.5 py-1.5 rounded-xl text-xs border-l-2 ${
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (msg.replyToId) jumpToMessage(msg.replyToId);
+                                          }}
+                                          className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs border-l-2 transition-opacity hover:opacity-90 cursor-pointer ${
                                             isMine
                                               ? 'bg-black/18 border-white/75 text-white/90'
                                               : 'bg-[#F5F3EC] dark:bg-[#111723] border-[#F9632B] text-slate-600 dark:text-slate-300'
@@ -1309,7 +1713,7 @@ export function MessagesView({
                                           <p className="line-clamp-2 opacity-85">
                                             {msg.replyToText}
                                           </p>
-                                        </div>
+                                        </button>
                                       )}
 
                                       {/* Image Attachment (opens full-screen ImageLightbox) */}
@@ -1454,21 +1858,7 @@ export function MessagesView({
                               >
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setReplyTo({
-                                      id: msg.id,
-                                      text:
-                                        msg.text ||
-                                        (msg.imageUrl
-                                          ? 'Photo'
-                                          : msg.fileName || 'Attachment'),
-                                      senderName: isMine
-                                        ? profile.displayName
-                                        : peerProfile?.displayName || 'Student',
-                                    });
-                                    setActiveActionMsgId(null);
-                                    textareaRef.current?.focus();
-                                  }}
+                                  onClick={() => triggerReplyForMessage(msg, senderName)}
                                   aria-label="Reply to message"
                                   title="Reply"
                                   className="w-7 h-7 rounded-lg bg-white dark:bg-[#171E2C] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#2553FF] cursor-pointer"
@@ -1587,7 +1977,15 @@ export function MessagesView({
                                   </span>
                                   {msg.isEdited && !msg.isDeleted && <span>· Edited</span>}
                                   {isMine && !msg.pending && (
-                                    <span title={isReadByPeer ? 'Read' : 'Delivered'}>
+                                    <span
+                                      title={
+                                        isReadByPeer
+                                          ? isGroupConv
+                                            ? `Seen by ${readByOthersCount}`
+                                            : 'Read'
+                                          : 'Delivered'
+                                      }
+                                    >
                                       {isReadByPeer ? (
                                         <CheckCheck className="w-3.5 h-3.5 text-[#2553FF] dark:text-[#6E92FF]" />
                                       ) : (
@@ -1607,12 +2005,19 @@ export function MessagesView({
                   {/* Live Typing Indicator Bubble */}
                   {peerTypingName && (
                     <div className="flex items-end gap-2 pt-3">
-                      <Avatar
-                        src={peerProfile?.avatarUrl}
-                        name={peerProfile?.displayName || 'Student'}
-                        size="xs"
-                      />
-                      <div className="px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-white dark:bg-[#192131] border border-slate-900/[0.07] dark:border-white/[0.07] flex items-center gap-1">
+                      {!isGroupConv && (
+                        <Avatar
+                          src={peerProfile?.avatarUrl}
+                          name={peerProfile?.displayName || 'Student'}
+                          size="xs"
+                        />
+                      )}
+                      <div className="px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-white dark:bg-[#192131] border border-slate-900/[0.07] dark:border-white/[0.07] flex items-center gap-1.5">
+                        {isGroupConv && (
+                          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mr-1">
+                            {peerTypingName.split(' ')[0]}
+                          </span>
+                        )}
                         <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:0ms]" />
                         <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:120ms]" />
                         <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce [animation-delay:240ms]" />
@@ -1846,6 +2251,29 @@ export function MessagesView({
                   <X className="w-4 h-4" />
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => void openCreateGroupModal()}
+                className="w-full p-2.5 rounded-2xl bg-[#FFF4EE] dark:bg-[#2A1A14] border border-[#F9632B]/25 hover:border-[#F9632B]/50 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-[#F9632B] text-white flex items-center justify-center shrink-0">
+                    <Users className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#121417] dark:text-white">
+                      Create a group chat
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                      Chat with multiple classmates together
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold text-[#D94A18] dark:text-[#FF8A5C] shrink-0">
+                  Start
+                </span>
+              </button>
+
               <input
                 type="search"
                 value={directoryFilter}
@@ -1911,6 +2339,30 @@ export function MessagesView({
           </div>,
           document.body,
         )}
+
+      {/* Create Group Chat Modal */}
+      <CreateGroupModal
+        open={createGroupOpen}
+        onClose={() => setCreateGroupOpen(false)}
+        profile={profile}
+        directory={directory}
+        onlineUserIds={onlineUserIds}
+        onCreated={(convId) => onSelectConversation(convId)}
+      />
+
+      {/* Group Info & Members Modal */}
+      {activeConv && isGroupConv && (
+        <GroupInfoModal
+          open={groupInfoOpen}
+          onClose={() => setGroupInfoOpen(false)}
+          conversation={activeConv}
+          profile={profile}
+          directory={directory}
+          onlineUserIds={onlineUserIds}
+          onOpenProfile={onOpenProfile}
+          onLeftGroup={() => onSelectConversation(null)}
+        />
+      )}
     </div>
   );
 }

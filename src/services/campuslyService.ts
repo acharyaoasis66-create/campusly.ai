@@ -437,12 +437,44 @@ function mapComment(row: any): CommentItem {
   };
 }
 
+const GROUP_META_KEY = '__group_meta';
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapConversation(row: any): Conversation {
+  const rawProfiles =
+    row.participant_profiles && typeof row.participant_profiles === 'object'
+      ? (row.participant_profiles as Record<string, unknown>)
+      : {};
+  const meta =
+    rawProfiles[GROUP_META_KEY] && typeof rawProfiles[GROUP_META_KEY] === 'object'
+      ? (rawProfiles[GROUP_META_KEY] as {
+          name?: string;
+          avatarUrl?: string;
+          createdBy?: string | null;
+        })
+      : null;
+
+  const participantProfiles: Record<string, ParticipantMiniProfile> = {};
+  for (const [key, val] of Object.entries(rawProfiles)) {
+    if (key === GROUP_META_KEY || !val || typeof val !== 'object') continue;
+    participantProfiles[key] = val as ParticipantMiniProfile;
+  }
+
+  const participantIds = Array.isArray(row.participant_ids) ? row.participant_ids : [];
+  const isGroup =
+    Boolean(row.is_group) ||
+    Boolean(meta) ||
+    String(row.id || '').startsWith('grp_') ||
+    participantIds.length > 2;
+
   return {
     id: row.id,
-    participantIds: Array.isArray(row.participant_ids) ? row.participant_ids : [],
-    participantProfiles: (row.participant_profiles || {}) as Record<string, ParticipantMiniProfile>,
+    isGroup,
+    groupName: String(row.group_name || meta?.name || '').trim(),
+    groupAvatarUrl: String(row.group_avatar_url || meta?.avatarUrl || '').trim(),
+    createdBy: (row.created_by ?? meta?.createdBy ?? null) as string | null,
+    participantIds,
+    participantProfiles,
     lastMessageText: row.last_message_text || '',
     lastMessageSenderId: row.last_message_sender_id ?? undefined,
     lastMessageAt: row.last_message_at ?? null,
@@ -1379,6 +1411,211 @@ export async function ensureConversation(actor: UserProfile, peer: UserProfile):
   return convId;
 }
 
+export async function createGroupConversation(input: {
+  creator: UserProfile;
+  members: UserProfile[];
+  groupName: string;
+  groupAvatarUrl?: string;
+}): Promise<string> {
+  const cleanName = input.groupName.trim().slice(0, 60);
+  if (cleanName.length < 2) {
+    throw new Error('Enter a group name (at least 2 characters).');
+  }
+  const uniqueOthers = Array.from(
+    new Map(
+      input.members
+        .filter((m) => m.uid && m.uid !== input.creator.uid)
+        .map((m) => [m.uid, m]),
+    ).values(),
+  );
+  if (uniqueOthers.length < 1) {
+    throw new Error('Select at least 1 classmate to create a group.');
+  }
+
+  const convId = makeId('grp');
+  const now = new Date().toISOString();
+  const cleanAvatar = (input.groupAvatarUrl || '').trim().slice(0, 1024);
+
+  const participantIds = [input.creator.uid, ...uniqueOthers.map((m) => m.uid)];
+  const profilesMap: Record<string, unknown> = {
+    [input.creator.uid]: {
+      displayName: input.creator.displayName,
+      username: input.creator.username,
+      avatarUrl: input.creator.avatarUrl || '',
+    },
+  };
+  const unreadCounts: Record<string, number> = { [input.creator.uid]: 0 };
+
+  for (const member of uniqueOthers) {
+    profilesMap[member.uid] = {
+      displayName: member.displayName,
+      username: member.username,
+      avatarUrl: member.avatarUrl || '',
+    };
+    unreadCounts[member.uid] = 1;
+  }
+
+  const groupMeta = {
+    name: cleanName,
+    avatarUrl: cleanAvatar,
+    createdBy: input.creator.uid,
+  };
+
+  // Always embed __group_meta as fallback metadata so group details survive even if native columns are added later
+  const profilesWithMeta = { ...profilesMap, [GROUP_META_KEY]: groupMeta };
+
+  let { error } = await supabase.from('conversations').insert({
+    id: convId,
+    is_group: true,
+    group_name: cleanName,
+    group_avatar_url: cleanAvatar,
+    created_by: input.creator.uid,
+    participant_ids: participantIds,
+    participant_profiles: profilesWithMeta,
+    last_message_text: `${input.creator.displayName} created "${cleanName}"`,
+    last_message_sender_id: input.creator.uid,
+    last_message_at: now,
+    unread_counts: unreadCounts,
+  });
+
+  // Seamless fallback if 20261215_group_chats.sql columns haven't been run yet
+  if (error && error.message?.toLowerCase().includes('column')) {
+    const fallbackRes = await supabase.from('conversations').insert({
+      id: convId,
+      participant_ids: participantIds,
+      participant_profiles: profilesWithMeta,
+      last_message_text: `${input.creator.displayName} created "${cleanName}"`,
+      last_message_sender_id: input.creator.uid,
+      last_message_at: now,
+      unread_counts: unreadCounts,
+    });
+    error = fallbackRes.error;
+  }
+
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Unable to create group chat.'));
+  }
+
+  await Promise.all(
+    uniqueOthers.map((member) =>
+      createNotification({
+        recipientId: member.uid,
+        actor: input.creator,
+        type: 'message',
+        title: `Added to ${cleanName}`,
+        body: `${input.creator.displayName} added you to a Campusly group chat.`,
+        targetType: 'conversation',
+        targetId: convId,
+      }).catch(() => {}),
+    ),
+  );
+
+  return convId;
+}
+
+export async function updateGroupConversation(input: {
+  conversation: Conversation;
+  actor: UserProfile;
+  groupName?: string;
+  groupAvatarUrl?: string;
+  addMembers?: UserProfile[];
+}): Promise<void> {
+  const nextName = (input.groupName ?? input.conversation.groupName ?? '').trim().slice(0, 60);
+  if (nextName.length < 2) {
+    throw new Error('Group name must be at least 2 characters.');
+  }
+  const nextAvatar = (input.groupAvatarUrl ?? input.conversation.groupAvatarUrl ?? '')
+    .trim()
+    .slice(0, 1024);
+
+  const existingIds = new Set(input.conversation.participantIds);
+  const newMembers = (input.addMembers || []).filter((m) => m.uid && !existingIds.has(m.uid));
+  const nextParticipantIds = [
+    ...input.conversation.participantIds,
+    ...newMembers.map((m) => m.uid),
+  ];
+
+  const nextProfiles: Record<string, unknown> = {
+    ...input.conversation.participantProfiles,
+    [GROUP_META_KEY]: {
+      name: nextName,
+      avatarUrl: nextAvatar,
+      createdBy: input.conversation.createdBy || input.actor.uid,
+    },
+  };
+  const nextUnread: Record<string, number> = { ...input.conversation.unreadCounts };
+
+  for (const m of newMembers) {
+    nextProfiles[m.uid] = {
+      displayName: m.displayName,
+      username: m.username,
+      avatarUrl: m.avatarUrl || '',
+    };
+    nextUnread[m.uid] = nextUnread[m.uid] || 0;
+  }
+
+  const now = new Date().toISOString();
+  let { error } = await supabase
+    .from('conversations')
+    .update({
+      group_name: nextName,
+      group_avatar_url: nextAvatar,
+      participant_ids: nextParticipantIds,
+      participant_profiles: nextProfiles,
+      unread_counts: nextUnread,
+      updated_at: now,
+    })
+    .eq('id', input.conversation.id);
+
+  if (error && error.message?.toLowerCase().includes('column')) {
+    const fallbackRes = await supabase
+      .from('conversations')
+      .update({
+        participant_ids: nextParticipantIds,
+        participant_profiles: nextProfiles,
+        unread_counts: nextUnread,
+        updated_at: now,
+      })
+      .eq('id', input.conversation.id);
+    error = fallbackRes.error;
+  }
+
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Unable to update group details.'));
+  }
+
+  if (newMembers.length > 0) {
+    await Promise.all(
+      newMembers.map((member) =>
+        createNotification({
+          recipientId: member.uid,
+          actor: input.actor,
+          type: 'message',
+          title: `Added to ${nextName}`,
+          body: `${input.actor.displayName} added you to ${nextName}.`,
+          targetType: 'conversation',
+          targetId: input.conversation.id,
+        }).catch(() => {}),
+      ),
+    );
+  }
+}
+
+export async function leaveGroupConversation(conversationId: string): Promise<void> {
+  const { error } = await supabase.rpc('leave_group_conversation', {
+    p_conversation_id: conversationId,
+  });
+  if (error) {
+    const msg = formatSupabaseError(error);
+    if (msg.toLowerCase().includes('leave_group_conversation') || msg.toLowerCase().includes('pgrst202')) {
+      throw new Error(
+        'Run supabase/migrations/20261215_group_chats.sql in Supabase SQL Editor to enable leaving group chats.',
+      );
+    }
+    throw new Error(formatSupabaseError(error, 'Unable to leave group chat.'));
+  }
+}
+
 export function subscribeConversations(
   uid: string,
   onData: (items: Conversation[]) => void,
@@ -1449,7 +1686,9 @@ export async function sendDirectMessage(input: {
   conversationId: string;
   messageId: string;
   sender: UserProfile;
-  recipientId: string;
+  recipientId?: string;
+  recipientIds?: string[];
+  groupName?: string;
   text: string;
   imageUrl?: string;
   fileUrl?: string;
@@ -1467,6 +1706,17 @@ export async function sendDirectMessage(input: {
         ? `Sent file: ${input.fileName.slice(0, 60)}`
         : '';
   const now = new Date().toISOString();
+
+  const targetRecipientIds = Array.from(
+    new Set(
+      (input.recipientIds && input.recipientIds.length > 0
+        ? input.recipientIds
+        : input.recipientId
+          ? [input.recipientId]
+          : []
+      ).filter((id) => Boolean(id) && id !== input.sender.uid),
+    ),
+  );
 
   const fullRow = {
     id: input.messageId,
@@ -1509,9 +1759,11 @@ export async function sendDirectMessage(input: {
 
   const nextUnread: Record<string, number> = {
     ...((conv?.unread_counts as Record<string, number>) || {}),
-    [input.recipientId]: Number(conv?.unread_counts?.[input.recipientId] || 0) + 1,
     [input.sender.uid]: 0,
   };
+  for (const rid of targetRecipientIds) {
+    nextUnread[rid] = Number(conv?.unread_counts?.[rid] || 0) + 1;
+  }
 
   await supabase
     .from('conversations')
@@ -1524,15 +1776,23 @@ export async function sendDirectMessage(input: {
     })
     .eq('id', input.conversationId);
 
-  await createNotification({
-    recipientId: input.recipientId,
-    actor: input.sender,
-    type: 'message',
-    title: `Message from ${input.sender.displayName}`,
-    body: preview || 'Sent you a message',
-    targetType: 'conversation',
-    targetId: input.conversationId,
-  });
+  const notifTitle = input.groupName
+    ? `${input.sender.displayName} in ${input.groupName}`
+    : `Message from ${input.sender.displayName}`;
+
+  await Promise.all(
+    targetRecipientIds.map((rid) =>
+      createNotification({
+        recipientId: rid,
+        actor: input.sender,
+        type: 'message',
+        title: notifTitle,
+        body: preview || 'Sent you a message',
+        targetType: 'conversation',
+        targetId: input.conversationId,
+      }).catch(() => {}),
+    ),
+  );
 }
 
 export async function editDirectMessage(messageId: string, nextText: string): Promise<void> {
