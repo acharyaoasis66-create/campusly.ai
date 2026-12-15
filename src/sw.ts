@@ -10,7 +10,11 @@ declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null } | string>;
 };
 
-self.skipWaiting();
+// Activate new service worker versions immediately so background push handlers stay current
+self.addEventListener('install', () => {
+  void self.skipWaiting();
+});
+
 clientsClaim();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST || []);
@@ -60,17 +64,18 @@ interface CampuslyPushPayload {
   type?: string;
   icon?: string;
   badge?: string;
+  timestamp?: number;
 }
 
-// Track recently shown notification tags in memory to prevent duplicate flashes
+// Track recently displayed notification tags briefly to prevent rapid duplicate flashes
 const recentTags = new Map<string, number>();
 
 function isDuplicateTag(tag: string): boolean {
   const now = Date.now();
   const prev = recentTags.get(tag);
-  if (prev && now - prev < 4000) return true;
+  if (prev && now - prev < 2500) return true;
   recentTags.set(tag, now);
-  if (recentTags.size > 40) {
+  if (recentTags.size > 50) {
     for (const [k, ts] of recentTags) {
       if (now - ts > 10000) recentTags.delete(k);
     }
@@ -78,71 +83,116 @@ function isDuplicateTag(tag: string): boolean {
   return false;
 }
 
-// Background Web Push event — works even when all Campusly tabs are closed
+function sanitizeInternalUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '/?route=notifications';
+  const trimmed = raw.trim();
+  // Only allow safe root-relative Campusly paths (reject protocol-relative "//..." and external URLs)
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  return '/?route=notifications';
+}
+
+function sanitizeAssetUrl(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+function parsePushPayload(event: PushEvent): CampuslyPushPayload {
+  if (!event.data) {
+    return {
+      title: 'Campusly',
+      body: 'You have a new campus notification.',
+    };
+  }
+  try {
+    const parsed = event.data.json();
+    if (parsed && typeof parsed === 'object') {
+      return parsed as CampuslyPushPayload;
+    }
+  } catch {
+    // Fall through to plain-text parsing
+  }
+  try {
+    const text = event.data.text()?.trim();
+    if (text) {
+      return {
+        title: 'Campusly',
+        body: text,
+      };
+    }
+  } catch {
+    // Ignore unreadable payload
+  }
+  return {
+    title: 'Campusly',
+    body: 'You have a new campus notification.',
+  };
+}
+
+// Background Web Push event — runs independently of React even when all tabs/windows are closed
 self.addEventListener('push', (event: PushEvent) => {
   event.waitUntil(
     (async () => {
-      let data: CampuslyPushPayload = {};
       try {
-        if (event.data) {
-          data = event.data.json() as CampuslyPushPayload;
-        }
-      } catch {
-        data = {
-          title: 'Campusly',
-          body: event.data?.text() || 'You have a new campus update.',
+        const data = parsePushPayload(event);
+        const title = String(data.title || 'Campusly').trim().slice(0, 120) || 'Campusly';
+        const body =
+          String(data.body || 'Tap to open Campusly.').trim().slice(0, 240) ||
+          'Tap to open Campusly.';
+        const tag = String(data.tag || data.id || `campusly-${Date.now()}`).slice(0, 120);
+
+        if (isDuplicateTag(tag)) return;
+
+        const safeUrl = sanitizeInternalUrl(data.url);
+        const icon = sanitizeAssetUrl(data.icon, '/pwa-192x192.png');
+        const badge = sanitizeAssetUrl(data.badge, '/pwa-192x192.png');
+
+        const notificationOptions: NotificationOptions & {
+          actions?: Array<{ action: string; title: string }>;
+          renotify?: boolean;
+          timestamp?: number;
+        } = {
+          body,
+          icon,
+          badge,
+          tag,
+          renotify: true,
+          timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now(),
+          data: {
+            url: safeUrl,
+            targetType: typeof data.targetType === 'string' ? data.targetType : '',
+            targetId: typeof data.targetId === 'string' ? data.targetId : '',
+            type: typeof data.type === 'string' ? data.type : '',
+          },
+          actions:
+            data.type === 'message'
+              ? [{ action: 'open', title: 'Open chat' }]
+              : data.type === 'quest'
+                ? [{ action: 'open', title: 'View quest' }]
+                : [{ action: 'open', title: 'Open' }],
         };
+
+        await self.registration.showNotification(title, notificationOptions);
+      } catch {
+        // Browsers require showing a visible notification on push events; show safe fallback
+        await self.registration.showNotification('Campusly', {
+          body: 'You have a new campus update.',
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: `campusly-fallback-${Date.now()}`,
+          data: { url: '/?route=notifications' },
+        });
       }
-
-      const title = (data.title || 'Campusly').slice(0, 120);
-      const body = (data.body || 'Tap to open Campusly.').slice(0, 240);
-      const tag = data.tag || data.id || `campusly-${Date.now()}`;
-
-      if (isDuplicateTag(tag)) return;
-
-      // If Campusly is currently focused in the foreground, skip OS popup to avoid duplicate noise
-      // (in-app live banners already handle foreground alerts cleanly).
-      const windowClients = await self.clients.matchAll({
-        type: 'window',
-        includeUncontrolled: true,
-      });
-      const hasFocusedClient = windowClients.some(
-        (client) => client.visibilityState === 'visible' && client.focused,
-      );
-      if (hasFocusedClient && data.type !== 'test') {
-        return;
-      }
-
-      const safeUrl =
-        typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/?route=notifications';
-
-      const notificationOptions: NotificationOptions & {
-        actions?: Array<{ action: string; title: string }>;
-        renotify?: boolean;
-      } = {
-        body,
-        icon: data.icon || '/pwa-192x192.png',
-        badge: data.badge || '/pwa-192x192.png',
-        tag,
-        renotify: true,
-        data: {
-          url: safeUrl,
-          targetType: data.targetType || '',
-          targetId: data.targetId || '',
-          type: data.type || '',
-        },
-        actions:
-          data.type === 'message'
-            ? [{ action: 'open', title: 'Open chat' }]
-            : [{ action: 'open', title: 'View' }],
-      };
-
-      await self.registration.showNotification(title, notificationOptions);
     })(),
   );
 });
 
-// Notification click — focus existing Campusly tab and navigate, or open a new window
+// Notification click — focus existing Campusly window and route, or open a new window
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
   event.notification.close();
 
@@ -153,10 +203,7 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
     type?: string;
   };
 
-  const targetPath =
-    typeof notifData.url === 'string' && notifData.url.startsWith('/')
-      ? notifData.url
-      : '/?route=notifications';
+  const targetPath = sanitizeInternalUrl(notifData.url);
 
   event.waitUntil(
     (async () => {
@@ -168,19 +215,60 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
 
       for (const client of windowClients) {
         if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-          await client.focus();
-          client.postMessage({
-            type: 'CAMPUSLY_NOTIFICATION_NAVIGATE',
-            url: targetPath,
-            targetType: notifData.targetType || '',
-            targetId: notifData.targetId || '',
-          });
-          return;
+          try {
+            await client.focus();
+            client.postMessage({
+              type: 'CAMPUSLY_NOTIFICATION_NAVIGATE',
+              url: targetPath,
+              targetType: notifData.targetType || '',
+              targetId: notifData.targetId || '',
+            });
+            return;
+          } catch {
+            // If focusing fails, fall through to opening a new window
+          }
         }
       }
 
       if (self.clients.openWindow) {
         await self.clients.openWindow(targetAbsolute);
+      }
+    })(),
+  );
+});
+
+// Handle browser-initiated push subscription key rotations cleanly
+self.addEventListener('pushsubscriptionchange', (rawEvent: Event) => {
+  const event = rawEvent as ExtendableEvent & {
+    oldSubscription?: PushSubscription | null;
+    newSubscription?: PushSubscription | null;
+  };
+
+  event.waitUntil(
+    (async () => {
+      try {
+        let nextSub = event.newSubscription || null;
+        if (!nextSub && event.oldSubscription?.options?.applicationServerKey) {
+          nextSub = await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: event.oldSubscription.options.applicationServerKey,
+          });
+        }
+        const windowClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of windowClients) {
+          if (client.url.startsWith(self.location.origin)) {
+            client.postMessage({
+              type: 'CAMPUSLY_PUSH_SUBSCRIPTION_CHANGED',
+              oldEndpoint: event.oldSubscription?.endpoint || '',
+              newEndpoint: nextSub?.endpoint || '',
+            });
+          }
+        }
+      } catch {
+        // Subscription will be re-synced automatically on next app launch
       }
     })(),
   );

@@ -3,19 +3,17 @@ import { Bell, BellRing, CheckCheck, ExternalLink, RefreshCw, Send, ShieldCheck 
 import { useAuth } from '../contexts/AuthContext';
 import { formatRelativeTime } from '../lib/constants';
 import {
-  getActivePushSubscription,
   getBlockedNotificationGuidance,
   getBrowserNotificationPermission,
-  getNotificationPreferences,
+  getPushDiagnostics,
+  getVapidPublicKeyPrefix,
   isEmbeddedFrame,
-  isVapidConfigured,
   registerWebPushSubscription,
   requestBrowserNotificationPermission,
   saveNotificationPreferences,
-  sendBrowserNotification,
   subscribePermissionChanges,
-  triggerInAppAlertPreview,
-  type NotificationPreferences,
+  unregisterWebPushSubscription,
+  type PushDiagnostics,
 } from '../lib/notifications';
 import {
   invokeBackgroundTestPush,
@@ -34,48 +32,46 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
   const { profile } = useAuth();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [permission, setPermission] = useState(getBrowserNotificationPermission());
-  const [prefs, setPrefs] = useState<NotificationPreferences>(getNotificationPreferences());
-  const [hasPushSub, setHasPushSub] = useState(false);
+  const [pushDiag, setPushDiag] = useState<PushDiagnostics | null>(null);
   const [busyPush, setBusyPush] = useState(false);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [testingPush, setTestingPush] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    tone: 'ok' | 'warn' | 'err';
+    text: string;
+  } | null>(null);
   const embedded = isEmbeddedFrame();
-  const vapidReady = isVapidConfigured();
   const blockedGuidance = getBlockedNotificationGuidance();
 
+  const refreshDiagnostics = async (uid?: string | null) => {
+    const diag = await getPushDiagnostics(uid);
+    setPushDiag(diag);
+    setPermission(diag.permission);
+  };
+
   useEffect(() => {
-    void getActivePushSubscription().then((sub) => setHasPushSub(Boolean(sub)));
+    void refreshDiagnostics(profile?.uid);
 
     const onSync = () => {
-      setPrefs(getNotificationPreferences());
-      setPermission(getBrowserNotificationPermission());
-      void getActivePushSubscription().then((sub) => setHasPushSub(Boolean(sub)));
+      void refreshDiagnostics(profile?.uid);
     };
     window.addEventListener('campusly:notif-prefs-changed', onSync);
+    window.addEventListener('campusly:push-sub-rotated', onSync);
     const unsubscribePerm = subscribePermissionChanges((nextPerm) => {
       setPermission(nextPerm);
-      if (nextPerm === 'granted' && profile) {
-        const updated = saveNotificationPreferences({ browserEnabled: true });
-        setPrefs(updated);
-        void registerWebPushSubscription(profile.uid, updated).then((res) => {
-          setHasPushSub(res.mode === 'web_push');
-          setStatusNote(
-            res.mode === 'web_push'
-              ? 'Background Web Push active! Alerts will arrive even when Campusly is closed.'
-              : 'Device notifications unlocked! OS alerts are active while Campusly is open.',
-          );
-        });
-      }
+      void refreshDiagnostics(profile?.uid);
     });
     return () => {
       window.removeEventListener('campusly:notif-prefs-changed', onSync);
+      window.removeEventListener('campusly:push-sub-rotated', onSync);
       unsubscribePerm();
     };
-  }, [profile]);
+  }, [profile?.uid]);
 
-  const handleEnableDeviceAlerts = async () => {
-    setStatusNote(null);
+  const handleEnableDeviceAlerts = async (forceRenew = false) => {
+    if (!profile) return;
+    setStatusFeedback(null);
     if (embedded) {
-      setStatusNote(blockedGuidance.message);
+      setStatusFeedback({ tone: 'warn', text: blockedGuidance.message });
       return;
     }
     setBusyPush(true);
@@ -84,94 +80,129 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
       setPermission(result);
       if (result === 'granted') {
         const updated = saveNotificationPreferences({ browserEnabled: true });
-        setPrefs(updated);
-        if (profile) {
-          const pushRes = await registerWebPushSubscription(profile.uid, updated);
-          setHasPushSub(pushRes.mode === 'web_push');
-          if (pushRes.mode === 'web_push') {
-            setStatusNote(
-              'Background Web Push enabled on this device—alerts will arrive even when the tab or app is closed.',
-            );
-          } else if (pushRes.error) {
-            setStatusNote(
-              `In-tab alerts enabled. Background push setup note: ${pushRes.error}`,
-            );
-          } else {
-            setStatusNote(
-              'In-tab device alerts enabled. Add VITE_VAPID_PUBLIC_KEY and deploy the push Edge Function to deliver alerts when Campusly is closed.',
-            );
-          }
+        const pushRes = await registerWebPushSubscription(profile.uid, updated, { forceRenew });
+        await refreshDiagnostics(profile.uid);
+        if (pushRes.mode === 'web_push') {
+          setStatusFeedback({
+            tone: 'ok',
+            text: 'Background Web Push active and synced on this device. Tap Send test push to verify OS delivery.',
+          });
+        } else {
+          setStatusFeedback({
+            tone: 'err',
+            text:
+              pushRes.error ||
+              'Unable to register background push subscription. Check VITE_VAPID_PUBLIC_KEY and service worker status.',
+          });
         }
-        await sendBrowserNotification({
-          title: 'Campusly notifications are live',
-          body: 'You will now receive alerts for messages, stories, replies, and followers.',
-          tag: 'campusly-enabled',
-        });
       } else if (result === 'denied') {
-        setStatusNote(blockedGuidance.message);
+        setStatusFeedback({ tone: 'warn', text: blockedGuidance.message });
+        await refreshDiagnostics(profile.uid);
       } else if (result === 'unsupported') {
-        setStatusNote('This browser does not support OS notifications—in-app live banners remain active.');
+        setStatusFeedback({
+          tone: 'warn',
+          text: 'This browser does not support Web Push—in-app live banners remain active.',
+        });
+        await refreshDiagnostics(profile.uid);
       }
     } finally {
       setBusyPush(false);
     }
   };
 
-  const handleRecheckPermission = () => {
+  const handleDisableDeviceAlerts = async () => {
+    if (!profile) return;
+    setStatusFeedback(null);
+    setBusyPush(true);
+    try {
+      saveNotificationPreferences({ browserEnabled: false });
+      await unregisterWebPushSubscription(profile.uid);
+      await refreshDiagnostics(profile.uid);
+      setStatusFeedback({
+        tone: 'ok',
+        text: 'Background push disabled on this device.',
+      });
+    } finally {
+      setBusyPush(false);
+    }
+  };
+
+  const handleRecheckPermission = async () => {
+    setStatusFeedback(null);
+    await refreshDiagnostics(profile?.uid);
     const current = getBrowserNotificationPermission();
-    setPermission(current);
     if (current === 'granted') {
-      void handleEnableDeviceAlerts();
+      await handleEnableDeviceAlerts(false);
     } else if (current === 'denied') {
-      setStatusNote(blockedGuidance.message);
-    } else {
-      void handleEnableDeviceAlerts();
+      setStatusFeedback({ tone: 'warn', text: blockedGuidance.message });
     }
   };
 
   const handleSendTest = async () => {
-    setStatusNote(null);
-    triggerInAppAlertPreview({
-      title: 'Test alert from Campusly',
-      body: 'Live notifications are working—new DMs, comments, and follows will alert you here.',
-    });
+    if (!profile) return;
+    setStatusFeedback(null);
+    setTestingPush(true);
+    try {
+      const res = await invokeBackgroundTestPush();
+      await refreshDiagnostics(profile.uid);
 
-    if (permission === 'granted' && prefs.browserEnabled) {
-      if (hasPushSub) {
-        try {
-          const res = await invokeBackgroundTestPush();
-          if (res.sent > 0) {
-            setStatusNote(
-              `Real background Web Push sent to ${res.sent} registered device${res.sent === 1 ? '' : 's'}.`,
-            );
-            return;
-          }
-        } catch {
-          // Fall back cleanly to local SW notification if Edge Function isn't deployed yet
-        }
+      const localPrefix = getVapidPublicKeyPrefix();
+      if (res.vapidPublicKeyPrefix && localPrefix && res.vapidPublicKeyPrefix !== localPrefix) {
+        setStatusFeedback({
+          tone: 'err',
+          text: 'VAPID public key mismatch between frontend build and Edge Function. Update VITE_VAPID_PUBLIC_KEY, redeploy, and re-enable notifications.',
+        });
+        return;
       }
-      const ok = await sendBrowserNotification({
-        title: 'Test alert from Campusly',
-        body: 'Device alerts are configured on this browser.',
-        tag: 'campusly-test',
+
+      if (res.subscriptionsFound === 0) {
+        setStatusFeedback({
+          tone: 'warn',
+          text: 'No push subscription is saved on the server yet. Click Enable push first.',
+        });
+        return;
+      }
+
+      if (res.sent > 0 && res.failed === 0) {
+        setStatusFeedback({
+          tone: 'ok',
+          text: `Real Web Push accepted by push provider for ${res.sent} device${res.sent === 1 ? '' : 's'}.`,
+        });
+      } else {
+        const firstFailure = (res.results || []).find((r) => !r.ok);
+        setStatusFeedback({
+          tone: 'err',
+          text:
+            firstFailure?.reason ||
+            res.message ||
+            `Delivery failed for ${res.failed} device(s). Try re-syncing push.`,
+        });
+      }
+    } catch (err) {
+      setStatusFeedback({
+        tone: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Unable to reach send-push-notification Edge Function.',
       });
-      setStatusNote(
-        ok
-          ? hasPushSub
-            ? 'Local device alert sent. Deploy the Supabase send-push-notification Edge Function for closed-tab delivery.'
-            : 'Test notification sent to this device and as a live banner.'
-          : 'Live in-app test banner triggered.',
-      );
-    } else {
-      setStatusNote('Live in-app test banner triggered.');
+    } finally {
+      setTestingPush(false);
     }
   };
 
   const unreadIds = notifications.filter((n) => !n.isRead).map((n) => n.id);
   const visible =
     filter === 'unread' ? notifications.filter((n) => !n.isRead) : notifications;
-  const deviceActive = permission === 'granted' && prefs.browserEnabled;
-  const showBlockedState = !deviceActive && (embedded || permission === 'denied');
+
+  const isFullySynced = Boolean(
+    permission === 'granted' &&
+      pushDiag?.hasLocalSubscription &&
+      pushDiag?.applicationServerKeyMatches &&
+      pushDiag?.serverSync.currentDeviceSynced,
+  );
+  const showBlockedState =
+    !isFullySynced && (embedded || Boolean(pushDiag?.iosNeedsHomeScreen) || permission === 'denied');
 
   return (
     <div className="space-y-4 animate-campus-fade">
@@ -181,7 +212,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
             Notifications
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Live updates for followers, reactions, stories, comments, and direct messages.
+            Live updates for followers, reactions, stories, quests, comments, and direct messages.
           </p>
         </div>
 
@@ -224,70 +255,78 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
         </div>
       </div>
 
-      {/* Device & Background Web Push Configuration Card */}
+      {/* Background Web Push Status & Controls Card */}
       <div className="campus-card rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
           <div
             className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-              hasPushSub && deviceActive
+              isFullySynced
                 ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
                 : 'bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF]'
             }`}
           >
-            {hasPushSub && deviceActive ? (
-              <ShieldCheck className="w-5 h-5" />
-            ) : (
-              <BellRing className="w-4 h-4" />
-            )}
+            {isFullySynced ? <ShieldCheck className="w-5 h-5" /> : <BellRing className="w-4 h-4" />}
           </div>
           <div className="min-w-0 space-y-0.5">
             <p className="text-sm font-semibold text-[#121417] dark:text-white">
-              {deviceActive
-                ? hasPushSub
-                  ? 'Background push active on this device'
-                  : 'Device alerts active (in-tab)'
+              {isFullySynced
+                ? `Background push active (${pushDiag?.serverSync.totalDevices || 1} device${(pushDiag?.serverSync.totalDevices || 1) === 1 ? '' : 's'})`
                 : showBlockedState
                   ? blockedGuidance.title
-                  : 'Turn on background push notifications'}
+                  : permission === 'granted' && pushDiag && !pushDiag.vapidConfigured
+                    ? 'VAPID public key missing in build'
+                    : permission === 'granted'
+                      ? 'Push subscription needs sync'
+                      : 'Enable background push notifications'}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              {statusNote ||
-                (deviceActive
-                  ? hasPushSub
-                    ? 'Registered with Web Push. New DMs, replies, and followers can notify this device even when Campusly is closed.'
-                    : vapidReady
-                      ? 'Browser alerts are enabled. Tap Sync push to register background delivery for closed tabs.'
-                      : 'Browser alerts are enabled while open. Configure VITE_VAPID_PUBLIC_KEY & the Supabase push Edge Function for closed-tab background delivery.'
+            <p
+              className={`text-xs leading-relaxed ${
+                statusFeedback?.tone === 'err'
+                  ? 'text-rose-600 dark:text-rose-400 font-medium'
+                  : statusFeedback?.tone === 'warn'
+                    ? 'text-amber-700 dark:text-amber-400 font-medium'
+                    : statusFeedback?.tone === 'ok'
+                      ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                      : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              {statusFeedback?.text ||
+                (isFullySynced
+                  ? 'Registered with Web Push and synced to Supabase. New messages and campus updates can notify this device even when Campusly is closed.'
                   : showBlockedState
                     ? blockedGuidance.message
-                    : 'Get instant alerts on your phone or desktop—even when Campusly is closed—when classmates message or reply to you.')}
+                    : permission === 'granted' && pushDiag && !pushDiag.vapidConfigured
+                      ? 'Add VITE_VAPID_PUBLIC_KEY to your hosting environment variables and redeploy to subscribe this device.'
+                      : permission === 'granted'
+                        ? 'Browser permission is allowed, but this device is not yet synced with the push server. Tap Sync push.'
+                        : 'Get real OS notifications on your phone or desktop—even when Campusly is closed.')}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleSendTest}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>Test alert</span>
-          </button>
-
-          {deviceActive && !hasPushSub && vapidReady && (
+          {Boolean(pushDiag?.serverSync.totalDevices) && (
             <button
               type="button"
-              disabled={busyPush}
-              onClick={handleEnableDeviceAlerts}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              disabled={testingPush}
+              onClick={() => void handleSendTest()}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${busyPush ? 'animate-spin' : ''}`} />
-              <span>Sync push</span>
+              <Send className="w-3.5 h-3.5" />
+              <span>{testingPush ? 'Sending...' : 'Send test push'}</span>
             </button>
           )}
 
-          {!deviceActive && permission !== 'unsupported' && (
+          {isFullySynced ? (
+            <button
+              type="button"
+              disabled={busyPush}
+              onClick={() => void handleDisableDeviceAlerts()}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-rose-500/[0.06] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <span>Disable</span>
+            </button>
+          ) : permission !== 'unsupported' ? (
             <>
               {blockedGuidance.showOpenFullTab ? (
                 <a
@@ -302,25 +341,39 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
               ) : permission === 'denied' ? (
                 <button
                   type="button"
-                  onClick={handleRecheckPermission}
+                  onClick={() => void handleRecheckPermission()}
                   className="min-h-[40px] px-3.5 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Re-check</span>
                 </button>
-              ) : (
+              ) : !pushDiag?.iosNeedsHomeScreen ? (
                 <button
                   type="button"
                   disabled={busyPush}
-                  onClick={handleEnableDeviceAlerts}
-                  className="min-h-[42px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  onClick={() =>
+                    void handleEnableDeviceAlerts(
+                      Boolean(pushDiag?.hasLocalSubscription && !pushDiag?.applicationServerKeyMatches),
+                    )
+                  }
+                  className="min-h-[40px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
                 >
-                  <Bell className="w-3.5 h-3.5" />
-                  <span>{busyPush ? 'Enabling...' : 'Enable push'}</span>
+                  {permission === 'granted' ? (
+                    <RefreshCw className={`w-3.5 h-3.5 ${busyPush ? 'animate-spin' : ''}`} />
+                  ) : (
+                    <Bell className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {busyPush
+                      ? 'Syncing...'
+                      : permission === 'granted'
+                        ? 'Sync push'
+                        : 'Enable push'}
+                  </span>
                 </button>
-              )}
+              ) : null}
             </>
-          )}
+          ) : null}
         </div>
       </div>
 

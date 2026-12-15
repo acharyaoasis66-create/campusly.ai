@@ -1,0 +1,6 @@
+# Supabase Edge Function configuration
+# send-push-notification handles its own authentication per path:
+#   - Database Webhook calls are verified via x-webhook-secret against WEBHOOK_SECRET
+#   - User self-test calls ({ action: "test" }) are verified via Supabase user Bearer JWT
+[functions.send-push-notification]
+verify_jwt = false

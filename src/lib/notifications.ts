@@ -1,6 +1,9 @@
 import {
   deletePushSubscriptionFromSupabase,
+  fetchPushSubscriptionStatus,
   savePushSubscriptionToSupabase,
+  setUserGlobalPushSetting,
+  type PushDeviceSyncStatus,
 } from '../services/campuslyService';
 import type { NotificationItem } from '../types/campusly';
 
@@ -10,6 +13,24 @@ export interface NotificationPreferences {
   soundEnabled: boolean;
   notifyMessages: boolean;
   notifySocial: boolean;
+}
+
+export interface PushDiagnostics {
+  supported: boolean;
+  secureContext: boolean;
+  embedded: boolean;
+  isIOS: boolean;
+  isStandalone: boolean;
+  iosNeedsHomeScreen: boolean;
+  permission: NotificationPermission | 'unsupported';
+  vapidConfigured: boolean;
+  vapidPublicKeyPrefix: string;
+  serviceWorkerActive: boolean;
+  serviceWorkerScope: string | null;
+  hasLocalSubscription: boolean;
+  localEndpointHost: string | null;
+  applicationServerKeyMatches: boolean;
+  serverSync: PushDeviceSyncStatus;
 }
 
 const PREFS_STORAGE_KEY = 'campusly_notification_prefs';
@@ -31,6 +52,10 @@ export function isVapidConfigured(): boolean {
   return getVapidPublicKey().length >= 32;
 }
 
+export function getVapidPublicKeyPrefix(): string {
+  return getVapidPublicKey().slice(0, 8);
+}
+
 export function isBrowserNotificationSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
 }
@@ -38,6 +63,7 @@ export function isBrowserNotificationSupported(): boolean {
 export function isWebPushSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
+    window.isSecureContext &&
     'serviceWorker' in navigator &&
     'PushManager' in window &&
     'Notification' in window
@@ -53,17 +79,25 @@ export function isEmbeddedFrame(): boolean {
   }
 }
 
-export function isIOSWithoutStandalone(): boolean {
+export function isIOSDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  const isIOS =
+  return (
     /iPad|iPhone|iPod/.test(ua) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (!isIOS) return false;
-  const isStandalone =
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+export function isStandaloneDisplayMode(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  return (
     window.matchMedia?.('(display-mode: standalone)').matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  return !isStandalone;
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+export function isIOSWithoutStandalone(): boolean {
+  return isIOSDevice() && !isStandaloneDisplayMode();
 }
 
 export function getBrowserNotificationPermission(): NotificationPermission | 'unsupported' {
@@ -78,24 +112,24 @@ export function getBlockedNotificationGuidance(): {
 } {
   if (isEmbeddedFrame()) {
     return {
-      title: 'Open in a full tab for device push alerts',
+      title: 'Open in a full browser tab for background push',
       message:
-        'Browsers block OS notification prompts inside embedded previews. Open Campusly in its own tab (or your installed app) to allow background push alerts—in-app live banners work right here.',
+        'Browsers block OS notification prompts inside embedded iframes. Open Campusly in its own tab (or install it as a PWA) to enable true background push notifications.',
       showOpenFullTab: true,
     };
   }
   if (isIOSWithoutStandalone()) {
     return {
-      title: 'Add Campusly to your Home Screen first',
+      title: 'Add Campusly to your Home Screen first (iOS/iPadOS 16.4+)',
       message:
-        'On iPhone & iPad, Safari only delivers background push alerts from installed Home Screen apps (iOS 16.4+). Tap Share → Add to Home Screen, then open Campusly from your Home Screen.',
+        'Apple requires Safari web apps to be installed on your Home Screen before background push can be enabled. Tap Share → Add to Home Screen, then open Campusly from your Home Screen and enable notifications there.',
       showOpenFullTab: false,
     };
   }
   return {
-    title: 'Notifications are blocked in site settings',
+    title: 'Notifications are blocked in browser site settings',
     message:
-      'Click the tune or lock icon beside the address bar → Site settings → change Notifications to Allow, then tap Re-check.',
+      'Open your browser site settings (click the tune or lock icon next to the URL, or Site Settings on mobile) → change Notifications from Block to Allow → then click Re-check.',
     showOpenFullTab: false,
   };
 }
@@ -111,6 +145,16 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+function arrayBufferToBase64Url(buffer: ArrayBuffer | null): string {
+  if (!buffer) return '';
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 function arrayBufferToBase64(buffer: ArrayBuffer | null): string {
   if (!buffer) return '';
   const bytes = new Uint8Array(buffer);
@@ -121,10 +165,87 @@ function arrayBufferToBase64(buffer: ArrayBuffer | null): string {
   return window.btoa(binary);
 }
 
+function subscriptionKeyMatchesVapid(sub: PushSubscription, expectedVapidKey: string): boolean {
+  if (!expectedVapidKey) return false;
+  const existingKey = sub.options?.applicationServerKey;
+  if (!existingKey) return true; // Older browser without options.applicationServerKey
+  try {
+    const existingBytes = new Uint8Array(existingKey);
+    const expectedBytes = urlBase64ToUint8Array(expectedVapidKey);
+    if (existingBytes.length !== expectedBytes.length) return false;
+    for (let i = 0; i < existingBytes.length; i += 1) {
+      if (existingBytes[i] !== expectedBytes[i]) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getEndpointHost(endpoint: string | null | undefined): string | null {
+  if (!endpoint) return null;
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ensures Campusly's root service worker (/sw.js at scope "/") is registered and active.
+ * Rejects cleanly on timeout instead of hanging indefinitely on navigator.serviceWorker.ready.
+ */
+export async function ensureServiceWorkerReady(timeoutMs = 8000): Promise<ServiceWorkerRegistration> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    throw new Error('Service workers are not supported in this browser.');
+  }
+
+  let reg =
+    (await navigator.serviceWorker.getRegistration('/')) ||
+    (await navigator.serviceWorker.getRegistration());
+
+  if (!reg) {
+    try {
+      reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Service worker registration failed.';
+      throw new Error(`Could not register Campusly service worker (/sw.js): ${msg}`);
+    }
+  }
+
+  // Trigger an immediate update check if a newer worker is waiting
+  if (reg.waiting) {
+    reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+  }
+
+  if (reg.active) {
+    return reg;
+  }
+
+  const readyReg = await Promise.race<ServiceWorkerRegistration>([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) =>
+      window.setTimeout(
+        () =>
+          reject(
+            new Error(
+              'Service worker did not activate in time. Reload the page once and try again.',
+            ),
+          ),
+        timeoutMs,
+      ),
+    ),
+  ]);
+
+  return readyReg;
+}
+
 export async function getActivePushSubscription(): Promise<PushSubscription | null> {
   if (!isWebPushSupported()) return null;
   try {
-    const reg = await navigator.serviceWorker.getRegistration();
+    const reg =
+      (await navigator.serviceWorker.getRegistration('/')) ||
+      (await navigator.serviceWorker.getRegistration());
     if (!reg) return null;
     return await reg.pushManager.getSubscription();
   } catch {
@@ -132,70 +253,233 @@ export async function getActivePushSubscription(): Promise<PushSubscription | nu
   }
 }
 
+export async function getPushDiagnostics(userId?: string | null): Promise<PushDiagnostics> {
+  const supported = isWebPushSupported();
+  const secureContext = typeof window !== 'undefined' ? window.isSecureContext : false;
+  const embedded = isEmbeddedFrame();
+  const isIOS = isIOSDevice();
+  const isStandalone = isStandaloneDisplayMode();
+  const iosNeedsHomeScreen = isIOS && !isStandalone;
+  const permission = getBrowserNotificationPermission();
+  const vapidKey = getVapidPublicKey();
+  const vapidConfigured = vapidKey.length >= 32;
+
+  let serviceWorkerActive = false;
+  let serviceWorkerScope: string | null = null;
+  let localSub: PushSubscription | null = null;
+
+  if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      const reg =
+        (await navigator.serviceWorker.getRegistration('/')) ||
+        (await navigator.serviceWorker.getRegistration());
+      if (reg) {
+        serviceWorkerActive = Boolean(reg.active);
+        serviceWorkerScope = reg.scope || null;
+        if ('pushManager' in reg) {
+          localSub = await reg.pushManager.getSubscription();
+        }
+      }
+    } catch {
+      // Non-fatal diagnostic error
+    }
+  }
+
+  const applicationServerKeyMatches = localSub
+    ? subscriptionKeyMatchesVapid(localSub, vapidKey)
+    : false;
+
+  let serverSync: PushDeviceSyncStatus = {
+    totalDevices: 0,
+    currentDeviceSynced: false,
+    updatedAt: null,
+  };
+
+  if (userId) {
+    try {
+      serverSync = await fetchPushSubscriptionStatus(userId, localSub?.endpoint || null);
+    } catch {
+      // Non-fatal diagnostic error
+    }
+  }
+
+  return {
+    supported,
+    secureContext,
+    embedded,
+    isIOS,
+    isStandalone,
+    iosNeedsHomeScreen,
+    permission,
+    vapidConfigured,
+    vapidPublicKeyPrefix: vapidKey.slice(0, 8),
+    serviceWorkerActive,
+    serviceWorkerScope,
+    hasLocalSubscription: Boolean(localSub),
+    localEndpointHost: getEndpointHost(localSub?.endpoint),
+    applicationServerKeyMatches,
+    serverSync,
+  };
+}
+
+async function subscribeFresh(
+  reg: ServiceWorkerRegistration,
+  vapidKey: string,
+): Promise<PushSubscription> {
+  const appServerKey = urlBase64ToUint8Array(vapidKey);
+  return reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: appServerKey.buffer as ArrayBuffer,
+  });
+}
+
+function extractSubscriptionKeys(subscription: PushSubscription): {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+} {
+  const json = subscription.toJSON();
+  const p256dh =
+    json.keys?.p256dh ||
+    arrayBufferToBase64Url(subscription.getKey('p256dh')) ||
+    arrayBufferToBase64(subscription.getKey('p256dh'));
+  const auth =
+    json.keys?.auth ||
+    arrayBufferToBase64Url(subscription.getKey('auth')) ||
+    arrayBufferToBase64(subscription.getKey('auth'));
+  return {
+    endpoint: subscription.endpoint || '',
+    p256dh,
+    auth,
+  };
+}
+
 export async function registerWebPushSubscription(
   userId: string,
   prefs: Pick<NotificationPreferences, 'notifyMessages' | 'notifySocial'>,
+  options?: { forceRenew?: boolean },
 ): Promise<{
-  mode: 'web_push' | 'local_only' | 'unsupported';
+  mode: 'web_push' | 'missing_vapid' | 'permission_required' | 'unsupported' | 'error';
   endpoint?: string;
+  rotated?: boolean;
   error?: string;
 }> {
   if (!isWebPushSupported()) {
-    return { mode: 'unsupported' };
+    return {
+      mode: 'unsupported',
+      error: isIOSWithoutStandalone()
+        ? 'Add Campusly to your Home Screen (iOS 16.4+) to enable Web Push.'
+        : 'This browser does not support Web Push notifications.',
+    };
   }
   if (Notification.permission !== 'granted') {
-    return { mode: 'local_only' };
+    return {
+      mode: 'permission_required',
+      error: 'Browser notification permission has not been granted yet.',
+    };
   }
   const vapidKey = getVapidPublicKey();
-  if (!vapidKey) {
-    return { mode: 'local_only' };
+  if (!vapidKey || vapidKey.length < 32) {
+    return {
+      mode: 'missing_vapid',
+      error:
+        'VITE_VAPID_PUBLIC_KEY is missing in this frontend build. Add it to your hosting environment variables and redeploy.',
+    };
   }
 
   try {
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await ensureServiceWorkerReady();
     let subscription = await reg.pushManager.getSubscription();
+    let rotated = false;
+
+    // Detect stale subscription created with a different VAPID public key (or explicit forceRenew)
+    if (subscription && (options?.forceRenew || !subscriptionKeyMatchesVapid(subscription, vapidKey))) {
+      const staleEndpoint = subscription.endpoint;
+      await subscription.unsubscribe().catch(() => {});
+      if (staleEndpoint) {
+        await deletePushSubscriptionFromSupabase(staleEndpoint).catch(() => {});
+      }
+      subscription = null;
+      rotated = true;
+    }
+
     if (!subscription) {
-      const appServerKey = urlBase64ToUint8Array(vapidKey);
-      subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: appServerKey.buffer as ArrayBuffer,
+      subscription = await subscribeFresh(reg, vapidKey);
+    }
+
+    let keys = extractSubscriptionKeys(subscription);
+    if (!keys.endpoint || !keys.p256dh || !keys.auth) {
+      return { mode: 'error', error: 'Browser did not return valid Web Push encryption keys.' };
+    }
+
+    try {
+      await savePushSubscriptionToSupabase({
+        userId,
+        endpoint: keys.endpoint,
+        p256dh: keys.p256dh,
+        auth: keys.auth,
+        notifyMessages: prefs.notifyMessages,
+        notifySocial: prefs.notifySocial,
+      });
+    } catch (saveErr) {
+      // If another Campusly account previously saved this exact browser endpoint,
+      // PostgreSQL RLS rejects updating their row. Unsubscribe + re-subscribe to obtain
+      // a fresh unique endpoint for the current account.
+      const errCode = (saveErr as { code?: string })?.code || '';
+      const errMsg = saveErr instanceof Error ? saveErr.message : '';
+      const isEndpointOwnershipConflict =
+        errCode === '42501' ||
+        errCode === '23505' ||
+        /row-level security|duplicate key|unique constraint/i.test(errMsg);
+
+      if (!isEndpointOwnershipConflict) {
+        throw saveErr;
+      }
+
+      await subscription.unsubscribe().catch(() => {});
+      subscription = await subscribeFresh(reg, vapidKey);
+      rotated = true;
+      keys = extractSubscriptionKeys(subscription);
+      if (!keys.endpoint || !keys.p256dh || !keys.auth) {
+        return { mode: 'error', error: 'Unable to obtain fresh Web Push encryption keys.' };
+      }
+
+      await savePushSubscriptionToSupabase({
+        userId,
+        endpoint: keys.endpoint,
+        p256dh: keys.p256dh,
+        auth: keys.auth,
+        notifyMessages: prefs.notifyMessages,
+        notifySocial: prefs.notifySocial,
       });
     }
 
-    const json = subscription.toJSON();
-    const p256dh = json.keys?.p256dh || arrayBufferToBase64(subscription.getKey('p256dh'));
-    const auth = json.keys?.auth || arrayBufferToBase64(subscription.getKey('auth'));
-    if (!subscription.endpoint || !p256dh || !auth) {
-      return { mode: 'local_only', error: 'Browser did not return valid Web Push keys.' };
-    }
-
-    await savePushSubscriptionToSupabase({
-      userId,
-      endpoint: subscription.endpoint,
-      p256dh,
-      auth,
-      notifyMessages: prefs.notifyMessages,
-      notifySocial: prefs.notifySocial,
-    });
-
-    return { mode: 'web_push', endpoint: subscription.endpoint };
+    return { mode: 'web_push', endpoint: keys.endpoint, rotated };
   } catch (err) {
     return {
-      mode: 'local_only',
+      mode: 'error',
       error: err instanceof Error ? err.message : 'Unable to register background push.',
     };
   }
 }
 
-export async function unregisterWebPushSubscription(): Promise<void> {
+export async function unregisterWebPushSubscription(userId?: string): Promise<void> {
   if (!isWebPushSupported()) return;
   try {
     const sub = await getActivePushSubscription();
-    if (!sub) return;
-    const endpoint = sub.endpoint;
-    await sub.unsubscribe().catch(() => {});
-    if (endpoint) {
-      await deletePushSubscriptionFromSupabase(endpoint);
+    if (sub) {
+      const endpoint = sub.endpoint;
+      await sub.unsubscribe().catch(() => {});
+      if (endpoint) {
+        await deletePushSubscriptionFromSupabase(endpoint);
+      }
+    }
+    if (userId) {
+      // Check whether any other devices remain for this user; only keep global setting aligned
+      const status = await fetchPushSubscriptionStatus(userId, null);
+      if (status.totalDevices === 0) {
+        await setUserGlobalPushSetting(userId, false);
+      }
     }
   } catch {
     // Non-blocking cleanup
@@ -296,56 +580,6 @@ export function shouldNotifyForItem(
     return prefs.notifyMessages;
   }
   return prefs.notifySocial;
-}
-
-export async function sendBrowserNotification(options: {
-  title: string;
-  body: string;
-  tag?: string;
-  url?: string;
-  targetType?: string;
-  targetId?: string;
-  onClick?: () => void;
-}): Promise<boolean> {
-  if (!isBrowserNotificationSupported() || Notification.permission !== 'granted') {
-    return false;
-  }
-
-  try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg && 'showNotification' in reg) {
-        await reg.showNotification(options.title, {
-          body: options.body,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
-          tag: options.tag || 'campusly-alert',
-          data: {
-            url: options.url || '/?route=notifications',
-            targetType: options.targetType || '',
-            targetId: options.targetId || '',
-          },
-        });
-        return true;
-      }
-    }
-
-    const notif = new Notification(options.title, {
-      body: options.body,
-      icon: '/pwa-192x192.png',
-      tag: options.tag || 'campusly-alert',
-    });
-    if (options.onClick) {
-      notif.onclick = () => {
-        window.focus();
-        options.onClick?.();
-        notif.close();
-      };
-    }
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function playNotificationChime(): void {

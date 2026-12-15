@@ -28,7 +28,6 @@ import {
   getNotificationPreferences,
   playNotificationChime,
   registerWebPushSubscription,
-  sendBrowserNotification,
   shouldNotifyForItem,
   syncAppBadgeAndTitle,
 } from '../lib/notifications';
@@ -233,7 +232,14 @@ export function AppShell() {
         targetType?: string;
         targetId?: string;
       };
-      if (!data || data.type !== 'CAMPUSLY_NOTIFICATION_NAVIGATE') return;
+      if (!data) return;
+
+      if (data.type === 'CAMPUSLY_PUSH_SUBSCRIPTION_CHANGED') {
+        window.dispatchEvent(new CustomEvent('campusly:push-sub-rotated'));
+        return;
+      }
+
+      if (data.type !== 'CAMPUSLY_NOTIFICATION_NAVIGATE') return;
       if (data.url) {
         applyDeepLinkFromUrl(data.url);
       } else if (data.targetType === 'conversation' && data.targetId) {
@@ -269,10 +275,14 @@ export function AppShell() {
     seenNotifIdsRef.current = null;
 
     // Quietly keep VAPID Web Push subscription synced in Supabase if already granted
-    const currentPrefs = getNotificationPreferences();
-    if (currentPrefs.browserEnabled && getBrowserNotificationPermission() === 'granted') {
-      void registerWebPushSubscription(profile.uid, currentPrefs).catch(() => {});
-    }
+    const syncExistingPush = () => {
+      const currentPrefs = getNotificationPreferences();
+      if (currentPrefs.browserEnabled && getBrowserNotificationPermission() === 'granted') {
+        void registerWebPushSubscription(profile.uid, currentPrefs).catch(() => {});
+      }
+    };
+    syncExistingPush();
+    window.addEventListener('campusly:push-sub-rotated', syncExistingPush);
 
     const u1 = subscribeConversations(profile.uid, setConversations);
     const u2 = subscribeNotifications(profile.uid, (items) => {
@@ -333,34 +343,14 @@ export function AppShell() {
           if (prefs.soundEnabled) {
             playNotificationChime();
           }
-          if (prefs.browserEnabled && document.visibilityState !== 'visible') {
-            const targetUrl =
-              latest.targetType === 'conversation' && latest.targetId
-                ? `/?route=messages&conversation=${encodeURIComponent(latest.targetId)}`
-                : latest.targetType === 'profile' && latest.targetId
-                  ? `/?route=profile&uid=${encodeURIComponent(latest.targetId)}`
-                  : latest.targetType === 'community' && latest.targetId
-                    ? `/?route=communities&community=${encodeURIComponent(latest.targetId)}`
-                    : latest.targetType === 'quest' && latest.targetId
-                      ? `/?route=quests&quest=${encodeURIComponent(latest.targetId)}`
-                      : latest.targetType === 'story' && latest.targetId
-                        ? `/?route=feed&story=${encodeURIComponent(latest.targetId)}`
-                        : '/?route=notifications';
-            void sendBrowserNotification({
-              title: latest.title,
-              body: latest.body,
-              tag: latest.id,
-              url: targetUrl,
-              targetType: latest.targetType,
-              targetId: latest.targetId,
-              onClick: () => handleNotificationTarget(latest),
-            });
-          }
+          // OS notifications are delivered exclusively by the Service Worker push handler
+          // via the Supabase webhook + send-push-notification Edge Function to prevent duplicates.
         }
       }
     });
     const u3 = subscribeEvents(setUpcomingEvents);
     return () => {
+      window.removeEventListener('campusly:push-sub-rotated', syncExistingPush);
       u1();
       u2();
       u3();

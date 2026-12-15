@@ -17,20 +17,19 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme, type ThemePreference } from '../contexts/ThemeContext';
 import {
-  getActivePushSubscription,
   getBlockedNotificationGuidance,
   getBrowserNotificationPermission,
   getNotificationPreferences,
+  getPushDiagnostics,
+  getVapidPublicKeyPrefix,
   isEmbeddedFrame,
-  isVapidConfigured,
   registerWebPushSubscription,
   requestBrowserNotificationPermission,
   saveNotificationPreferences,
-  sendBrowserNotification,
   subscribePermissionChanges,
-  triggerInAppAlertPreview,
   unregisterWebPushSubscription,
   type NotificationPreferences,
+  type PushDiagnostics,
 } from '../lib/notifications';
 import {
   invokeBackgroundTestPush,
@@ -58,42 +57,42 @@ export function SettingsView() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [notifPermission, setNotifPermission] = useState(getBrowserNotificationPermission());
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(getNotificationPreferences());
-  const [hasPushSub, setHasPushSub] = useState(false);
-  const [notifMsg, setNotifMsg] = useState<string | null>(null);
+  const [pushDiag, setPushDiag] = useState<PushDiagnostics | null>(null);
+  const [busyPush, setBusyPush] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  const [notifFeedback, setNotifFeedback] = useState<{
+    tone: 'ok' | 'warn' | 'err';
+    text: string;
+  } | null>(null);
 
   const embedded = isEmbeddedFrame();
-  const vapidReady = isVapidConfigured();
   const blockedGuidance = getBlockedNotificationGuidance();
 
+  const refreshDiagnostics = async (uid?: string | null) => {
+    const diag = await getPushDiagnostics(uid);
+    setPushDiag(diag);
+    setNotifPermission(diag.permission);
+  };
+
   useEffect(() => {
-    void getActivePushSubscription().then((sub) => setHasPushSub(Boolean(sub)));
+    void refreshDiagnostics(profile?.uid);
 
     const sync = () => {
       setNotifPrefs(getNotificationPreferences());
-      setNotifPermission(getBrowserNotificationPermission());
-      void getActivePushSubscription().then((sub) => setHasPushSub(Boolean(sub)));
+      void refreshDiagnostics(profile?.uid);
     };
     window.addEventListener('campusly:notif-prefs-changed', sync);
+    window.addEventListener('campusly:push-sub-rotated', sync);
     const unsubPerm = subscribePermissionChanges((nextPerm) => {
       setNotifPermission(nextPerm);
-      if (nextPerm === 'granted' && profile) {
-        const updated = saveNotificationPreferences({ browserEnabled: true });
-        setNotifPrefs(updated);
-        void registerWebPushSubscription(profile.uid, updated).then((res) => {
-          setHasPushSub(res.mode === 'web_push');
-          setNotifMsg(
-            res.mode === 'web_push'
-              ? 'Background Web Push unlocked and registered on this device.'
-              : 'Device notifications unlocked on this browser.',
-          );
-        });
-      }
+      void refreshDiagnostics(profile?.uid);
     });
     return () => {
       window.removeEventListener('campusly:notif-prefs-changed', sync);
+      window.removeEventListener('campusly:push-sub-rotated', sync);
       unsubPerm();
     };
-  }, [profile]);
+  }, [profile?.uid]);
 
   const updateDeviceNotifPref = (patch: Partial<NotificationPreferences>) => {
     const next = saveNotificationPreferences(patch);
@@ -106,53 +105,163 @@ export function SettingsView() {
     }
   };
 
-  const handleToggleBrowserAlerts = async (checked: boolean) => {
-    setNotifMsg(null);
-    if (!checked) {
-      updateDeviceNotifPref({ browserEnabled: false });
-      await unregisterWebPushSubscription();
-      setHasPushSub(false);
-      setNotifMsg('Device push alerts disabled for this browser.');
-      return;
-    }
+  const handleEnablePush = async (forceRenew = false) => {
+    if (!profile) return;
+    setNotifFeedback(null);
     if (embedded) {
-      updateDeviceNotifPref({ browserEnabled: false });
-      setNotifMsg(blockedGuidance.message);
+      setNotifFeedback({ tone: 'warn', text: blockedGuidance.message });
       return;
     }
-    const perm = await requestBrowserNotificationPermission();
-    setNotifPermission(perm);
-    if (perm === 'granted') {
+    setBusyPush(true);
+    try {
+      const perm = await requestBrowserNotificationPermission();
+      setNotifPermission(perm);
+      if (perm === 'denied') {
+        updateDeviceNotifPref({ browserEnabled: false });
+        setNotifFeedback({ tone: 'warn', text: blockedGuidance.message });
+        await refreshDiagnostics(profile.uid);
+        return;
+      }
+      if (perm === 'unsupported') {
+        setNotifFeedback({
+          tone: 'warn',
+          text: 'This browser does not support Web Push notifications.',
+        });
+        await refreshDiagnostics(profile.uid);
+        return;
+      }
+      if (perm !== 'granted') {
+        setNotifFeedback({
+          tone: 'warn',
+          text: 'Permission prompt was dismissed. Click Enable push notifications whenever you are ready.',
+        });
+        await refreshDiagnostics(profile.uid);
+        return;
+      }
+
       const next = saveNotificationPreferences({ browserEnabled: true });
       setNotifPrefs(next);
-      if (profile) {
-        const res = await registerWebPushSubscription(profile.uid, next);
-        setHasPushSub(res.mode === 'web_push');
-        setNotifMsg(
-          res.mode === 'web_push'
-            ? 'Background Web Push registered—alerts will arrive even when Campusly is closed.'
-            : vapidReady
-              ? `In-tab alerts enabled.${res.error ? ` (${res.error})` : ''}`
-              : 'In-tab device alerts enabled. Configure VITE_VAPID_PUBLIC_KEY & Edge Function for closed-tab delivery.',
-        );
+
+      const res = await registerWebPushSubscription(profile.uid, next, { forceRenew });
+      await refreshDiagnostics(profile.uid);
+
+      if (res.mode === 'web_push') {
+        setNotifFeedback({
+          tone: 'ok',
+          text: res.rotated
+            ? 'Push subscription refreshed and saved to Supabase. Use Send test push below to verify OS delivery.'
+            : 'Background push subscription active and synced to Supabase. Use Send test push below to verify OS delivery.',
+        });
+      } else if (res.mode === 'missing_vapid') {
+        setNotifFeedback({
+          tone: 'err',
+          text:
+            res.error ||
+            'VITE_VAPID_PUBLIC_KEY is missing in this build. Add it to your hosting environment variables and redeploy.',
+        });
+      } else {
+        setNotifFeedback({
+          tone: 'err',
+          text: res.error || 'Could not create a Web Push subscription on this device.',
+        });
       }
-    } else if (perm === 'denied') {
-      updateDeviceNotifPref({ browserEnabled: false });
-      setNotifMsg(blockedGuidance.message);
-    } else if (perm === 'unsupported') {
-      setNotifMsg('This browser does not support OS alerts; in-app banners still work.');
+    } finally {
+      setBusyPush(false);
     }
   };
 
-  const handleRecheckPermission = () => {
+  const handleDisablePush = async () => {
+    if (!profile) return;
+    setNotifFeedback(null);
+    setBusyPush(true);
+    try {
+      updateDeviceNotifPref({ browserEnabled: false });
+      await unregisterWebPushSubscription(profile.uid);
+      await refreshDiagnostics(profile.uid);
+      setNotifFeedback({
+        tone: 'ok',
+        text: 'Background push notifications disabled on this device and removed from the server.',
+      });
+    } finally {
+      setBusyPush(false);
+    }
+  };
+
+  const handleRecheckPermission = async () => {
+    setNotifFeedback(null);
+    await refreshDiagnostics(profile?.uid);
     const current = getBrowserNotificationPermission();
-    setNotifPermission(current);
     if (current === 'granted') {
-      void handleToggleBrowserAlerts(true);
+      await handleEnablePush(false);
     } else if (current === 'denied') {
-      setNotifMsg(blockedGuidance.message);
-    } else {
-      void handleToggleBrowserAlerts(true);
+      setNotifFeedback({ tone: 'warn', text: blockedGuidance.message });
+    }
+  };
+
+  const handleSendRealTestPush = async () => {
+    if (!profile) return;
+    setNotifFeedback(null);
+    setTestingPush(true);
+    try {
+      const res = await invokeBackgroundTestPush();
+      await refreshDiagnostics(profile.uid);
+
+      const localPrefix = getVapidPublicKeyPrefix();
+      const keyMismatch =
+        Boolean(res.vapidPublicKeyPrefix) &&
+        Boolean(localPrefix) &&
+        res.vapidPublicKeyPrefix !== localPrefix;
+
+      if (keyMismatch) {
+        setNotifFeedback({
+          tone: 'err',
+          text: 'VAPID public key mismatch between this frontend build and the Supabase Edge Function. Update VITE_VAPID_PUBLIC_KEY to match server VAPID_PUBLIC_KEY, redeploy, then re-enable notifications.',
+        });
+        return;
+      }
+
+      if (res.subscriptionsFound === 0) {
+        setNotifFeedback({
+          tone: 'warn',
+          text: 'No push subscription is registered on the server for your account. Click Enable push notifications first.',
+        });
+        return;
+      }
+
+      if (res.sent > 0 && res.failed === 0) {
+        const providerHosts = Array.from(
+          new Set((res.results || []).filter((r) => r.ok).map((r) => r.provider)),
+        ).join(', ');
+        setNotifFeedback({
+          tone: 'ok',
+          text: `Push provider accepted delivery for ${res.sent} device${res.sent === 1 ? '' : 's'}${providerHosts ? ` (${providerHosts})` : ''}. Your OS notification should appear shortly.`,
+        });
+      } else if (res.sent > 0 && res.failed > 0) {
+        const firstFailure = (res.results || []).find((r) => !r.ok);
+        setNotifFeedback({
+          tone: 'warn',
+          text: `Delivered to ${res.sent} device(s), failed on ${res.failed}${res.removed ? ` (${res.removed} stale removed)` : ''}. ${firstFailure?.reason || ''}`,
+        });
+      } else {
+        const firstFailure = (res.results || []).find((r) => !r.ok);
+        setNotifFeedback({
+          tone: 'err',
+          text:
+            firstFailure?.reason ||
+            res.message ||
+            'Push provider rejected delivery. Try clicking Re-sync push subscription and test again.',
+        });
+      }
+    } catch (err) {
+      setNotifFeedback({
+        tone: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Test push failed to reach the send-push-notification Edge Function.',
+      });
+    } finally {
+      setTestingPush(false);
     }
   };
 
@@ -251,105 +360,143 @@ export function SettingsView() {
           <div className="flex items-center gap-2">
             <BellRing className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF]" />
             <h2 className="text-sm font-bold text-[#121417] dark:text-white">
-              Notifications & Background Push
+              Background Push Notifications
             </h2>
           </div>
           <button
             type="button"
-            onClick={async () => {
-              setNotifMsg(null);
-              triggerInAppAlertPreview({
-                title: 'Campusly test notification',
-                body: 'Live alerts are active—new DMs, replies, and follows will notify you here.',
-              });
-              if (notifPermission === 'granted' && notifPrefs.browserEnabled) {
-                if (hasPushSub) {
-                  try {
-                    const res = await invokeBackgroundTestPush();
-                    if (res.sent > 0) {
-                      setNotifMsg(
-                        `Background Web Push delivered to ${res.sent} subscribed device${res.sent === 1 ? '' : 's'}.`,
-                      );
-                      return;
-                    }
-                  } catch {
-                    // Fall back to local notification if Edge Function isn't deployed yet
-                  }
-                }
-                const ok = await sendBrowserNotification({
-                  title: 'Campusly test notification',
-                  body: 'Device alerts are configured and ready on this device.',
-                  tag: 'campusly-settings-test',
-                });
-                setNotifMsg(
-                  ok
-                    ? 'Test alert delivered to this device and as a live banner.'
-                    : 'Live in-app test banner triggered.',
-                );
-              } else {
-                setNotifMsg('Live in-app test banner triggered.');
-              }
-            }}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#2553FF]/40 transition-colors cursor-pointer"
+            disabled={testingPush || !pushDiag?.serverSync.totalDevices}
+            onClick={() => void handleSendRealTestPush()}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#2553FF]/40 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Send test</span>
+            <span>{testingPush ? 'Sending...' : 'Send test push'}</span>
           </button>
         </div>
 
-        {(embedded || notifPermission === 'denied') && notifPermission !== 'granted' && (
-          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] dark:bg-amber-400/[0.08] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-semibold text-[#121417] dark:text-white">
-                {blockedGuidance.title}
-              </p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                {blockedGuidance.message}
-              </p>
-            </div>
-            <div className="shrink-0">
-              {blockedGuidance.showOpenFullTab ? (
-                <a
-                  href={typeof window !== 'undefined' ? window.location.href : '/'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <span>Open full tab</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleRecheckPermission}
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Re-check</span>
-                </button>
-              )}
-            </div>
+        {/* Clear browser permission & push subscription status */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Browser permission
+            </p>
+            <p className="text-xs font-semibold text-[#121417] dark:text-white mt-0.5">
+              {notifPermission === 'granted'
+                ? 'Allowed'
+                : notifPermission === 'denied'
+                  ? 'Blocked in browser settings'
+                  : notifPermission === 'unsupported'
+                    ? 'Not supported in this browser'
+                    : 'Not requested yet'}
+            </p>
           </div>
-        )}
+          <div className="rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Push subscription status
+            </p>
+            <p className="text-xs font-semibold text-[#121417] dark:text-white mt-0.5">
+              {!pushDiag
+                ? 'Checking...'
+                : pushDiag.iosNeedsHomeScreen
+                  ? 'Add to Home Screen required (iOS 16.4+)'
+                  : !pushDiag.vapidConfigured
+                    ? 'VAPID public key missing in build'
+                    : pushDiag.hasLocalSubscription &&
+                        pushDiag.applicationServerKeyMatches &&
+                        pushDiag.serverSync.currentDeviceSynced
+                      ? `Active & synced (${pushDiag.serverSync.totalDevices} device${pushDiag.serverSync.totalDevices === 1 ? '' : 's'})`
+                      : pushDiag.hasLocalSubscription && !pushDiag.applicationServerKeyMatches
+                        ? 'Needs re-sync (VAPID key changed)'
+                        : pushDiag.hasLocalSubscription
+                          ? 'Subscribed locally — not synced to server'
+                          : 'Not subscribed on this device'}
+            </p>
+          </div>
+        </div>
 
-        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
-          <div>
-            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              Background device push alerts
-            </p>
-            <p className="text-xs text-slate-500">
-              {hasPushSub && notifPermission === 'granted' && notifPrefs.browserEnabled
-                ? 'Active via Web Push—alerts arrive even when Campusly is closed.'
-                : 'Register this device with Web Push for phone & desktop notifications.'}
-            </p>
-          </div>
-          <input
-            type="checkbox"
-            checked={notifPermission === 'granted' && notifPrefs.browserEnabled}
-            onChange={(e) => void handleToggleBrowserAlerts(e.target.checked)}
-            className="w-4 h-4 accent-[#2553FF]"
-          />
-        </label>
+        {/* Contextual guidance for embedded preview, iOS Safari, or denied browser permission */}
+        {(embedded || pushDiag?.iosNeedsHomeScreen || notifPermission === 'denied') &&
+          notifPermission !== 'granted' && (
+            <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] dark:bg-amber-400/[0.08] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-xs font-semibold text-[#121417] dark:text-white">
+                  {blockedGuidance.title}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {blockedGuidance.message}
+                </p>
+              </div>
+              <div className="shrink-0">
+                {blockedGuidance.showOpenFullTab ? (
+                  <a
+                    href={typeof window !== 'undefined' ? window.location.href : '/'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span>Open full tab</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                ) : notifPermission === 'denied' ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleRecheckPermission()}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Re-check</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          )}
+
+        {/* Explicit Enable / Re-sync / Disable actions */}
+        <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+          {!(
+            notifPermission === 'granted' &&
+            pushDiag?.hasLocalSubscription &&
+            pushDiag?.applicationServerKeyMatches &&
+            pushDiag?.serverSync.currentDeviceSynced
+          ) ? (
+            <button
+              type="button"
+              disabled={busyPush || embedded || Boolean(pushDiag?.iosNeedsHomeScreen) || notifPermission === 'unsupported'}
+              onClick={() => void handleEnablePush(Boolean(pushDiag?.hasLocalSubscription && !pushDiag?.applicationServerKeyMatches))}
+              className="min-h-[40px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              <span>
+                {busyPush
+                  ? 'Registering...'
+                  : notifPermission === 'granted' && pushDiag?.hasLocalSubscription
+                    ? 'Re-sync push subscription'
+                    : 'Enable push notifications'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busyPush}
+              onClick={() => void handleEnablePush(true)}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${busyPush ? 'animate-spin' : ''}`} />
+              <span>Refresh subscription</span>
+            </button>
+          )}
+
+          {(pushDiag?.hasLocalSubscription || notifPrefs.browserEnabled) && (
+            <button
+              type="button"
+              disabled={busyPush}
+              onClick={() => void handleDisablePush()}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-rose-500/[0.06] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <span>Disable on this device</span>
+            </button>
+          )}
+        </div>
 
         <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
           <div>
@@ -357,7 +504,7 @@ export function SettingsView() {
               In-app live banners
             </p>
             <p className="text-xs text-slate-500">
-              Slide in clickable alerts while you are browsing Campusly.
+              Slide in clickable alerts while you are actively browsing Campusly.
             </p>
           </div>
           <input
@@ -374,7 +521,7 @@ export function SettingsView() {
               Alert chime sound
             </p>
             <p className="text-xs text-slate-500">
-              Play a soft tone when a new notification arrives.
+              Play a soft tone when a new notification arrives while Campusly is open.
             </p>
           </div>
           <input
@@ -399,7 +546,7 @@ export function SettingsView() {
           </label>
           <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5 cursor-pointer">
             <span className="text-xs font-semibold text-[#121417] dark:text-slate-100">
-              Follows, stories, reactions & replies
+              Follows, stories, quests & replies
             </span>
             <input
               type="checkbox"
@@ -410,9 +557,25 @@ export function SettingsView() {
           </label>
         </div>
 
-        {notifMsg && (
-          <p className="text-xs font-medium text-[#2553FF] dark:text-[#6E92FF]">{notifMsg}</p>
+        {notifFeedback && (
+          <p
+            className={`text-xs font-medium leading-relaxed ${
+              notifFeedback.tone === 'err'
+                ? 'text-rose-600 dark:text-rose-400'
+                : notifFeedback.tone === 'warn'
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+            }`}
+          >
+            {notifFeedback.text}
+          </p>
         )}
+
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+          Background push uses your browser&apos;s persistent service worker. Delivery depends on OS
+          power settings and will be suppressed if notifications are muted in system settings or the
+          app is force-stopped.
+        </p>
       </section>
 
       {/* Account Info & Privacy */}

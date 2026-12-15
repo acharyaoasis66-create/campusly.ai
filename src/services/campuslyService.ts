@@ -2394,6 +2394,29 @@ export async function replyToNoteViaDM(
 // ============================================================================
 // Web Push Subscriptions (VAPID Persistence in Supabase)
 // ============================================================================
+export interface PushDeviceSyncStatus {
+  totalDevices: number;
+  currentDeviceSynced: boolean;
+  updatedAt: string | null;
+}
+
+export interface BackgroundPushDeliveryAttempt {
+  provider: string;
+  statusCode: number;
+  ok: boolean;
+  reason?: string;
+}
+
+export interface BackgroundPushTestResult {
+  sent: number;
+  failed: number;
+  removed: number;
+  subscriptionsFound: number;
+  vapidPublicKeyPrefix?: string;
+  message?: string;
+  results?: BackgroundPushDeliveryAttempt[];
+}
+
 export async function savePushSubscriptionToSupabase(input: {
   userId: string;
   endpoint: string;
@@ -2415,7 +2438,19 @@ export async function savePushSubscriptionToSupabase(input: {
     },
     { onConflict: 'endpoint' },
   );
-  if (error) throw new Error(formatSupabaseError(error, 'Unable to save push subscription.'));
+  if (error) {
+    const code = (error as { code?: string }).code || '';
+    const msg = formatSupabaseError(error, 'Unable to save push subscription.');
+    const wrapped = new Error(msg) as Error & { code?: string };
+    wrapped.code = code;
+    throw wrapped;
+  }
+
+  // Ensure global push_notifications flag in user_private_settings is enabled when user subscribes
+  await supabase
+    .from('user_private_settings')
+    .update({ push_notifications: true })
+    .eq('user_id', input.userId);
 }
 
 export async function deletePushSubscriptionFromSupabase(endpoint: string): Promise<void> {
@@ -2423,6 +2458,36 @@ export async function deletePushSubscriptionFromSupabase(endpoint: string): Prom
   if (error) {
     console.warn('Push subscription removal skipped:', error.message);
   }
+}
+
+export async function setUserGlobalPushSetting(userId: string, enabled: boolean): Promise<void> {
+  const { error } = await supabase
+    .from('user_private_settings')
+    .update({ push_notifications: enabled })
+    .eq('user_id', userId);
+  if (error) {
+    console.warn('Global push preference sync skipped:', error.message);
+  }
+}
+
+export async function fetchPushSubscriptionStatus(
+  userId: string,
+  localEndpoint?: string | null,
+): Promise<PushDeviceSyncStatus> {
+  const { data, error } = await supabase
+    .from('push_subscriptions')
+    .select('endpoint, updated_at')
+    .eq('user_id', userId);
+  if (error || !data) {
+    return { totalDevices: 0, currentDeviceSynced: false, updatedAt: null };
+  }
+  const rows = data as Array<{ endpoint: string; updated_at?: string }>;
+  const match = localEndpoint ? rows.find((r) => r.endpoint === localEndpoint) : undefined;
+  return {
+    totalDevices: rows.length,
+    currentDeviceSynced: Boolean(match),
+    updatedAt: match?.updated_at || null,
+  };
 }
 
 export async function updatePushSubscriptionCategoryPrefs(
@@ -2439,16 +2504,26 @@ export async function updatePushSubscriptionCategoryPrefs(
     .eq('user_id', userId);
 }
 
-export async function invokeBackgroundTestPush(): Promise<{
-  sent: number;
-  failed?: number;
-  message?: string;
-}> {
+export async function invokeBackgroundTestPush(): Promise<BackgroundPushTestResult> {
   const { data, error } = await supabase.functions.invoke('send-push-notification', {
     body: { action: 'test' },
   });
   if (error) {
-    throw new Error(formatSupabaseError(error, 'Background push Edge Function is not deployed yet.'));
+    throw new Error(
+      formatSupabaseError(
+        error,
+        'Unable to reach the send-push-notification Edge Function. Verify it is deployed and secrets are set.',
+      ),
+    );
   }
-  return (data || { sent: 0 }) as { sent: number; failed?: number; message?: string };
+  const raw = (data || {}) as Partial<BackgroundPushTestResult>;
+  return {
+    sent: Number(raw.sent ?? 0),
+    failed: Number(raw.failed ?? 0),
+    removed: Number(raw.removed ?? 0),
+    subscriptionsFound: Number(raw.subscriptionsFound ?? raw.sent ?? 0),
+    vapidPublicKeyPrefix: raw.vapidPublicKeyPrefix,
+    message: raw.message,
+    results: Array.isArray(raw.results) ? raw.results : [],
+  };
 }
