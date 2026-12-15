@@ -45,7 +45,14 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
 };
 
 export function getVapidPublicKey(): string {
-  return (import.meta.env.VITE_VAPID_PUBLIC_KEY || '').trim();
+  const raw = import.meta.env.VITE_VAPID_PUBLIC_KEY || '';
+  return raw
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .replace(/\s+/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
 }
 
 export function isVapidConfigured(): boolean {

@@ -5,18 +5,21 @@
 // when the Campusly browser tab, browser window, or installed PWA is closed.
 //
 // Supported invocations:
-//   1. Supabase Database Webhook on `public.notifications` INSERT
-//      (verified via `x-webhook-secret` header against WEBHOOK_SECRET)
-//   2. Authenticated self-test POST `{ action: "test" }` with user's Bearer JWT
-//      returning real per-device push provider delivery diagnostics.
+//   1. CORS preflight `OPTIONS` — handled immediately with HTTP 204 (no JWT).
+//   2. Browser test POST `{ action: "test" }` — authenticated strictly with the
+//      signed-in user's Supabase Bearer JWT (`Authorization: Bearer <jwt>`).
+//   3. Supabase Database Webhook on `public.notifications` INSERT —
+//      authenticated separately via mandatory `x-webhook-secret` header
+//      matched in constant time against `WEBHOOK_SECRET`.
 //
-// Required Edge Function Secrets (NEVER expose private keys to frontend):
-//   - VAPID_PUBLIC_KEY
-//   - VAPID_PRIVATE_KEY
+// Required Edge Function Secrets (NEVER expose secrets to frontend):
+//   - VAPID_PUBLIC_KEY          (65-byte P-256 key, URL-safe Base64, no "=")
+//   - VAPID_PRIVATE_KEY         (32-byte P-256 key, URL-safe Base64, no "=")
 //   - VAPID_SUBJECT             (e.g. "mailto:support@campusly.app")
+//   - WEBHOOK_SECRET            (mandatory shared secret for Database Webhook)
 //   - SUPABASE_URL              (injected automatically by Supabase)
 //   - SUPABASE_SERVICE_ROLE_KEY (injected automatically by Supabase)
-//   - WEBHOOK_SECRET            (shared secret for Database Webhook header)
+//   - ALLOWED_ORIGINS           (optional comma-separated extra allowed origins)
 // ============================================================================
 
 // @ts-expect-error Deno runtime imports
@@ -63,24 +66,248 @@ interface DeliverySummary {
   results: DeliveryAttempt[];
 }
 
-const BASE_CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type, x-webhook-secret, x-region, x-supabase-api-version',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Max-Age': '86400',
-};
+type VapidValidationResult =
+  | {
+      ok: true;
+      publicKey: string;
+      privateKey: string;
+      subject: string;
+    }
+  | {
+      ok: false;
+      logMessage: string;
+      clientMessage: string;
+    };
 
-function getCorsHeaders(req: Request): Record<string, string> {
-  const origin = req.headers.get('origin');
-  if (origin && /^https?:\/\//i.test(origin)) {
+const REQUIRED_ALLOW_HEADERS =
+  'authorization, x-client-info, apikey, content-type, x-webhook-secret';
+
+const SAFE_EXTRA_CLIENT_HEADERS = new Set(['x-region', 'x-supabase-api-version']);
+
+const URL_SAFE_BASE64_RE = /^[A-Za-z0-9\-_]+$/;
+
+function getEnv(name: string): string {
+  // @ts-expect-error Deno env
+  const raw = Deno.env.get(name) || '';
+  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
+/**
+ * Normalizes standard or URL-safe Base64 VAPID keys into strict unpadded
+ * URL-safe Base64 (converting '+' -> '-', '/' -> '_', stripping whitespace,
+ * surrounding quotes, and trailing '=' padding).
+ */
+export function normalizeVapidKey(raw: string): string {
+  const cleaned = raw.trim().replace(/^["']+|["']+$/g, '').replace(/\s+/g, '');
+  if (!cleaned) return '';
+  return cleaned.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function normalizeVapidSubject(raw: string): string {
+  const cleaned = raw.trim().replace(/^["']+|["']+$/g, '').trim();
+  if (!cleaned) return 'mailto:notifications@campusly.app';
+  if (/^(mailto:|https:\/\/)/i.test(cleaned)) return cleaned;
+  // Auto-prepend mailto: if a plain email address was configured without scheme
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+    return `mailto:${cleaned}`;
+  }
+  return cleaned;
+}
+
+function decodeBase64UrlToBytes(input: string): Uint8Array | null {
+  if (!input || !URL_SAFE_BASE64_RE.test(input)) return null;
+  const standard = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (standard.length % 4)) % 4;
+  if (padLen === 3) return null; // Impossible base64 length (length % 4 === 1)
+  try {
+    const binary = atob(standard + '='.repeat(padLen));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates VAPID public key, private key, and subject before passing them to
+ * webpush.setVapidDetails(). Returns actionable diagnostics without exposing
+ * any key material.
+ */
+export function validateVapidConfig(raw: {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+}): VapidValidationResult {
+  const publicKey = normalizeVapidKey(raw.publicKey);
+  const privateKey = normalizeVapidKey(raw.privateKey);
+  const subject = normalizeVapidSubject(raw.subject);
+
+  if (!publicKey || !privateKey) {
     return {
-      ...BASE_CORS_HEADERS,
-      'Access-Control-Allow-Origin': origin,
-      Vary: 'Origin',
+      ok: false,
+      logMessage: `Missing VAPID secrets (publicConfigured=${Boolean(publicKey)}, privateConfigured=${Boolean(privateKey)}).`,
+      clientMessage:
+        'Web Push server secrets (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY) are not configured.',
     };
   }
-  return BASE_CORS_HEADERS;
+
+  if (!/^(mailto:[^\s@]+@[^\s@]+\.[^\s@]+|https:\/\/[^\s]+)$/i.test(subject)) {
+    return {
+      ok: false,
+      logMessage:
+        'Invalid VAPID_SUBJECT format. Expected "mailto:you@example.com" or an "https://" URL.',
+      clientMessage:
+        'Server VAPID_SUBJECT is invalid. Set it to "mailto:your-email@example.com" or an https:// URL.',
+    };
+  }
+
+  if (
+    /BEGIN\s+(EC\s+)?(PRIVATE|PUBLIC)\s+KEY/i.test(raw.privateKey) ||
+    /BEGIN\s+(EC\s+)?(PRIVATE|PUBLIC)\s+KEY/i.test(raw.publicKey)
+  ) {
+    return {
+      ok: false,
+      logMessage:
+        'VAPID key appears to be PEM-formatted instead of raw URL-safe Base64. Regenerate raw keys using "npx web-push generate-vapid-keys".',
+      clientMessage:
+        'Server VAPID keys must be raw URL-safe Base64 (not PEM format). Regenerate using "npx web-push generate-vapid-keys".',
+    };
+  }
+
+  const pubBytes = decodeBase64UrlToBytes(publicKey);
+  if (!pubBytes) {
+    return {
+      ok: false,
+      logMessage: `VAPID_PUBLIC_KEY is not valid URL-safe Base64 without "=" padding (normalizedLength=${publicKey.length}).`,
+      clientMessage:
+        'Server VAPID_PUBLIC_KEY is malformed. Expected URL-safe Base64 without "=" padding.',
+    };
+  }
+  if (pubBytes.length !== 65 || pubBytes[0] !== 0x04) {
+    const hint =
+      pubBytes.length === 32
+        ? ' (decoded to 32 bytes — VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY may be swapped)'
+        : '';
+    return {
+      ok: false,
+      logMessage: `VAPID_PUBLIC_KEY decoded to ${pubBytes.length} bytes (expected 65-byte uncompressed P-256 key)${hint}.`,
+      clientMessage: `Server VAPID_PUBLIC_KEY has an invalid format or length${hint}. Verify it matches the public key from "npx web-push generate-vapid-keys".`,
+    };
+  }
+
+  const privBytes = decodeBase64UrlToBytes(privateKey);
+  if (!privBytes) {
+    return {
+      ok: false,
+      logMessage: `VAPID_PRIVATE_KEY is not valid URL-safe Base64 without "=" padding (normalizedLength=${privateKey.length}). Check for stray characters or placeholder text.`,
+      clientMessage:
+        'Server VAPID_PRIVATE_KEY is malformed. Expected URL-safe Base64 without "=" padding.',
+    };
+  }
+  if (privBytes.length !== 32) {
+    const hint =
+      privBytes.length === 65
+        ? ' (decoded to 65 bytes — VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY may be swapped)'
+        : '';
+    return {
+      ok: false,
+      logMessage: `VAPID_PRIVATE_KEY decoded to ${privBytes.length} bytes (expected 32-byte P-256 private key)${hint}.`,
+      clientMessage: `Server VAPID_PRIVATE_KEY has an invalid length${hint}. Verify it matches the private key from "npx web-push generate-vapid-keys".`,
+    };
+  }
+
+  return { ok: true, publicKey, privateKey, subject };
+}
+
+function isAllowedOrigin(origin: string, envFn: (name: string) => string = getEnv): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return false;
+  }
+
+  const normalizedOrigin = parsed.origin.toLowerCase();
+
+  // 1. Explicit allowlist from ALLOWED_ORIGINS or APP_URL secrets
+  const configuredRaw = `${envFn('ALLOWED_ORIGINS')},${envFn('APP_URL')}`;
+  const configuredOrigins = configuredRaw
+    .split(',')
+    .map((entry) => entry.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean);
+  if (configuredOrigins.includes(normalizedOrigin)) {
+    return true;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+
+  // 2. Local development origins
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return true;
+  }
+
+  // 3. HTTPS Campusly production & preview hosts (Vercel, custom domain, AI Studio Cloud Run)
+  if (parsed.protocol === 'https:') {
+    if (
+      host === 'campusly.app' ||
+      host.endsWith('.campusly.app') ||
+      host.endsWith('.vercel.app') ||
+      host.endsWith('.run.app')
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function buildAllowHeaders(req: Request): string {
+  const requested = (req.headers.get('access-control-request-headers') || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter((h) => SAFE_EXTRA_CLIENT_HEADERS.has(h));
+  if (requested.length === 0) {
+    return REQUIRED_ALLOW_HEADERS;
+  }
+  return `${REQUIRED_ALLOW_HEADERS}, ${Array.from(new Set(requested)).join(', ')}`;
+}
+
+export function getCorsHeaders(
+  req: Request,
+  envFn: (name: string) => string = getEnv,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Headers': buildAllowHeaders(req),
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+
+  const origin = (req.headers.get('origin') || '').trim();
+  if (origin) {
+    if (isAllowedOrigin(origin, envFn)) {
+      headers['Access-Control-Allow-Origin'] = origin;
+    } else {
+      let hostLabel = 'invalid-origin';
+      try {
+        hostLabel = new URL(origin).host;
+      } catch {
+        // Keep safe placeholder
+      }
+      console.warn(
+        `[send-push-notification] Rejected untrusted CORS origin host=${hostLabel}. Add it to ALLOWED_ORIGINS secret if this is your custom Campusly domain.`,
+      );
+    }
+  }
+
+  return headers;
 }
 
 function jsonResponse(
@@ -145,7 +372,11 @@ function describeProviderError(statusCode: number): string {
     return 'Subscription expired or revoked by browser; removed stale record.';
   }
   if (statusCode === 401 || statusCode === 403) {
-    return 'Push provider rejected VAPID signature (HTTP ' + statusCode + '). Ensure frontend VITE_VAPID_PUBLIC_KEY matches server VAPID_PUBLIC_KEY and re-enable notifications.';
+    return (
+      'Push provider rejected VAPID signature (HTTP ' +
+      statusCode +
+      '). Ensure frontend VITE_VAPID_PUBLIC_KEY matches server VAPID_PUBLIC_KEY and re-enable notifications.'
+    );
   }
   if (statusCode === 400) {
     return 'Push provider rejected subscription payload (HTTP 400). Re-enable notifications on this device.';
@@ -163,8 +394,8 @@ function describeProviderError(statusCode: number): string {
 Deno.serve(async (req: Request) => {
   const corsHeaders = getCorsHeaders(req);
 
+  // 1. Handle CORS preflight immediately — before authentication or any request processing.
   if (req.method === 'OPTIONS') {
-    // HTTP 204 must have a null body per the Fetch specification
     return new Response(null, { status: 204, headers: corsHeaders });
   }
 
@@ -172,7 +403,7 @@ Deno.serve(async (req: Request) => {
     return await handlePushRequest(req, corsHeaders);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unexpected server error';
-    console.error('[send-push-notification] Unhandled error:', msg);
+    console.error('[send-push-notification] Unhandled exception:', msg);
     return jsonResponse({ error: 'Internal push delivery error.' }, 500, corsHeaders);
   }
 });
@@ -185,40 +416,22 @@ async function handlePushRequest(
     return jsonResponse({ error: 'Method not allowed' }, 405, corsHeaders);
   }
 
-  // @ts-expect-error Deno env
-  const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').trim();
-  // @ts-expect-error Deno env
-  const serviceRoleKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
-  // @ts-expect-error Deno env
-  const vapidPublicKey = (Deno.env.get('VAPID_PUBLIC_KEY') || '').trim();
-  // @ts-expect-error Deno env
-  const vapidPrivateKey = (Deno.env.get('VAPID_PRIVATE_KEY') || '').trim();
-  // @ts-expect-error Deno env
-  const vapidSubject = (Deno.env.get('VAPID_SUBJECT') || 'mailto:notifications@campusly.app').trim();
-  // @ts-expect-error Deno env
-  const webhookSecret = (Deno.env.get('WEBHOOK_SECRET') || '').trim();
-
-  if (!supabaseUrl || !serviceRoleKey || !vapidPublicKey || !vapidPrivateKey) {
-    console.error('[send-push-notification] Missing required server environment secrets.');
-    return jsonResponse(
-      {
-        error: 'Web Push server secrets (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY) are not configured.',
-      },
-      500,
-      corsHeaders,
-    );
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    console.warn('[send-push-notification] Rejected request with invalid JSON body.');
+    return jsonResponse({ error: 'Invalid JSON payload' }, 400, corsHeaders);
   }
 
-  try {
-    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Invalid VAPID configuration';
-    console.error('[send-push-notification] Invalid VAPID details:', msg);
+  const supabaseUrl = getEnv('SUPABASE_URL');
+  const serviceRoleKey = getEnv('SUPABASE_SERVICE_ROLE_KEY');
+  if (!supabaseUrl || !serviceRoleKey) {
+    console.error(
+      `[send-push-notification] Missing Supabase runtime secrets (supabaseUrl=${Boolean(supabaseUrl)}, serviceRole=${Boolean(serviceRoleKey)}).`,
+    );
     return jsonResponse(
-      {
-        error:
-          'Server VAPID configuration is invalid. Verify VAPID_SUBJECT starts with mailto: or https:// and keys are URL-safe base64.',
-      },
+      { error: 'Supabase server runtime secrets are not configured.' },
       500,
       corsHeaders,
     );
@@ -228,35 +441,97 @@ async function handlePushRequest(
     auth: { persistSession: false },
   });
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await req.json()) as Record<string, unknown>;
-  } catch {
-    return jsonResponse({ error: 'Invalid JSON payload' }, 400, corsHeaders);
-  }
+  const isTestAction = body.action === 'test';
+  let authenticatedTestUserId = '';
 
   // --------------------------------------------------------------------------
-  // Path A: Authenticated user self-test push ({ action: "test" })
+  // 2. Authenticate caller BEFORE VAPID initialization or database queries.
+  //    Path A (browser test) uses Supabase user JWT; Path B (webhook) uses
+  //    mandatory WEBHOOK_SECRET header verification.
   // --------------------------------------------------------------------------
-  if (body.action === 'test') {
+  if (isTestAction) {
     const authHeader = req.headers.get('authorization') || '';
     const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
     if (!jwt) {
+      console.warn('[send-push-notification] Test push rejected: missing Authorization header.');
       return jsonResponse({ error: 'Missing Authorization header' }, 401, corsHeaders);
     }
 
     const { data: userData, error: userErr } = await adminClient.auth.getUser(jwt);
     if (userErr || !userData?.user) {
-      return jsonResponse({ error: 'Invalid user token' }, 401, corsHeaders);
+      console.warn('[send-push-notification] Test push rejected: invalid or expired user JWT.');
+      return jsonResponse(
+        { error: 'Invalid or expired user session. Sign in again and retry.' },
+        401,
+        corsHeaders,
+      );
+    }
+    authenticatedTestUserId = userData.user.id;
+  } else {
+    const webhookSecret = getEnv('WEBHOOK_SECRET');
+    if (!webhookSecret) {
+      console.error(
+        '[send-push-notification] Webhook request rejected: WEBHOOK_SECRET is not configured on the server.',
+      );
+      return jsonResponse(
+        { error: 'Webhook authentication secret is not configured on the server.' },
+        500,
+        corsHeaders,
+      );
     }
 
+    const provided = (req.headers.get('x-webhook-secret') || '').trim();
+    if (!provided || !timingSafeEqualStrings(provided, webhookSecret)) {
+      console.warn(
+        '[send-push-notification] Rejected webhook call: missing or invalid x-webhook-secret header.',
+      );
+      return jsonResponse({ error: 'Unauthorized webhook caller' }, 401, corsHeaders);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. Validate & initialize VAPID keys cleanly (never log secret material).
+  // --------------------------------------------------------------------------
+  const vapidCheck = validateVapidConfig({
+    publicKey: getEnv('VAPID_PUBLIC_KEY'),
+    privateKey: getEnv('VAPID_PRIVATE_KEY'),
+    subject: getEnv('VAPID_SUBJECT'),
+  });
+
+  if (!vapidCheck.ok) {
+    console.error(`[send-push-notification] VAPID validation failed: ${vapidCheck.logMessage}`);
+    return jsonResponse({ error: vapidCheck.clientMessage }, 500, corsHeaders);
+  }
+
+  try {
+    webpush.setVapidDetails(vapidCheck.subject, vapidCheck.publicKey, vapidCheck.privateKey);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Invalid VAPID configuration';
+    console.error('[send-push-notification] webpush.setVapidDetails failed:', msg);
+    return jsonResponse(
+      {
+        error:
+          'Server VAPID configuration was rejected by Web Push library. Verify VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (URL-safe Base64 without "="), and VAPID_SUBJECT.',
+      },
+      500,
+      corsHeaders,
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Path A: Browser self-test push ({ action: "test" })
+  // --------------------------------------------------------------------------
+  if (isTestAction) {
     const { data: subs, error: subsErr } = await adminClient
       .from('push_subscriptions')
       .select('id, user_id, endpoint, p256dh, auth, notify_messages, notify_social')
-      .eq('user_id', userData.user.id);
+      .eq('user_id', authenticatedTestUserId);
 
     if (subsErr) {
-      console.error('[send-push-notification] Failed to load subscriptions for test:', subsErr.message);
+      console.error(
+        '[send-push-notification] Failed to load subscriptions for test:',
+        subsErr.message,
+      );
       return jsonResponse({ error: 'Unable to read push subscriptions.' }, 500, corsHeaders);
     }
 
@@ -268,7 +543,7 @@ async function handlePushRequest(
           failed: 0,
           removed: 0,
           subscriptionsFound: 0,
-          vapidPublicKeyPrefix: vapidPublicKey.slice(0, 8),
+          vapidPublicKeyPrefix: vapidCheck.publicKey.slice(0, 8),
           results: [],
           message: 'No registered push subscriptions found for this account.',
         },
@@ -293,13 +568,13 @@ async function handlePushRequest(
 
     const summary = await deliverToSubscriptions(adminClient, rows, payload);
     console.info(
-      `[send-push-notification] test user=${userData.user.id.slice(0, 8)} subs=${rows.length} sent=${summary.sent} failed=${summary.failed} removed=${summary.removed}`,
+      `[send-push-notification] test user=${authenticatedTestUserId.slice(0, 8)} subs=${rows.length} sent=${summary.sent} failed=${summary.failed} removed=${summary.removed}`,
     );
 
     return jsonResponse(
       {
         ...summary,
-        vapidPublicKeyPrefix: vapidPublicKey.slice(0, 8),
+        vapidPublicKeyPrefix: vapidCheck.publicKey.slice(0, 8),
       },
       200,
       corsHeaders,
@@ -309,14 +584,6 @@ async function handlePushRequest(
   // --------------------------------------------------------------------------
   // Path B: Supabase Database Webhook on public.notifications INSERT
   // --------------------------------------------------------------------------
-  if (webhookSecret) {
-    const provided = (req.headers.get('x-webhook-secret') || '').trim();
-    if (!provided || !timingSafeEqualStrings(provided, webhookSecret)) {
-      console.warn('[send-push-notification] Rejected webhook call with invalid x-webhook-secret.');
-      return jsonResponse({ error: 'Unauthorized webhook caller' }, 401, corsHeaders);
-    }
-  }
-
   const record = (body.record || body) as Partial<NotificationRow>;
   if (!record.recipient_id || !record.title) {
     return jsonResponse({ skipped: true, reason: 'Missing notification record' }, 200, corsHeaders);
@@ -465,7 +732,10 @@ async function deliverToSubscriptions(
       .delete()
       .in('id', expiredIds);
     if (delErr) {
-      console.warn('[send-push-notification] Failed to prune expired subscriptions:', delErr.message);
+      console.warn(
+        '[send-push-notification] Failed to prune expired subscriptions:',
+        delErr.message,
+      );
     }
   }
 
