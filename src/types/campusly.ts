@@ -523,6 +523,8 @@ export interface FriendQuestActivity {
   updatedAt: TimestampValue;
 }
 
+export type CallType = 'audio' | 'video';
+
 export type CallStatus =
   | 'ringing'
   | 'connecting'
@@ -542,6 +544,7 @@ export interface CallSession {
   callerAvatarUrl: string;
   calleeName: string;
   calleeAvatarUrl: string;
+  callType: CallType;
   status: CallStatus;
   endedReason: string;
   createdAt: TimestampValue;
@@ -550,7 +553,7 @@ export interface CallSession {
   expiresAt: TimestampValue;
 }
 
-export type CallSignalType = 'offer' | 'answer' | 'ice' | 'hangup';
+export type CallSignalType = 'offer' | 'answer' | 'ice' | 'hangup' | 'media_state';
 
 export interface CallSignal {
   id: string;

@@ -25,6 +25,7 @@ import {
   Send,
   Smile,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import { useAudioCall } from '../contexts/AudioCallContext';
@@ -995,27 +996,49 @@ export function MessagesView({
                 </button>
               </div>
 
-              {/* Audio Call, Pin & Mute Thread Controls */}
+              {/* Audio & Video Call, Pin & Mute Thread Controls */}
               <div className="relative flex items-center gap-1 shrink-0">
                 {peerId && (
-                  <button
-                    type="button"
-                    disabled={Boolean(activeCall)}
-                    onClick={() =>
-                      void startCall({
-                        conversationId: activeConv.id,
-                        peerId,
-                        peerName: peerProfile?.displayName || 'Student',
-                        peerAvatarUrl: peerProfile?.avatarUrl || '',
-                      })
-                    }
-                    title={activeCall ? 'Call already in progress' : 'Start free audio call'}
-                    aria-label={`Audio call ${peerProfile?.displayName || 'student'}`}
-                    className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#2553FF]/10 hover:bg-[#2553FF]/18 text-[#2553FF] dark:text-[#7898FF] disabled:opacity-40 transition-colors cursor-pointer"
-                  >
-                    <Phone className="w-4 h-4" />
-                    <span className="hidden lg:inline text-xs font-semibold">Call</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={Boolean(activeCall)}
+                      onClick={() =>
+                        void startCall({
+                          conversationId: activeConv.id,
+                          peerId,
+                          peerName: peerProfile?.displayName || 'Student',
+                          peerAvatarUrl: peerProfile?.avatarUrl || '',
+                          callType: 'audio',
+                        })
+                      }
+                      title={activeCall ? 'Call already in progress' : 'Start free audio call'}
+                      aria-label={`Audio call ${peerProfile?.displayName || 'student'}`}
+                      className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#2553FF]/10 hover:bg-[#2553FF]/18 text-[#2553FF] dark:text-[#7898FF] disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      <Phone className="w-4 h-4" />
+                      <span className="hidden xl:inline text-xs font-semibold">Audio</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(activeCall)}
+                      onClick={() =>
+                        void startCall({
+                          conversationId: activeConv.id,
+                          peerId,
+                          peerName: peerProfile?.displayName || 'Student',
+                          peerAvatarUrl: peerProfile?.avatarUrl || '',
+                          callType: 'video',
+                        })
+                      }
+                      title={activeCall ? 'Call already in progress' : 'Start free video call'}
+                      aria-label={`Video call ${peerProfile?.displayName || 'student'}`}
+                      className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#F9632B]/12 hover:bg-[#F9632B]/20 text-[#D94A18] dark:text-[#FF8A5C] disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      <Video className="w-4 h-4" />
+                      <span className="hidden xl:inline text-xs font-semibold">Video</span>
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
