@@ -64,9 +64,11 @@ interface DeliverySummary {
 }
 
 const BASE_CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type, x-webhook-secret',
+    'authorization, x-client-info, apikey, content-type, x-webhook-secret, x-region, x-supabase-api-version',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Max-Age': '86400',
 };
 
 function getCorsHeaders(req: Request): Record<string, string> {
@@ -162,9 +164,23 @@ Deno.serve(async (req: Request) => {
   const corsHeaders = getCorsHeaders(req);
 
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { status: 204, headers: corsHeaders });
+    // HTTP 204 must have a null body per the Fetch specification
+    return new Response(null, { status: 204, headers: corsHeaders });
   }
 
+  try {
+    return await handlePushRequest(req, corsHeaders);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unexpected server error';
+    console.error('[send-push-notification] Unhandled error:', msg);
+    return jsonResponse({ error: 'Internal push delivery error.' }, 500, corsHeaders);
+  }
+});
+
+async function handlePushRequest(
+  req: Request,
+  corsHeaders: Record<string, string>,
+): Promise<Response> {
   if (req.method !== 'POST') {
     return jsonResponse({ error: 'Method not allowed' }, 405, corsHeaders);
   }
@@ -388,7 +404,7 @@ Deno.serve(async (req: Request) => {
   );
 
   return jsonResponse(summary, 200, corsHeaders);
-});
+}
 
 async function deliverToSubscriptions(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -2505,10 +2505,48 @@ export async function updatePushSubscriptionCategoryPrefs(
 }
 
 export async function invokeBackgroundTestPush(): Promise<BackgroundPushTestResult> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  const headers: Record<string, string> = {};
+  if (session?.access_token) {
+    headers.Authorization = `Bearer ${session.access_token}`;
+  }
+
   const { data, error } = await supabase.functions.invoke('send-push-notification', {
     body: { action: 'test' },
+    headers,
   });
+
   if (error) {
+    const errObj = error as { name?: string; message?: string; context?: Response };
+    if (errObj.name === 'FunctionsHttpError' && errObj.context) {
+      try {
+        const body = (await errObj.context.json()) as { error?: string; message?: string };
+        const serverMsg = body?.error || body?.message;
+        if (serverMsg) {
+          throw new Error(`Edge Function error (HTTP ${errObj.context.status}): ${serverMsg}`);
+        }
+      } catch (parseErr) {
+        if (parseErr instanceof Error && parseErr.message.startsWith('Edge Function error')) {
+          throw parseErr;
+        }
+      }
+      throw new Error(
+        `Edge Function returned HTTP ${errObj.context.status}. Check Supabase Edge Function logs for send-push-notification.`,
+      );
+    }
+
+    if (
+      errObj.name === 'FunctionsFetchError' ||
+      (errObj.message || '').toLowerCase().includes('failed to send a request')
+    ) {
+      throw new Error(
+        'Could not reach send-push-notification (CORS preflight or network error). Redeploy the updated send-push-notification Edge Function with --no-verify-jwt and check your Supabase Edge Function logs.',
+      );
+    }
+
     throw new Error(
       formatSupabaseError(
         error,
@@ -2516,6 +2554,7 @@ export async function invokeBackgroundTestPush(): Promise<BackgroundPushTestResu
       ),
     );
   }
+
   const raw = (data || {}) as Partial<BackgroundPushTestResult>;
   return {
     sent: Number(raw.sent ?? 0),
