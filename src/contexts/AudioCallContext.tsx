@@ -318,6 +318,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   const isCameraOffRef = useRef(false);
   const facingModeRef = useRef<CameraFacingMode>('user');
   const isSwitchingCameraRef = useRef(false);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const updateActiveCall = useCallback((next: ActiveCallView | null) => {
     activeCallRef.current = next;
@@ -488,6 +489,31 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     offerSentRef.current = false;
     iceRestartAttemptedRef.current = false;
     isSwitchingCameraRef.current = false;
+
+    if (wakeLockRef.current) {
+      try {
+        void wakeLockRef.current.release();
+      } catch {
+        // ignore
+      }
+      wakeLockRef.current = null;
+    }
+
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+        for (const action of ['hangup', 'togglemicrophone', 'togglecamera']) {
+          try {
+            navigator.mediaSession.setActionHandler(action as MediaSessionAction, null);
+          } catch {
+            // Unsupported action handler on this browser
+          }
+        }
+      } catch {
+        // Unsupported MediaSession properties on some browsers
+      }
+    }
 
     isMutedRef.current = false;
     isCameraOffRef.current = false;
@@ -1174,6 +1200,20 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         attachCallSubscriptions(callId, peerId, peerName, 'outgoing', callType);
         startTone('outgoing');
 
+        // Send an immediate incoming-call notification so Web Push alerts the callee even when Campusly is minimized or closed
+        void createNotification({
+          recipientId: peerId,
+          actor: profile,
+          type: 'call',
+          title:
+            callType === 'video'
+              ? `Incoming video call from ${profile.displayName}`
+              : `Incoming audio call from ${profile.displayName}`,
+          body: 'Tap to answer on Campusly.',
+          targetType: 'conversation',
+          targetId: conversationId,
+        }).catch(() => {});
+
         // 45s missed-call timeout
         ringTimerRef.current = window.setTimeout(() => {
           if (
@@ -1767,35 +1807,293 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       )
       .subscribe();
 
-    // Check if there is already an active ringing call right when the tab loads
-    void supabase
-      .from('call_sessions')
-      .select('*')
-      .eq('callee_id', profile.uid)
-      .eq('status', 'ringing')
-      .gt('expires_at', new Date().toISOString())
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .then(({ data }) => {
-        if (data && data[0]) {
-          handleIncomingRow(mapCallSession(data[0]));
-        }
-      });
+    const checkPendingIncomingCalls = () => {
+      if (activeCallRef.current && isLiveCallPhase(activeCallRef.current.phase)) return;
+      void supabase
+        .from('call_sessions')
+        .select('*')
+        .eq('callee_id', profile.uid)
+        .eq('status', 'ringing')
+        .gt('expires_at', new Date().toISOString())
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .then(({ data }) => {
+          if (data && data[0]) {
+            handleIncomingRow(mapCallSession(data[0]));
+          }
+        });
+    };
+
+    // Check immediately on mount and whenever returning from background / tapping a call push notification
+    checkPendingIncomingCalls();
+
+    const onReturnCheck = () => {
+      if (document.visibilityState === 'visible') {
+        checkPendingIncomingCalls();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onReturnCheck);
+    window.addEventListener('focus', checkPendingIncomingCalls);
+    window.addEventListener('online', checkPendingIncomingCalls);
+    window.addEventListener('campusly:check-incoming-call', checkPendingIncomingCalls);
 
     return () => {
+      document.removeEventListener('visibilitychange', onReturnCheck);
+      window.removeEventListener('focus', checkPendingIncomingCalls);
+      window.removeEventListener('online', checkPendingIncomingCalls);
+      window.removeEventListener('campusly:check-incoming-call', checkPendingIncomingCalls);
       void supabase.removeChannel(incomingChannel);
     };
   }, [cleanupCallResources, dismissNotice, profile, showNotice, startTone, updateActiveCall]);
 
-  // Network offline drop & tab close hygiene — guarantees cameras/mics never remain running
+  // Keep active calls registered with OS Media Session & Screen Wake Lock so audio runs in the background when minimized or another app is opened
   useEffect(() => {
+    const isLive = Boolean(activeCall && isLiveCallPhase(activeCall.phase));
+    if (!isLive || !activeCall) return;
+
+    const acquireWakeLock = async () => {
+      if (
+        typeof navigator === 'undefined' ||
+        !('wakeLock' in navigator) ||
+        document.visibilityState !== 'visible'
+      ) {
+        return;
+      }
+      try {
+        if (!wakeLockRef.current || wakeLockRef.current.released) {
+          wakeLockRef.current = await navigator.wakeLock.request('screen');
+        }
+      } catch {
+        // Wake lock can fail if battery saver is active or tab is not visible
+      }
+    };
+
+    void acquireWakeLock();
+
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        const artwork: MediaImage[] = activeCall.peerAvatarUrl
+          ? [{ src: activeCall.peerAvatarUrl, sizes: '256x256', type: 'image/png' }]
+          : [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }];
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: activeCall.peerName,
+          artist:
+            activeCall.mode === 'video' ? 'Campusly Video Call' : 'Campusly Audio Call',
+          album: 'Campusly',
+          artwork,
+        });
+        navigator.mediaSession.playbackState = 'playing';
+
+        const safeSetHandler = (
+          action: MediaSessionAction | 'hangup' | 'togglemicrophone' | 'togglecamera',
+          handler: MediaSessionActionHandler | null,
+        ) => {
+          try {
+            navigator.mediaSession.setActionHandler(action as MediaSessionAction, handler);
+          } catch {
+            // Action unsupported in this browser
+          }
+        };
+
+        safeSetHandler('hangup', () => {
+          void endActiveCall();
+        });
+        safeSetHandler('togglemicrophone', () => {
+          toggleMute();
+        });
+        safeSetHandler('togglecamera', () => {
+          void toggleCamera();
+        });
+
+        const extendedMediaSession = navigator.mediaSession as MediaSession & {
+          setMicrophoneActive?: (active: boolean) => void;
+          setCameraActive?: (active: boolean) => void;
+        };
+        extendedMediaSession.setMicrophoneActive?.(!isMuted);
+        extendedMediaSession.setCameraActive?.(activeCall.mode === 'video' && !isCameraOff);
+      } catch {
+        // Ignore MediaSession errors on older browsers
+      }
+    }
+  }, [
+    activeCall?.callId,
+    activeCall?.mode,
+    activeCall?.peerAvatarUrl,
+    activeCall?.peerName,
+    activeCall?.phase,
+    endActiveCall,
+    isCameraOff,
+    isMuted,
+    toggleCamera,
+    toggleMute,
+  ]);
+
+  // Background persistence + foreground recovery (NEVER disconnect on minimize/app-switch!)
+  useEffect(() => {
+    const syncActiveCallOnForeground = async () => {
+      const current = activeCallRef.current;
+      if (!current || !isLiveCallPhase(current.phase)) return;
+
+      // 1. Re-acquire wake lock when returning to foreground
+      if (
+        typeof navigator !== 'undefined' &&
+        'wakeLock' in navigator &&
+        (!wakeLockRef.current || wakeLockRef.current.released)
+      ) {
+        try {
+          wakeLockRef.current = await navigator.wakeLock.request('screen');
+        } catch {
+          // ignore
+        }
+      }
+
+      // 2. Ensure remote audio keeps playing if the OS paused media briefly
+      if (remoteAudioRef.current && remoteAudioRef.current.srcObject) {
+        void remoteAudioRef.current.play().catch(() => {});
+      }
+
+      // 3. Reconcile call session state & catch up on signals missed if Realtime paused in background
+      if (current.callId !== 'pending') {
+        void supabase
+          .from('call_sessions')
+          .select('*')
+          .eq('id', current.callId)
+          .maybeSingle()
+          .then(({ data }) => {
+            if (!data || activeCallRef.current?.callId !== current.callId) return;
+            const latest = mapCallSession(data);
+            if (latest.status === 'ended') {
+              transitionToEnded(`Call with ${current.peerName} ended.`);
+            } else if (latest.status === 'declined') {
+              cleanupCallResources();
+              showNotice({
+                kind: 'info',
+                title: 'Call declined',
+                detail: `${current.peerName} declined the ${current.callType} call.`,
+              });
+            } else if (latest.status === 'missed') {
+              cleanupCallResources();
+              showNotice({
+                kind: 'info',
+                title: 'No answer',
+                detail:
+                  current.direction === 'outgoing'
+                    ? `${current.peerName} didn't pick up.`
+                    : `Missed ${current.callType} call from ${current.peerName}.`,
+              });
+            }
+          });
+
+        void supabase
+          .from('call_signals')
+          .select('*')
+          .eq('call_id', current.callId)
+          .order('created_at', { ascending: true })
+          .then(({ data }) => {
+            for (const row of data || []) {
+              void processIncomingSignal(mapCallSignal(row), current.callId, current.peerId);
+            }
+          });
+      }
+
+      // 4. If mobile OS ended the camera track for privacy while another app was open, seamlessly restore it
+      if (current.mode === 'video' && !isCameraOffRef.current && localStreamRef.current) {
+        const hasLiveVideo = localStreamRef.current
+          .getVideoTracks()
+          .some((t) => t.readyState === 'live');
+        if (!hasLiveVideo) {
+          try {
+            const restored = await navigator.mediaDevices.getUserMedia({
+              video: buildVideoConstraints(facingModeRef.current, false),
+              audio: false,
+            });
+            const newTrack = restored.getVideoTracks()[0];
+            if (newTrack) {
+              if (
+                activeCallRef.current?.callId === current.callId &&
+                activeCallRef.current.mode === 'video' &&
+                !isCameraOffRef.current &&
+                localStreamRef.current
+              ) {
+                for (const deadTrack of localStreamRef.current.getVideoTracks()) {
+                  localStreamRef.current.removeTrack(deadTrack);
+                }
+                localStreamRef.current.addTrack(newTrack);
+                await videoSenderRef.current?.replaceTrack(newTrack);
+                setLocalMediaVersion((v) => v + 1);
+              } else {
+                newTrack.stop();
+              }
+            }
+          } catch {
+            // Keep audio running even if camera could not immediately resume
+          }
+        }
+      }
+
+      // 5. Heal ICE if the connection went stale while backgrounded
+      const pc = pcRef.current;
+      if (
+        pc &&
+        current.callId !== 'pending' &&
+        (pc.iceConnectionState === 'disconnected' || pc.connectionState === 'disconnected') &&
+        current.direction === 'outgoing'
+      ) {
+        iceRestartAttemptedRef.current = false;
+        void attemptIceRestart(current.callId, current.peerId);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        // Explicitly keep call audio alive in background — never tear down on minimize or app switch
+        const current = activeCallRef.current;
+        if (current && isLiveCallPhase(current.phase)) {
+          if (remoteAudioRef.current && remoteAudioRef.current.srcObject) {
+            void remoteAudioRef.current.play().catch(() => {});
+          }
+          if ('mediaSession' in navigator) {
+            try {
+              navigator.mediaSession.playbackState = 'playing';
+            } catch {
+              // ignore
+            }
+          }
+        }
+        return;
+      }
+      void syncActiveCallOnForeground();
+    };
+
     const onOffline = () => {
       const current = activeCallRef.current;
       if (!current || !isLiveCallPhase(current.phase)) return;
-      handleIceFailure(current.callId, current.peerName, 'network_offline');
+      // Allow brief network handoffs (e.g., Wi-Fi <-> cellular or app switching) to reconnect instead of dropping immediately
+      if (current.phase === 'connected') {
+        updateActiveCall({ ...current, phase: 'reconnecting' });
+      }
+      if (!reconnectTimerRef.current) {
+        reconnectTimerRef.current = window.setTimeout(() => {
+          if (
+            activeCallRef.current?.callId === current.callId &&
+            activeCallRef.current.phase !== 'connected'
+          ) {
+            handleIceFailure(current.callId, current.peerName, 'network_offline');
+          }
+        }, RECONNECT_TIMEOUT_MS);
+      }
     };
 
-    const onPageExit = () => {
+    const onOnline = () => {
+      const current = activeCallRef.current;
+      if (!current || !isLiveCallPhase(current.phase)) return;
+      iceRestartAttemptedRef.current = false;
+      void syncActiveCallOnForeground();
+    };
+
+    // Only tear down on genuine tab/window close (beforeunload) or React unmount — NEVER on pagehide/visibilitychange so minimizing or opening another app keeps the call running!
+    const onBeforeUnload = () => {
       const current = activeCallRef.current;
       if (current && current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
         void respondCallRpc(current.callId, 'end', 'tab_closed');
@@ -1803,16 +2101,35 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       cleanupCallResources();
     };
 
+    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('offline', onOffline);
-    window.addEventListener('beforeunload', onPageExit);
-    window.addEventListener('pagehide', onPageExit);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('offline', onOffline);
-      window.removeEventListener('beforeunload', onPageExit);
-      window.removeEventListener('pagehide', onPageExit);
-      cleanupCallResources();
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [cleanupCallResources, handleIceFailure, respondCallRpc]);
+  }, [
+    attemptIceRestart,
+    cleanupCallResources,
+    handleIceFailure,
+    processIncomingSignal,
+    respondCallRpc,
+    showNotice,
+    transitionToEnded,
+    updateActiveCall,
+  ]);
+
+  // Tear down media & PeerConnection strictly on provider unmount (never on dependency updates)
+  const cleanupOnUnmountRef = useRef(cleanupCallResources);
+  cleanupOnUnmountRef.current = cleanupCallResources;
+  useEffect(() => {
+    return () => {
+      cleanupOnUnmountRef.current();
+    };
+  }, []);
 
   return (
     <AudioCallContext.Provider

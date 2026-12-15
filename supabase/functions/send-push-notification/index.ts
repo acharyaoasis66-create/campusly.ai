@@ -688,9 +688,12 @@ async function handlePushRequest(
   }
 
   const isMessage = record.type === 'message';
-  const eligible = (subs as PushSubRow[]).filter((sub) =>
-    isMessage ? sub.notify_messages !== false : sub.notify_social !== false,
-  );
+  const isCall = record.type === 'call';
+  const eligible = (subs as PushSubRow[]).filter((sub) => {
+    if (isMessage) return sub.notify_messages !== false;
+    if (isCall) return sub.notify_messages !== false || sub.notify_social !== false;
+    return sub.notify_social !== false;
+  });
 
   if (eligible.length === 0) {
     return jsonResponse({ sent: 0, skipped: true, reason: 'Filtered by category' }, 200, corsHeaders);
@@ -722,11 +725,16 @@ async function handlePushRequest(
     }
   }
 
+  const isIncomingCallAlert =
+    isCall && /^incoming\b/i.test(String(record.title || '').trim());
+
   const payload = JSON.stringify({
     id: record.id || '',
     title: String(record.title).slice(0, 120),
     body: String(record.body || '').slice(0, 240),
-    tag: record.id || `campusly-${record.type || 'alert'}-${record.target_id || Date.now()}`,
+    tag: isCall
+      ? `campusly-call-${record.target_id || record.id || Date.now()}`
+      : record.id || `campusly-${record.type || 'alert'}-${record.target_id || Date.now()}`,
     url: targetUrl,
     targetType: record.target_type || '',
     targetId: record.target_id || '',
@@ -737,7 +745,12 @@ async function handlePushRequest(
     timestamp: Date.now(),
   });
 
-  const summary = await deliverToSubscriptions(adminClient, eligible, payload);
+  const summary = await deliverToSubscriptions(
+    adminClient,
+    eligible,
+    payload,
+    isIncomingCallAlert ? 60 : 60 * 60 * 12,
+  );
   console.info(
     `[send-push-notification] webhook notif=${(record.id || '').slice(0, 12)} recipient=${record.recipient_id.slice(0, 8)} eligible=${eligible.length} sent=${summary.sent} failed=${summary.failed} removed=${summary.removed}`,
   );
@@ -750,6 +763,7 @@ async function deliverToSubscriptions(
   adminClient: any,
   subs: PushSubRow[],
   payload: string,
+  ttlSeconds = 60 * 60 * 12,
 ): Promise<DeliverySummary> {
   let sent = 0;
   let failed = 0;
@@ -767,7 +781,7 @@ async function deliverToSubscriptions(
           },
           payload,
           {
-            TTL: 60 * 60 * 12,
+            TTL: ttlSeconds,
             urgency: 'high',
           },
         );

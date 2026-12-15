@@ -215,16 +215,22 @@ self.addEventListener('push', (event: PushEvent) => {
         const icon = await resolveReachableIconUrl(candidateIcon, fallbackIcon);
         const badge = sanitizeAssetUrl(data.badge, '/notification-badge.png');
 
+        const isIncomingCall =
+          data.type === 'call' && !/^missed\b/i.test(title);
+
         const notificationOptions: NotificationOptions & {
           actions?: Array<{ action: string; title: string }>;
           renotify?: boolean;
           timestamp?: number;
+          vibrate?: number[];
         } = {
           body,
           icon,
           badge,
           tag,
           renotify: true,
+          requireInteraction: isIncomingCall,
+          ...(isIncomingCall ? { vibrate: [300, 150, 300, 150, 450] } : {}),
           timestamp: typeof data.timestamp === 'number' ? data.timestamp : Date.now(),
           data: {
             url: safeUrl,
@@ -232,8 +238,9 @@ self.addEventListener('push', (event: PushEvent) => {
             targetId: typeof data.targetId === 'string' ? data.targetId : '',
             type: typeof data.type === 'string' ? data.type : '',
           },
-          actions:
-            data.type === 'message'
+          actions: isIncomingCall
+            ? [{ action: 'open', title: 'Answer' }]
+            : data.type === 'message'
               ? [{ action: 'open', title: 'Open chat' }]
               : data.type === 'quest'
                 ? [{ action: 'open', title: 'View quest' }]
@@ -285,6 +292,7 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
               url: targetPath,
               targetType: notifData.targetType || '',
               targetId: notifData.targetId || '',
+              notifType: notifData.type || '',
             });
             return;
           } catch {

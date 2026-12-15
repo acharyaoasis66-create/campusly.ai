@@ -231,6 +231,7 @@ export function AppShell() {
         url?: string;
         targetType?: string;
         targetId?: string;
+        notifType?: string;
       };
       if (!data) return;
 
@@ -240,6 +241,9 @@ export function AppShell() {
       }
 
       if (data.type !== 'CAMPUSLY_NOTIFICATION_NAVIGATE') return;
+      if (data.notifType === 'call' || data.targetType === 'conversation') {
+        window.dispatchEvent(new CustomEvent('campusly:check-incoming-call'));
+      }
       if (data.url) {
         applyDeepLinkFromUrl(data.url);
       } else if (data.targetType === 'conversation' && data.targetId) {
