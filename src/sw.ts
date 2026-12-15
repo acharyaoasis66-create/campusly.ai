@@ -62,6 +62,7 @@ interface CampuslyPushPayload {
   targetType?: string;
   targetId?: string;
   type?: string;
+  avatarUrl?: string;
   icon?: string;
   badge?: string;
   timestamp?: number;
@@ -93,13 +94,73 @@ function sanitizeInternalUrl(raw: unknown): string {
   return '/?route=notifications';
 }
 
-function sanitizeAssetUrl(raw: unknown, fallback: string): string {
+function toAbsoluteAppUrl(path: string): string {
+  return new URL(path, self.location.origin).href;
+}
+
+function sanitizeAssetUrl(raw: unknown, fallbackPath: string): string {
+  const fallback = toAbsoluteAppUrl(fallbackPath);
   if (typeof raw !== 'string') return fallback;
   const trimmed = raw.trim();
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    return trimmed;
+    return toAbsoluteAppUrl(trimmed);
   }
   return fallback;
+}
+
+function sanitizeIconUrl(raw: unknown, fallbackPath: string): string {
+  const fallback = toAbsoluteAppUrl(fallbackPath);
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1024) return fallback;
+
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return toAbsoluteAppUrl(trimmed);
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return fallback;
+    if (parsed.username || parsed.password) return fallback;
+    return parsed.href;
+  } catch {
+    return fallback;
+  }
+}
+
+async function resolveReachableIconUrl(candidateUrl: string, fallbackUrl: string): Promise<string> {
+  if (candidateUrl === fallbackUrl) return fallbackUrl;
+  try {
+    const parsed = new URL(candidateUrl);
+    const isSupabasePublicStorage =
+      parsed.hostname.endsWith('.supabase.co') &&
+      parsed.pathname.startsWith('/storage/v1/object/public/');
+    const isSameOrigin = parsed.origin === self.location.origin;
+
+    // Only preflight-check CORS-friendly public storage or same-origin URLs so
+    // third-party OAuth avatar CDNs are never rejected due to CORS headers.
+    if (!isSupabasePublicStorage && !isSameOrigin) {
+      return candidateUrl;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    try {
+      const res = await fetch(candidateUrl, {
+        method: 'HEAD',
+        mode: 'cors',
+        cache: 'force-cache',
+        signal: controller.signal,
+      });
+      if (!res.ok) return fallbackUrl;
+      return candidateUrl;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // On timeout or network hiccup, still pass the validated URL so OS can retry/fallback
+    return candidateUrl;
+  }
 }
 
 function parsePushPayload(event: PushEvent): CampuslyPushPayload {
@@ -149,8 +210,10 @@ self.addEventListener('push', (event: PushEvent) => {
         if (isDuplicateTag(tag)) return;
 
         const safeUrl = sanitizeInternalUrl(data.url);
-        const icon = sanitizeAssetUrl(data.icon, '/pwa-192x192.png');
-        const badge = sanitizeAssetUrl(data.badge, '/pwa-192x192.png');
+        const fallbackIcon = toAbsoluteAppUrl('/pwa-192x192.png');
+        const candidateIcon = sanitizeIconUrl(data.avatarUrl || data.icon, '/pwa-192x192.png');
+        const icon = await resolveReachableIconUrl(candidateIcon, fallbackIcon);
+        const badge = sanitizeAssetUrl(data.badge, '/notification-badge.png');
 
         const notificationOptions: NotificationOptions & {
           actions?: Array<{ action: string; title: string }>;
@@ -182,8 +245,8 @@ self.addEventListener('push', (event: PushEvent) => {
         // Browsers require showing a visible notification on push events; show safe fallback
         await self.registration.showNotification('Campusly', {
           body: 'You have a new campus update.',
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
+          icon: toAbsoluteAppUrl('/pwa-192x192.png'),
+          badge: toAbsoluteAppUrl('/notification-badge.png'),
           tag: `campusly-fallback-${Date.now()}`,
           data: { url: '/?route=notifications' },
         });

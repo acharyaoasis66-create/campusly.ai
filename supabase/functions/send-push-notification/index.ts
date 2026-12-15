@@ -341,6 +341,57 @@ function getEndpointHost(endpoint: string): string {
   }
 }
 
+const DEFAULT_MEDIA_BUCKET = 'campusly-media';
+
+/**
+ * Resolves a sender's avatar value into a safe, publicly accessible absolute HTTPS URL.
+ * Supports full HTTPS URLs (including Supabase Storage public URLs and OAuth avatars)
+ * as well as relative Supabase Storage object paths. Rejects non-HTTPS, data:, blob:,
+ * and private/loopback URLs.
+ */
+export function resolvePublicAvatarUrl(rawUrl: unknown, supabaseUrl: string): string {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1024) return '';
+
+  const baseSupabase = supabaseUrl.trim().replace(/\/+$/, '');
+
+  let candidate = trimmed;
+  if (trimmed.startsWith('/storage/v1/object/public/') && baseSupabase) {
+    candidate = `${baseSupabase}${trimmed}`;
+  } else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !trimmed.startsWith('/')) {
+    // Relative Supabase Storage key (e.g. "avatars/uid/photo.jpg")
+    if (!baseSupabase || trimmed.includes('..')) return '';
+    const encodedPath = trimmed
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    if (!encodedPath) return '';
+    candidate = `${baseSupabase}/storage/v1/object/public/${DEFAULT_MEDIA_BUCKET}/${encodedPath}`;
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:') return '';
+    if (parsed.username || parsed.password) return '';
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return '';
+    }
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
 function buildTargetUrl(row: Pick<NotificationRow, 'target_type' | 'target_id' | 'type'>): string {
   const params = new URLSearchParams();
   if (row.target_type === 'conversation' && row.target_id) {
@@ -562,7 +613,7 @@ async function handlePushRequest(
       targetId: '',
       type: 'test',
       icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
+      badge: '/notification-badge.png',
       timestamp: Date.now(),
     });
 
@@ -651,6 +702,26 @@ async function handlePushRequest(
     type: record.type || '',
   });
 
+  // Reuse actor_avatar_url from the notification record to avoid extra queries;
+  // fall back to fetching the sender's profiles.avatar_url only when missing.
+  let senderAvatarUrl = resolvePublicAvatarUrl(record.actor_avatar_url, supabaseUrl);
+  if (!senderAvatarUrl && record.actor_id) {
+    const { data: actorProfile, error: actorProfileErr } = await adminClient
+      .from('profiles')
+      .select('avatar_url')
+      .eq('id', record.actor_id)
+      .maybeSingle();
+
+    if (actorProfileErr) {
+      console.warn(
+        '[send-push-notification] Unable to load sender avatar from profiles:',
+        actorProfileErr.message,
+      );
+    } else if (actorProfile?.avatar_url) {
+      senderAvatarUrl = resolvePublicAvatarUrl(actorProfile.avatar_url, supabaseUrl);
+    }
+  }
+
   const payload = JSON.stringify({
     id: record.id || '',
     title: String(record.title).slice(0, 120),
@@ -660,8 +731,9 @@ async function handlePushRequest(
     targetType: record.target_type || '',
     targetId: record.target_id || '',
     type: record.type || '',
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    avatarUrl: senderAvatarUrl || undefined,
+    icon: senderAvatarUrl || '/pwa-192x192.png',
+    badge: '/notification-badge.png',
     timestamp: Date.now(),
   });
 
