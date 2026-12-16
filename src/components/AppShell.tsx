@@ -604,13 +604,24 @@ export function AppShell() {
     },
   ];
 
-  const isMobileChatOpen = route === 'messages' && Boolean(activeConversationId);
+  const isMessagesRoute = route === 'messages';
+  const isMobileChatOpen = isMessagesRoute && Boolean(activeConversationId);
 
   return (
     <AudioCallProvider>
-    <div className="min-h-[100dvh] campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB]">
-      {/* Compact Native-Feel Mobile Top Bar (respects safe-area notch, lighter GPU blur) */}
-      <header className="lg:hidden sticky top-0 z-30 pt-safe bg-white/86 dark:bg-[#0D121E]/88 backdrop-blur-md border-b border-slate-900/[0.06] dark:border-white/[0.07] nav-no-callout">
+    <div
+      className={`${
+        isMessagesRoute
+          ? 'h-[100dvh] overflow-hidden lg:h-auto lg:min-h-[100dvh] lg:overflow-visible'
+          : 'min-h-[100dvh]'
+      } campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB]`}
+    >
+      {/* Compact Native-Feel Mobile Top Bar (hidden on Messages so Chats has one clean full-bleed header) */}
+      <header
+        className={`${
+          isMessagesRoute ? 'hidden' : 'lg:hidden'
+        } sticky top-0 z-30 pt-safe bg-white/86 dark:bg-[#0D121E]/88 backdrop-blur-md border-b border-slate-900/[0.06] dark:border-white/[0.07] nav-no-callout`}
+      >
         <div className="h-[52px] px-4 flex items-center justify-between gap-4">
           <button
             type="button"
@@ -664,7 +675,7 @@ export function AppShell() {
       {/* Main Responsive Container */}
       <div
         className={`max-w-[1440px] mx-auto lg:grid lg:grid-cols-12 lg:gap-6 xl:gap-7 ${
-          isMobileChatOpen ? 'px-0 md:px-6' : 'px-3.5 sm:px-6'
+          isMessagesRoute ? 'h-full lg:h-auto px-0 lg:px-6' : 'px-3.5 sm:px-6'
         }`}
       >
         {/* Desktop Floating Frosted App Rail */}
@@ -794,12 +805,12 @@ export function AppShell() {
         {/* Center Main Content */}
         <main
           className={`${
-            route === 'messages'
-              ? 'lg:col-span-9 xl:col-span-10'
-              : 'lg:col-span-9 xl:col-span-7'
-          } ${isMobileChatOpen ? 'py-0 md:py-6 pb-0' : 'py-4 sm:py-6 pb-24 lg:pb-10'}`}
+            isMessagesRoute
+              ? 'h-full lg:h-auto lg:col-span-9 xl:col-span-10 py-0 lg:py-4'
+              : 'lg:col-span-9 xl:col-span-7 py-4 sm:py-6 pb-24 lg:pb-10'
+          }`}
         >
-          <div key={route} className="campus-view-enter">
+          <div key={route} className={isMessagesRoute ? 'h-full' : 'campus-view-enter'}>
             <Suspense fallback={<RouteSkeleton />}>
               {route === 'feed' && (
                 <FeedView
@@ -1057,9 +1068,12 @@ export function AppShell() {
         )}
       </div>
 
-      {/* Mobile Native Frosted Bottom Tab Bar */}
-      {!isMobileChatOpen && (
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/90 dark:bg-[#0E1422]/90 backdrop-blur-md border-t border-slate-900/[0.07] dark:border-white/[0.08] pb-safe nav-no-callout">
+      {/* Mobile Native Frosted Bottom Tab Bar (hidden on phone when a chat thread is open; stays visible on tablet split-pane) */}
+      <nav
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/92 dark:bg-[#0E1422]/92 backdrop-blur-md border-t border-slate-900/[0.07] dark:border-white/[0.08] pb-safe nav-no-callout ${
+          isMobileChatOpen ? 'hidden md:block' : ''
+        }`}
+      >
           <div className="grid grid-cols-5 h-[58px] items-center">
             <button
               type="button"
@@ -1152,7 +1166,6 @@ export function AppShell() {
             </button>
           </div>
         </nav>
-      )}
 
       {/* Mobile App-Launcher More Bottom Sheet */}
       {mobileMoreOpen && (
@@ -1290,7 +1303,9 @@ export function AppShell() {
       {liveAlert && (
         <div
           role="status"
-          className="fixed top-16 lg:top-5 right-3 left-3 sm:left-auto sm:right-5 sm:w-[360px] z-50 animate-campus-fade"
+          className={`fixed ${
+            isMessagesRoute ? 'top-[max(0.75rem,env(safe-area-inset-top,0px))]' : 'top-16'
+          } lg:top-5 right-3 left-3 sm:left-auto sm:right-5 sm:w-[360px] z-50 animate-campus-fade`}
         >
           <div className="bg-white dark:bg-[#161E2E] border border-slate-900/12 dark:border-white/14 rounded-2xl shadow-2xl p-3.5 flex items-start gap-3">
             <button
@@ -1338,15 +1353,17 @@ export function AppShell() {
         </div>
       )}
 
-      {/* Context-Aware Interactive Pip Mascot */}
+      {/* Context-Aware Interactive Pip Mascot (kept off mobile chats to avoid overlapping messages/inbox rows) */}
       {!isMobileChatOpen && (
-        <PipMascot
-          docked
-          route={route}
-          unreadCount={unreadMessagesCount + unreadNotificationsCount}
-          displayName={profile.displayName}
-          onNavigate={(next) => navigateTo(next)}
-        />
+        <div className={isMessagesRoute ? 'hidden lg:block' : ''}>
+          <PipMascot
+            docked
+            route={route}
+            unreadCount={unreadMessagesCount + unreadNotificationsCount}
+            displayName={profile.displayName}
+            onNavigate={(next) => navigateTo(next)}
+          />
+        </div>
       )}
 
       {/* Shareable Group Invitation Acceptance Modal */}

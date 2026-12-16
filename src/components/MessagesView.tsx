@@ -918,20 +918,20 @@ export function MessagesView({
 
   return (
     <div
-      className={`grid grid-cols-1 md:grid-cols-12 overflow-hidden bg-white dark:bg-[#0E1422] ${
+      className={`grid grid-cols-1 md:grid-cols-12 grid-rows-[minmax(0,1fr)] overflow-hidden bg-white dark:bg-[#0E1422] h-full lg:h-[calc(100dvh-32px)] lg:rounded-[28px] lg:border lg:border-slate-900/[0.075] lg:dark:border-white/[0.085] lg:shadow-[0_10px_28px_-16px_rgba(15,23,42,0.09)] lg:dark:shadow-[0_14px_34px_-18px_rgba(0,0,0,0.72)] ${
         activeConversationId
-          ? 'h-[calc(100dvh-52px)] md:h-[calc(100dvh-96px)] md:rounded-[28px] md:campus-card'
-          : 'campus-card rounded-[28px] h-[calc(100dvh-132px)] lg:h-[calc(100dvh-96px)] min-h-[520px]'
+          ? 'pb-0 md:pb-[calc(58px+env(safe-area-inset-bottom,0px))] lg:pb-0'
+          : 'pb-[calc(58px+env(safe-area-inset-bottom,0px))] lg:pb-0'
       }`}
     >
       {/* Left Inbox Column */}
       <aside
-        className={`md:col-span-5 lg:col-span-4 border-r border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#0E1422] flex flex-col min-h-0 ${
+        className={`md:col-span-5 lg:col-span-4 md:border-r border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#0E1422] flex flex-col min-h-0 h-full ${
           activeConversationId ? 'hidden md:flex' : 'flex'
         }`}
       >
         {/* Inbox Header, Search & Segmented Filter */}
-        <div className="px-4 pt-4 pb-3 border-b border-slate-900/[0.06] dark:border-white/[0.07] space-y-3 shrink-0">
+        <div className="px-4 pt-[max(0.875rem,env(safe-area-inset-top,0px))] lg:pt-4 pb-3 border-b border-slate-900/[0.06] dark:border-white/[0.07] space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <h1 className="font-display text-[22px] font-bold tracking-tight text-slate-950 dark:text-white leading-tight">
@@ -1060,8 +1060,8 @@ export function MessagesView({
           onOpenProfile={onOpenProfile}
         />
 
-        {/* Inset Conversation List */}
-        <div className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5 min-h-0">
+        {/* Conversation List */}
+        <div className="flex-1 overflow-y-auto overscroll-contain px-2 sm:px-2.5 py-2 space-y-0.5 min-h-0">
           {sortedAndFilteredConversations.length === 0 ? (
             <div className="p-8 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-[#1A63F5]/10 dark:bg-blue-500/15 text-[#1A63F5] dark:text-blue-400 flex items-center justify-center mx-auto">
@@ -1270,7 +1270,7 @@ export function MessagesView({
 
       {/* Right Conversation Thread Column */}
       <section
-        className={`relative md:col-span-7 lg:col-span-8 flex flex-col min-h-0 min-w-0 campus-chat-canvas ${
+        className={`relative md:col-span-7 lg:col-span-8 flex flex-col min-h-0 h-full min-w-0 campus-chat-canvas ${
           activeConversationId ? 'flex' : 'hidden md:flex'
         }`}
       >
@@ -1308,8 +1308,8 @@ export function MessagesView({
           </div>
         ) : (
           <>
-            {/* Floating Glass Thread Header */}
-            <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-slate-900/[0.06] dark:border-white/[0.08] bg-white/88 dark:bg-[#0F1523]/88 backdrop-blur-2xl flex items-center justify-between gap-2 shrink-0 z-10">
+            {/* Native Glass Thread Header */}
+            <div className="px-3 sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top,0px))] lg:pt-3 pb-2.5 sm:pb-3 border-b border-slate-900/[0.06] dark:border-white/[0.08] bg-white/92 dark:bg-[#0F1523]/92 backdrop-blur-xl flex items-center justify-between gap-2 shrink-0 z-10">
               <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <button
                   type="button"
@@ -1541,7 +1541,7 @@ export function MessagesView({
                 setActiveActionMsgId(null);
                 setHeaderMenuOpen(false);
               }}
-              className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 min-h-0"
+              className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-5 py-4 min-h-0"
             >
               {hasMoreOlder && oldestDoc && (
                 <div className="text-center pb-4">

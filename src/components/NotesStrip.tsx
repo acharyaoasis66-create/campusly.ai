@@ -43,7 +43,7 @@ export function NotesStrip({ onOpenConversation, onOpenProfile }: NotesStripProp
 
   return (
     <>
-      <div className="px-4 py-3 border-b border-slate-900/[0.06] dark:border-white/[0.07] bg-[#FAF9F5]/80 dark:bg-[#0E131D]/70">
+      <div className="px-4 py-3 border-b border-slate-900/[0.06] dark:border-white/[0.07] bg-slate-50/75 dark:bg-white/[0.02]">
         <div className="flex items-end gap-4 overflow-x-auto no-scrollbar pt-7 pb-1">
           {/* Current User's Note Tile */}
           <button
@@ -65,7 +65,7 @@ export function NotesStrip({ onOpenConversation, onOpenProfile }: NotesStripProp
 
             <div className="relative">
               <Avatar src={profile.avatarUrl} name={profile.displayName} size="lg" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#2553FF] text-white ring-2 ring-[#FAF9F5] dark:ring-[#0E131D] flex items-center justify-center">
+              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#2553FF] text-white ring-2 ring-white dark:ring-[#0E1422] flex items-center justify-center">
                 <Plus className="w-3 h-3 stroke-[2.5]" />
               </span>
             </div>
