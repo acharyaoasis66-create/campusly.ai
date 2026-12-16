@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowLeftRight,
   Columns2,
+  Image as ImageIcon,
   Loader2,
   Maximize2,
   Mic,
@@ -11,9 +12,11 @@ import {
   Minimize2,
   MonitorOff,
   MonitorUp,
+  PenTool,
   Phone,
   PhoneOff,
   RotateCcw,
+  Smartphone,
   SwitchCamera,
   Video,
   VideoOff,
@@ -23,6 +26,7 @@ import {
 import { useAudioCall } from '../contexts/AudioCallContext';
 import { hapticTap } from '../lib/haptics';
 import { Avatar } from './Avatar';
+import { MobileScreenPresenter, type MobilePresenterMode } from './MobileScreenPresenter';
 
 type VideoStageMode = 'remote_screen' | 'local_screen' | 'split_screens' | 'camera';
 
@@ -234,6 +238,8 @@ export function AudioCallOverlay() {
     isScreenSharing,
     isRemoteScreenSharing,
     isScreenShareSupported,
+    isNativeScreenShareSupported,
+    screenShareSource,
     facingMode,
     canSwitchCamera,
     isSwitchingCamera,
@@ -247,6 +253,7 @@ export function AudioCallOverlay() {
     toggleCamera,
     switchCamera,
     startScreenShare,
+    startCustomScreenShare,
     stopScreenShare,
     switchToAudioOnly,
     retryFailedCall,
@@ -257,14 +264,46 @@ export function AudioCallOverlay() {
 
   const [pipCorner, setPipCorner] = useState<'bottom-right' | 'top-right'>('bottom-right');
   const [stageMode, setStageMode] = useState<VideoStageMode>('camera');
+  const [shareSheetOpen, setShareSheetOpen] = useState(false);
+  const [presenterSession, setPresenterSession] = useState<{
+    id: number;
+    mode: MobilePresenterMode;
+    files?: File[];
+  } | null>(null);
 
+  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const prevRemoteSharingRef = useRef(false);
   const prevLocalSharingRef = useRef(false);
 
+  const isMobileDevice =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
   const hasRemoteScreen = Boolean(isRemoteScreenSharing && remoteScreenStream);
-  const hasLocalScreen = Boolean(isScreenSharing && localScreenStream);
+  const hasLocalScreen = Boolean(
+    (isScreenSharing && localScreenStream) || presenterSession !== null,
+  );
   const bothScreensActive = hasRemoteScreen && hasLocalScreen;
   const anyScreenSharing = Boolean(hasRemoteScreen || hasLocalScreen);
+
+  // Close mobile share sheet & presenter automatically if call ends or switches to audio-only
+  useEffect(() => {
+    if (!activeCall || activeCall.mode !== 'video' || activeCall.phase !== 'connected') {
+      setShareSheetOpen(false);
+      setPresenterSession(null);
+    }
+  }, [activeCall?.callId, activeCall?.mode, activeCall?.phase]);
+
+  const prevCanvasSharingRef = useRef(false);
+
+  // Clear local presenter only if an active canvas share stops externally
+  useEffect(() => {
+    const isCanvasActive = isScreenSharing && screenShareSource === 'canvas';
+    if (prevCanvasSharingRef.current && !isCanvasActive) {
+      setPresenterSession(null);
+    }
+    prevCanvasSharingRef.current = isCanvasActive;
+  }, [isScreenSharing, screenShareSource]);
 
   // Smart focus transitions whenever either participant starts or stops sharing their screen
   useEffect(() => {
@@ -385,9 +424,9 @@ export function AudioCallOverlay() {
 
   return createPortal(
     <>
-      {/* Non-blocking status/error notice banner */}
-      {notice && !activeCall && (
-        <div className="fixed top-4 right-4 left-4 sm:left-auto sm:w-[400px] z-[80] rounded-2xl bg-white/95 dark:bg-[#121826]/95 backdrop-blur-xl border border-slate-900/10 dark:border-white/12 shadow-2xl p-4 flex items-start gap-3 animate-page-enter">
+      {/* Non-blocking status/error notice banner (visible both outside and during active calls!) */}
+      {notice && (
+        <div className="fixed top-[calc(env(safe-area-inset-top)+14px)] right-4 left-4 sm:left-auto sm:w-[400px] z-[110] rounded-2xl bg-white/95 dark:bg-[#121826]/95 backdrop-blur-xl border border-slate-900/10 dark:border-white/14 shadow-2xl p-4 flex items-start gap-3 animate-page-enter">
           <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
               notice.kind === 'error'
@@ -815,15 +854,17 @@ export function AudioCallOverlay() {
                     />
                   </div>
                 ) : stageMode === 'local_screen' && hasLocalScreen ? (
-                  /* LOCAL USER'S SHARED SCREEN PRIMARY VIEW */
-                  <div className="w-full h-full bg-[#05080F] flex items-center justify-center">
-                    <VideoFeed
-                      stream={localScreenStream}
-                      mediaVersion={screenMediaVersion}
-                      label="Your shared screen"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
+                  /* LOCAL USER'S SHARED SCREEN PRIMARY VIEW (or interactive canvas presenter when active) */
+                  presenterSession ? null : (
+                    <div className="w-full h-full bg-[#05080F] flex items-center justify-center">
+                      <VideoFeed
+                        stream={localScreenStream}
+                        mediaVersion={screenMediaVersion}
+                        label="Your shared screen"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  )
                 ) : showRemoteVideoFeed ? (
                   /* REMOTE CAMERA FULL-BLEED VIEW */
                   <VideoFeed
@@ -886,6 +927,42 @@ export function AudioCallOverlay() {
                     </div>
                   </div>
                 )}
+
+                {/* Live Mobile Photo / Screenshot / Whiteboard Presenter (stays mounted while streaming so switching views never interrupts the WebRTC stream) */}
+                {presenterSession && (
+                  <MobileScreenPresenter
+                    key={presenterSession.id}
+                    mode={presenterSession.mode}
+                    initialFiles={presenterSession.files}
+                    visible={stageMode === 'local_screen'}
+                    onStreamReady={(stream) => {
+                      void startCustomScreenShare(stream, 'canvas').then((ok) => {
+                        if (!ok) setPresenterSession(null);
+                      });
+                    }}
+                  />
+                )}
+
+                {/* Hidden Photo/Screenshot Picker triggered synchronously from Mobile Share Sheet */}
+                <input
+                  ref={quickPhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = e.target.files ? Array.from(e.target.files) : [];
+                    e.target.value = '';
+                    if (files.length === 0) return;
+                    setShareSheetOpen(false);
+                    setPresenterSession({
+                      id: Date.now(),
+                      mode: 'photos',
+                      files,
+                    });
+                    setStageMode('local_screen');
+                  }}
+                />
 
                 {/* Top Overlay Header + Two-Way Screen Share Switcher */}
                 <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/80 via-black/38 to-transparent px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+14px)] sm:pt-5 pb-12 space-y-3">
@@ -1019,6 +1096,7 @@ export function AudioCallOverlay() {
                         type="button"
                         onClick={() => {
                           hapticTap('medium');
+                          setPresenterSession(null);
                           void stopScreenShare();
                         }}
                         className="px-3 py-2 rounded-2xl bg-[#FF5A36] hover:bg-[#E54522] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer"
@@ -1043,11 +1121,12 @@ export function AudioCallOverlay() {
                         <ArrowLeftRight className="w-3 h-3" />
                         <span>{stageMode === 'camera' ? 'Screen view' : 'Camera view'}</span>
                       </button>
-                      {isScreenSharing && (
+                      {(isScreenSharing || presenterSession) && (
                         <button
                           type="button"
                           onClick={() => {
                             hapticTap('medium');
+                            setPresenterSession(null);
                             void stopScreenShare();
                           }}
                           className="px-2.5 py-1 rounded-xl bg-[#FF5A36] hover:bg-[#E54522] text-white font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
@@ -1209,36 +1288,49 @@ export function AudioCallOverlay() {
                       </span>
                     </button>
 
-                    {/* Share / Stop Screen (Both participants can share!) */}
+                    {/* Share / Stop Screen (Works on Desktop, Android & iPhone!) */}
                     <button
                       type="button"
                       disabled={!isScreenShareSupported || activeCall.phase !== 'connected'}
                       onClick={() => {
                         hapticTap('medium');
-                        void (isScreenSharing ? stopScreenShare() : startScreenShare());
+                        if (isScreenSharing || presenterSession) {
+                          setPresenterSession(null);
+                          void stopScreenShare();
+                          return;
+                        }
+                        if (isMobileDevice || !isNativeScreenShareSupported) {
+                          setShareSheetOpen(true);
+                        } else {
+                          void startScreenShare();
+                        }
                       }}
-                      aria-label={isScreenSharing ? 'Stop sharing screen' : 'Share your screen'}
-                      aria-pressed={isScreenSharing}
+                      aria-label={
+                        isScreenSharing || presenterSession
+                          ? 'Stop sharing screen'
+                          : 'Share screen, photos, or whiteboard'
+                      }
+                      aria-pressed={Boolean(isScreenSharing || presenterSession)}
                       title={
-                        !isScreenShareSupported
-                          ? 'Screen sharing is not supported on this browser'
-                          : isScreenSharing
-                            ? 'Stop sharing screen'
+                        isScreenSharing || presenterSession
+                          ? 'Stop sharing'
+                          : isMobileDevice || !isNativeScreenShareSupported
+                            ? 'Share screen, photos, or live whiteboard'
                             : 'Share your screen, window, or tab'
                       }
                       className={`min-h-[48px] min-w-[48px] sm:px-4 rounded-full font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
-                        isScreenSharing
+                        isScreenSharing || presenterSession
                           ? 'bg-[#FF5A36] hover:bg-[#E54522] text-white shadow-[0_8px_22px_-4px_rgba(255,90,54,0.6)]'
                           : 'bg-white/12 hover:bg-white/22 text-white'
                       }`}
                     >
-                      {isScreenSharing ? (
+                      {isScreenSharing || presenterSession ? (
                         <MonitorOff className="w-5 h-5" />
                       ) : (
                         <MonitorUp className="w-5 h-5" />
                       )}
                       <span className="hidden sm:inline">
-                        {isScreenSharing ? 'Stop Share' : 'Share'}
+                        {isScreenSharing || presenterSession ? 'Stop Share' : 'Share'}
                       </span>
                     </button>
 
@@ -1295,6 +1387,138 @@ export function AudioCallOverlay() {
                     </button>
                   </div>
                 </div>
+
+                {/* Mobile & Universal Share Action Sheet */}
+                {shareSheetOpen && (
+                  <div
+                    onClick={() => setShareSheetOpen(false)}
+                    className="absolute inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-5 animate-page-enter"
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full max-w-sm rounded-[28px] bg-[#101624]/96 backdrop-blur-2xl border border-white/14 shadow-2xl p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:pb-4 space-y-2.5 text-white animate-sheet-up"
+                    >
+                      <div className="flex items-center justify-between px-1 pb-1">
+                        <div>
+                          <h3 className="font-display text-base font-bold tracking-tight">
+                            Share in call
+                          </h3>
+                          <p className="text-[11.5px] text-white/60">
+                            {peerFirstName} will see this live on their screen
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShareSheetOpen(false)}
+                          aria-label="Close share options"
+                          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/18 flex items-center justify-center text-white/80 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {/* Option 1: Native Phone Screen Capture (when browser supports getDisplayMedia, e.g. Android Chrome/Edge) */}
+                      {isNativeScreenShareSupported && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            hapticTap('medium');
+                            setShareSheetOpen(false);
+                            void startScreenShare();
+                          }}
+                          className="w-full p-3.5 rounded-2xl bg-[#1A63F5]/20 hover:bg-[#1A63F5]/30 border border-[#1A63F5]/40 flex items-center gap-3.5 text-left transition-colors active:scale-[0.99] cursor-pointer"
+                        >
+                          <div className="w-10 h-10 rounded-full bg-[#1A63F5] text-white flex items-center justify-center shrink-0">
+                            <Smartphone className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-bold text-white">Share phone screen</p>
+                            <p className="text-xs text-white/70">
+                              Broadcast your entire screen or another app live
+                            </p>
+                          </div>
+                        </button>
+                      )}
+
+                      {/* Option 2: Share Photos, Screenshots & Slides (Works on 100% of iOS & Android phones) */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hapticTap('light');
+                          quickPhotoInputRef.current?.click();
+                        }}
+                        className="w-full p-3.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 flex items-center gap-3.5 text-left transition-colors active:scale-[0.99] cursor-pointer"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-[#FF5A36] text-white flex items-center justify-center shrink-0">
+                          <ImageIcon className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-white">
+                            Share photos &amp; screenshots
+                          </p>
+                          <p className="text-xs text-white/65">
+                            Pick slides or screenshots and draw on them live
+                          </p>
+                        </div>
+                      </button>
+
+                      {/* Option 3: Interactive Live Whiteboard (Works on 100% of iOS & Android phones) */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hapticTap('light');
+                          setShareSheetOpen(false);
+                          setPresenterSession({
+                            id: Date.now(),
+                            mode: 'whiteboard',
+                          });
+                          setStageMode('local_screen');
+                        }}
+                        className="w-full p-3.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 flex items-center gap-3.5 text-left transition-colors active:scale-[0.99] cursor-pointer"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                          <PenTool className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-white">Live whiteboard</p>
+                          <p className="text-xs text-white/65">
+                            Sketch diagrams, notes, or equations in real time
+                          </p>
+                        </div>
+                      </button>
+
+                      {/* Option 4: Quick Switch to Rear Camera (point at laptop/notebook) */}
+                      {canSwitchCamera && !isCameraOff && facingMode === 'user' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            hapticTap('light');
+                            setShareSheetOpen(false);
+                            void switchCamera();
+                          }}
+                          className="w-full p-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/8 flex items-center gap-3.5 text-left transition-colors active:scale-[0.99] cursor-pointer"
+                        >
+                          <div className="w-9 h-9 rounded-full bg-white/12 text-white flex items-center justify-center shrink-0">
+                            <SwitchCamera className="w-4.5 h-4.5" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-white">Show rear camera</p>
+                            <p className="text-xs text-white/60">
+                              Point at a laptop screen, notebook, or textbook
+                            </p>
+                          </div>
+                        </button>
+                      )}
+
+                      {!isNativeScreenShareSupported && (
+                        <p className="px-1 pt-1 text-[11px] text-white/55 leading-relaxed">
+                          This mobile browser restricts capturing other apps directly — use Photos,
+                          Screenshots, or Live Whiteboard above to stream live right now.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ) : (

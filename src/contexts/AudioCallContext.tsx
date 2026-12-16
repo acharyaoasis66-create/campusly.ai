@@ -81,6 +81,8 @@ export interface StartCallInput {
   callType?: CallType;
 }
 
+export type ScreenShareSource = 'none' | 'display' | 'canvas';
+
 interface AudioCallContextValue {
   activeCall: ActiveCallView | null;
   localStream: MediaStream | null;
@@ -99,6 +101,8 @@ interface AudioCallContextValue {
   isScreenSharing: boolean;
   isRemoteScreenSharing: boolean;
   isScreenShareSupported: boolean;
+  isNativeScreenShareSupported: boolean;
+  screenShareSource: ScreenShareSource;
   facingMode: CameraFacingMode;
   canSwitchCamera: boolean;
   isSwitchingCamera: boolean;
@@ -113,7 +117,11 @@ interface AudioCallContextValue {
   toggleMute: () => void;
   toggleCamera: () => Promise<void>;
   switchCamera: () => Promise<void>;
-  startScreenShare: () => Promise<void>;
+  startScreenShare: () => Promise<boolean>;
+  startCustomScreenShare: (
+    stream: MediaStream,
+    source?: Exclude<ScreenShareSource, 'none'>,
+  ) => Promise<boolean>;
   stopScreenShare: () => Promise<void>;
   switchToAudioOnly: () => Promise<void>;
   retryFailedCall: (overrideType?: CallType) => Promise<void>;
@@ -283,12 +291,21 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     typeof window.RTCPeerConnection !== 'undefined' &&
     Boolean(navigator.mediaDevices?.getUserMedia);
 
-  const isScreenShareSupported =
+  const isNativeScreenShareSupported =
     typeof window !== 'undefined' &&
     Boolean(
-      navigator.mediaDevices &&
-        typeof navigator.mediaDevices.getDisplayMedia === 'function',
+      (navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getDisplayMedia === 'function') ||
+        typeof (navigator as Navigator & { getDisplayMedia?: unknown }).getDisplayMedia ===
+          'function',
     );
+
+  const isCanvasCaptureSupported =
+    typeof document !== 'undefined' &&
+    typeof HTMLCanvasElement !== 'undefined' &&
+    typeof HTMLCanvasElement.prototype.captureStream === 'function';
+
+  const isScreenShareSupported = isNativeScreenShareSupported || isCanvasCaptureSupported;
 
   const [activeCall, setActiveCall] = useState<ActiveCallView | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -306,6 +323,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isRemoteScreenSharing, setIsRemoteScreenSharing] = useState(false);
+  const [screenShareSource, setScreenShareSource] = useState<ScreenShareSource>('none');
   const [facingMode, setFacingMode] = useState<CameraFacingMode>('user');
   const [canSwitchCamera, setCanSwitchCamera] = useState(false);
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
@@ -596,6 +614,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     setIsRemoteMuted(false);
     setIsScreenSharing(false);
     setIsRemoteScreenSharing(false);
+    setScreenShareSource('none');
     setFacingMode('user');
     setCanSwitchCamera(false);
     setIsSwitchingCamera(false);
@@ -1895,6 +1914,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     const wasSharing = isScreenSharingRef.current;
     isScreenSharingRef.current = false;
     setIsScreenSharing(false);
+    setScreenShareSource('none');
     setLocalScreenStream(null);
     setScreenMediaVersion((v) => v + 1);
 
@@ -1908,19 +1928,169 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     }
   }, [sendSignal]);
 
-  const startScreenShare = useCallback(async () => {
+  const publishScreenStream = useCallback(
+    async (
+      screenStream: MediaStream,
+      source: Exclude<ScreenShareSource, 'none'>,
+    ): Promise<boolean> => {
+      const current = activeCallRef.current;
+      const pcCurrent = pcRef.current;
+      const screenTrack = screenStream.getVideoTracks()[0];
+
+      if (
+        !current ||
+        current.mode !== 'video' ||
+        current.phase !== 'connected' ||
+        !pcCurrent ||
+        !screenTrack
+      ) {
+        for (const t of screenStream.getTracks()) t.stop();
+        return false;
+      }
+
+      try {
+        screenTrack.contentHint = 'detail';
+      } catch {
+        // Optional hint unsupported on some browsers
+      }
+
+      // Immediately clean up and restore UI if browser's native "Stop sharing" bar ends the track
+      screenTrack.onended = () => {
+        void stopScreenShare();
+      };
+
+      localScreenStreamRef.current = screenStream;
+      isScreenSharingRef.current = true;
+      setLocalScreenStream(screenStream);
+      setIsScreenSharing(true);
+      setScreenShareSource(source);
+      setScreenMediaVersion((v) => v + 1);
+
+      try {
+        let needsRenegotiation = false;
+
+        if (screenSenderRef.current && screenTransceiverRef.current) {
+          await screenSenderRef.current.replaceTrack(screenTrack);
+          if (screenTransceiverRef.current.direction !== 'sendonly') {
+            screenTransceiverRef.current.direction = 'sendonly';
+          }
+          const curDir = screenTransceiverRef.current.currentDirection;
+          if (curDir !== 'sendonly' && curDir !== 'sendrecv') {
+            needsRenegotiation = true;
+          }
+        } else {
+          // Dedicated sendonly transceiver keeps each participant's screen share independent
+          // so both participants can share simultaneously without colliding on the same m-line
+          const transceiver = pcCurrent.addTransceiver(screenTrack, {
+            direction: 'sendonly',
+            streams: [screenStream],
+          });
+          screenTransceiverRef.current = transceiver;
+          screenSenderRef.current = transceiver.sender;
+          needsRenegotiation = true;
+        }
+
+        if (needsRenegotiation) {
+          if (pcCurrent.signalingState !== 'stable') {
+            pendingScreenRenegotiationRef.current = true;
+            await sendSignal(current.callId, current.peerId, 'media_state', {
+              screenSharing: true,
+              screenTrackId: screenTrack.id,
+              screenStreamId: screenStream.id,
+              cameraOff: isCameraOffRef.current,
+              audioOnly: false,
+              muted: isMutedRef.current,
+            });
+          } else {
+            const offer = await pcCurrent.createOffer();
+            await pcCurrent.setLocalDescription(offer);
+            const screenMid = screenTransceiverRef.current?.mid || '';
+
+            await sendSignal(current.callId, current.peerId, 'media_state', {
+              screenSharing: true,
+              screenMid,
+              screenTrackId: screenTrack.id,
+              screenStreamId: screenStream.id,
+              cameraOff: isCameraOffRef.current,
+              audioOnly: false,
+              muted: isMutedRef.current,
+            });
+            await sendSignal(current.callId, current.peerId, 'offer', {
+              sdp: { type: offer.type, sdp: offer.sdp },
+              renegotiation: true,
+              screenMid,
+              screenStreamId: screenStream.id,
+              screenTrackId: screenTrack.id,
+            });
+          }
+        } else {
+          const screenMid = screenTransceiverRef.current?.mid || '';
+          await sendSignal(current.callId, current.peerId, 'media_state', {
+            screenSharing: true,
+            screenMid,
+            screenTrackId: screenTrack.id,
+            screenStreamId: screenStream.id,
+            cameraOff: isCameraOffRef.current,
+            audioOnly: false,
+            muted: isMutedRef.current,
+          });
+        }
+        return true;
+      } catch (err) {
+        console.warn('Screen share WebRTC negotiation error:', err);
+        await stopScreenShare();
+        showNotice({
+          kind: 'error',
+          title: 'Screen share connection failed',
+          detail:
+            'Could not send your shared screen over the call. Your camera and audio are still active.',
+        });
+        return false;
+      }
+    },
+    [sendSignal, showNotice, stopScreenShare],
+  );
+
+  const startCustomScreenShare = useCallback(
+    async (
+      stream: MediaStream,
+      source: Exclude<ScreenShareSource, 'none'> = 'canvas',
+    ): Promise<boolean> => {
+      const current = activeCallRef.current;
+      if (!current || current.mode !== 'video') {
+        for (const t of stream.getTracks()) t.stop();
+        return false;
+      }
+      if (current.phase !== 'connected') {
+        for (const t of stream.getTracks()) t.stop();
+        showNotice({
+          kind: 'info',
+          title: 'Wait until the call connects',
+          detail: 'Sharing can start as soon as the video call connects.',
+        });
+        return false;
+      }
+      if (localScreenStreamRef.current) {
+        await stopScreenShare();
+      }
+      return publishScreenStream(stream, source);
+    },
+    [publishScreenStream, showNotice, stopScreenShare],
+  );
+
+  const startScreenShare = useCallback(async (): Promise<boolean> => {
     const current = activeCallRef.current;
     const pc = pcRef.current;
-    if (!current || !pc || current.mode !== 'video') return;
+    if (!current || !pc || current.mode !== 'video') return false;
 
-    if (!isScreenShareSupported) {
+    if (!isNativeScreenShareSupported) {
       showNotice({
         kind: 'info',
-        title: 'Screen sharing unavailable on this browser',
+        title: 'Direct screen capture restricted by mobile browser',
         detail:
-          'This browser does not support screen capture (getDisplayMedia). Use a desktop browser like Chrome, Edge, Firefox, or Safari to share your screen.',
+          'This mobile browser blocks full-screen capture, so use Share Photos/Screenshots or Live Whiteboard from the Share menu instead.',
       });
-      return;
+      return false;
     }
 
     if (current.phase !== 'connected') {
@@ -1929,7 +2099,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         title: 'Wait until the call connects',
         detail: 'Screen sharing can start as soon as the peer-to-peer video call connects.',
       });
-      return;
+      return false;
     }
 
     // Stop any previous stale screen stream first (leaves camera & mic untouched)
@@ -1937,17 +2107,54 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       await stopScreenShare();
     }
 
+    const isMobileUa =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
+    const requestDisplayStream = async (): Promise<MediaStream> => {
+      const mediaDevices = navigator.mediaDevices;
+      const legacyNav = navigator as Navigator & {
+        getDisplayMedia?: (constraints?: DisplayMediaStreamOptions) => Promise<MediaStream>;
+      };
+
+      if (mediaDevices && typeof mediaDevices.getDisplayMedia === 'function') {
+        // Mobile browsers (especially Android Chrome) reject desktop frameRate/resolution constraints,
+        // so try clean minimal constraints first on mobile, and fall back gracefully on desktop too.
+        const attempts: DisplayMediaStreamOptions[] = isMobileUa
+          ? [{ video: true, audio: false }, { video: true }]
+          : [
+              { video: { frameRate: { ideal: 30, max: 30 } }, audio: false },
+              { video: true, audio: false },
+              { video: true },
+            ];
+
+        let lastErr: unknown;
+        for (const constraints of attempts) {
+          try {
+            return await mediaDevices.getDisplayMedia(constraints);
+          } catch (err) {
+            lastErr = err;
+            const name = err instanceof Error ? err.name : '';
+            if (name === 'AbortError' || name === 'NotAllowedError') {
+              throw err;
+            }
+          }
+        }
+        throw lastErr;
+      }
+
+      if (typeof legacyNav.getDisplayMedia === 'function') {
+        return legacyNav.getDisplayMedia({ video: true });
+      }
+
+      throw new Error('Display capture is unavailable in this browser.');
+    };
+
     let screenStream: MediaStream;
     try {
-      screenStream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          frameRate: { ideal: 30, max: 30 },
-        },
-        audio: false,
-      });
+      screenStream = await requestDisplayStream();
     } catch (err) {
       const name = err instanceof Error ? err.name : '';
-      // User simply closed/cancelled the browser share picker — not an error
       if (name === 'AbortError' || name === 'NotAllowedError') {
         if (name === 'NotAllowedError') {
           showNotice({
@@ -1956,21 +2163,19 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
             detail: 'Permission to capture your screen was cancelled or denied.',
           });
         }
-        return;
+        return false;
       }
       showNotice({
         kind: 'error',
-        title: 'Unable to start screen sharing',
+        title: 'Unable to capture phone screen',
         detail:
-          err instanceof Error ? err.message : 'Your browser could not capture the selected screen.',
+          isMobileUa
+            ? 'Your mobile browser blocked screen capture. You can still share Photos, Screenshots, or the Live Whiteboard right from the Share menu.'
+            : err instanceof Error
+              ? err.message
+              : 'Your browser could not capture the selected screen.',
       });
-      return;
-    }
-
-    const screenTrack = screenStream.getVideoTracks()[0];
-    if (!screenTrack) {
-      for (const t of screenStream.getTracks()) t.stop();
-      return;
+      return false;
     }
 
     // Verify call didn't end or switch to audio-only while picker was open
@@ -1981,106 +2186,11 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       !pcRef.current
     ) {
       for (const t of screenStream.getTracks()) t.stop();
-      return;
+      return false;
     }
 
-    try {
-      screenTrack.contentHint = 'detail';
-    } catch {
-      // Optional hint unsupported on some browsers
-    }
-
-    // Immediately clean up and restore UI if user clicks browser's native "Stop sharing" bar
-    screenTrack.onended = () => {
-      void stopScreenShare();
-    };
-
-    localScreenStreamRef.current = screenStream;
-    isScreenSharingRef.current = true;
-    setLocalScreenStream(screenStream);
-    setIsScreenSharing(true);
-    setScreenMediaVersion((v) => v + 1);
-
-    try {
-      const pcCurrent = pcRef.current;
-      let needsRenegotiation = false;
-
-      if (screenSenderRef.current && screenTransceiverRef.current) {
-        await screenSenderRef.current.replaceTrack(screenTrack);
-        if (screenTransceiverRef.current.direction !== 'sendonly') {
-          screenTransceiverRef.current.direction = 'sendonly';
-        }
-        const curDir = screenTransceiverRef.current.currentDirection;
-        if (curDir !== 'sendonly' && curDir !== 'sendrecv') {
-          needsRenegotiation = true;
-        }
-      } else {
-        // Dedicated sendonly transceiver keeps each participant's screen share independent
-        // so both participants can share simultaneously without colliding on the same m-line
-        const transceiver = pcCurrent.addTransceiver(screenTrack, {
-          direction: 'sendonly',
-          streams: [screenStream],
-        });
-        screenTransceiverRef.current = transceiver;
-        screenSenderRef.current = transceiver.sender;
-        needsRenegotiation = true;
-      }
-
-      if (needsRenegotiation) {
-        if (pcCurrent.signalingState !== 'stable') {
-          pendingScreenRenegotiationRef.current = true;
-          await sendSignal(current.callId, current.peerId, 'media_state', {
-            screenSharing: true,
-            screenTrackId: screenTrack.id,
-            screenStreamId: screenStream.id,
-            cameraOff: isCameraOffRef.current,
-            audioOnly: false,
-            muted: isMutedRef.current,
-          });
-        } else {
-          const offer = await pcCurrent.createOffer();
-          await pcCurrent.setLocalDescription(offer);
-          const screenMid = screenTransceiverRef.current?.mid || '';
-
-          await sendSignal(current.callId, current.peerId, 'media_state', {
-            screenSharing: true,
-            screenMid,
-            screenTrackId: screenTrack.id,
-            screenStreamId: screenStream.id,
-            cameraOff: isCameraOffRef.current,
-            audioOnly: false,
-            muted: isMutedRef.current,
-          });
-          await sendSignal(current.callId, current.peerId, 'offer', {
-            sdp: { type: offer.type, sdp: offer.sdp },
-            renegotiation: true,
-            screenMid,
-            screenStreamId: screenStream.id,
-            screenTrackId: screenTrack.id,
-          });
-        }
-      } else {
-        const screenMid = screenTransceiverRef.current?.mid || '';
-        await sendSignal(current.callId, current.peerId, 'media_state', {
-          screenSharing: true,
-          screenMid,
-          screenTrackId: screenTrack.id,
-          screenStreamId: screenStream.id,
-          cameraOff: isCameraOffRef.current,
-          audioOnly: false,
-          muted: isMutedRef.current,
-        });
-      }
-    } catch (err) {
-      console.warn('Screen share WebRTC negotiation error:', err);
-      await stopScreenShare();
-      showNotice({
-        kind: 'error',
-        title: 'Screen share connection failed',
-        detail: 'Could not send your shared screen over the call. Your camera and audio are still active.',
-      });
-    }
-  }, [isScreenShareSupported, sendSignal, showNotice, stopScreenShare]);
+    return publishScreenStream(screenStream, 'display');
+  }, [isNativeScreenShareSupported, publishScreenStream, showNotice, stopScreenShare]);
 
   const switchToAudioOnly = useCallback(async () => {
     const current = activeCallRef.current;
@@ -2665,6 +2775,8 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         isScreenSharing,
         isRemoteScreenSharing,
         isScreenShareSupported,
+        isNativeScreenShareSupported,
+        screenShareSource,
         facingMode,
         canSwitchCamera,
         isSwitchingCamera,
@@ -2680,6 +2792,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         toggleCamera,
         switchCamera,
         startScreenShare,
+        startCustomScreenShare,
         stopScreenShare,
         switchToAudioOnly,
         retryFailedCall,
