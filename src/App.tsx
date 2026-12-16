@@ -1,3 +1,4 @@
+import { Analytics } from '@vercel/analytics/react';
 import { AppShell } from './components/AppShell';
 import { AuthScreen } from './components/AuthScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -39,6 +40,7 @@ export default function App() {
         <AuthProvider>
           <CampuslyRoot />
           <OfflineIndicator />
+          <Analytics />
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>
