@@ -164,8 +164,8 @@ export function EventsView() {
                 className="campus-card campus-card-interactive rounded-[26px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="flex items-start gap-4 min-w-0">
-                  <div className="w-14 rounded-2xl overflow-hidden border border-indigo-500/20 bg-white dark:bg-[#141B2E] shadow-xs flex flex-col shrink-0 text-center">
-                    <span className="bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-[10px] font-bold uppercase tracking-wider py-1 leading-none">
+                  <div className="w-14 rounded-2xl overflow-hidden border border-[#FF5A36]/20 bg-white dark:bg-[#141B2E] shadow-xs flex flex-col shrink-0 text-center">
+                    <span className="campus-btn-warm text-white text-[10px] font-bold uppercase tracking-wider py-1 leading-none">
                       {monthShort}
                     </span>
                     <span className="font-display text-xl font-extrabold text-[#0F172A] dark:text-white py-1.5 leading-none tabular-nums">
@@ -174,7 +174,7 @@ export function EventsView() {
                   </div>
 
                   <div className="space-y-1.5 min-w-0">
-                    <p className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold font-mono">
+                    <p className="text-xs text-[#1A63F5] dark:text-blue-400 font-semibold font-mono">
                       {timeLabel} · {evt.category}
                     </p>
                     <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-white">

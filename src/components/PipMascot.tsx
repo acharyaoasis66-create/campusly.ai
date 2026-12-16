@@ -586,6 +586,7 @@ export function PipMascot({
 
     let rafId = 0;
     let lastTs = performance.now();
+    let lastIdlePaintTs = 0;
     let paused = document.visibilityState === 'hidden';
 
     const step = (now: number) => {
@@ -593,9 +594,26 @@ export function PipMascot({
         rafId = 0;
         return;
       }
-      const dt = Math.min(0.032, Math.max(0.004, (now - lastTs) / 1000));
-      lastTs = now;
       const p = physicsRef.current;
+      const isIdle =
+        !p.isDragging &&
+        !p.isSettling &&
+        Math.abs(p.x) < 0.5 &&
+        Math.abs(p.y) < 0.5 &&
+        Math.abs(p.vx) < 5 &&
+        Math.abs(p.vy) < 5 &&
+        Math.abs(p.angularVelocity) < 12;
+
+      if (isIdle && now - lastIdlePaintTs < 42) {
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+      if (isIdle) {
+        lastIdlePaintTs = now;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      lastTs = now;
       const el = bodyRef.current;
       const anchor = containerRef.current;
 

@@ -53,6 +53,36 @@ registerRoute(
   }),
 );
 
+// Cache Supabase Storage public avatars & post photos for instant mobile scrolling
+registerRoute(
+  ({ url, request }) =>
+    request.destination === 'image' &&
+    url.hostname.endsWith('.supabase.co') &&
+    url.pathname.startsWith('/storage/v1/object/public/'),
+  new StaleWhileRevalidate({
+    cacheName: 'campus-storage-media-v1',
+    plugins: [
+      new ExpirationPlugin({ maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 14 }),
+      new CacheableResponsePlugin({ statuses: [0, 200] }),
+    ],
+  }),
+);
+
+// Cache local Campusly photography assets
+registerRoute(
+  ({ url, request }) =>
+    request.destination === 'image' &&
+    url.origin === self.location.origin &&
+    url.pathname.startsWith('/src/assets/'),
+  new CacheFirst({
+    cacheName: 'campus-local-assets-v1',
+    plugins: [
+      new ExpirationPlugin({ maxEntries: 24, maxAgeSeconds: 60 * 60 * 24 * 30 }),
+      new CacheableResponsePlugin({ statuses: [0, 200] }),
+    ],
+  }),
+);
+
 interface CampuslyPushPayload {
   id?: string;
   title?: string;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -48,7 +48,7 @@ interface PostCardProps {
   highlightedCommentId?: string | null;
 }
 
-export function PostCard({
+export const PostCard = memo(function PostCard({
   post,
   onOpenProfile,
   onOpenCommunity,
@@ -57,6 +57,8 @@ export function PostCard({
   highlightedCommentId = null,
 }: PostCardProps) {
   const { profile, privateSettings, bookmarkedPostIds, optimisticToggleBookmark } = useAuth();
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [hasEnteredViewport, setHasEnteredViewport] = useState(isHighlighted);
   const [counts, setCounts] = useState<ReactionCounts>(post.reactionCounts || EMPTY_REACTIONS);
   const [userReaction, setUserReaction] = useState<ReactionType | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -120,7 +122,27 @@ export function PostCard({
   }, [post.reactionCounts, post.pollOptions, post.pollTotalVotes]);
 
   useEffect(() => {
-    if (!profile) return;
+    if (hasEnteredViewport) return;
+    const node = cardRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setHasEnteredViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setHasEnteredViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '260px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasEnteredViewport]);
+
+  useEffect(() => {
+    if (!profile || !hasEnteredViewport) return;
     let active = true;
     getUserPostReaction(post.id, profile.uid).then((r) => {
       if (active) setUserReaction(r);
@@ -133,7 +155,7 @@ export function PostCard({
     return () => {
       active = false;
     };
-  }, [post.id, post.type, profile]);
+  }, [post.id, post.type, profile, hasEnteredViewport]);
 
   useEffect(() => {
     if (!commentsOpen) return;
@@ -407,8 +429,9 @@ export function PostCard({
 
   return (
     <article
+      ref={cardRef}
       id={`post-${post.id}`}
-      className={`campus-card rounded-[26px] p-4 sm:p-5 space-y-3.5 transition-all ${
+      className={`campus-card campus-feed-item rounded-[26px] p-4 sm:p-5 space-y-3.5 transition-all ${
         isHighlighted
           ? 'ring-2 ring-indigo-500/60 dark:ring-indigo-400/60 shadow-lg shadow-indigo-500/10'
           : ''
@@ -612,6 +635,7 @@ export function PostCard({
                   alt={`Post attachment ${idx + 1}`}
                   referrerPolicy="no-referrer"
                   loading="lazy"
+                  decoding="async"
                   onError={() =>
                     setBrokenImages((prev) => {
                       const next = new Set(prev);
@@ -668,15 +692,15 @@ export function PostCard({
                 onClick={() => handleVote(opt.id)}
                 className={`relative w-full text-left px-4 py-2.5 rounded-2xl border overflow-hidden transition-all cursor-pointer disabled:cursor-default ${
                   isChosen
-                    ? 'border-indigo-500/70 dark:border-indigo-400/70 bg-indigo-50/30 dark:bg-indigo-500/[0.06]'
-                    : 'border-slate-900/[0.08] dark:border-white/[0.09] hover:border-indigo-400/45 dark:hover:border-indigo-400/40'
+                    ? 'border-[#1A63F5]/65 dark:border-blue-400/65 bg-blue-50/35 dark:bg-blue-500/[0.08]'
+                    : 'border-slate-900/[0.08] dark:border-white/[0.09] hover:border-blue-400/45 dark:hover:border-blue-400/40'
                 }`}
               >
                 {votedOptionId && (
                   <div
                     className={`absolute inset-y-0 left-0 transition-all duration-300 ${
                       isChosen
-                        ? 'bg-gradient-to-r from-indigo-500/18 to-violet-500/12 dark:from-indigo-500/30 dark:to-violet-500/20'
+                        ? 'bg-gradient-to-r from-[#2575FC]/18 to-[#0EA5A4]/12 dark:from-blue-500/30 dark:to-teal-400/18'
                         : 'bg-slate-900/[0.045] dark:bg-white/[0.06]'
                     }`}
                     style={{ width: `${pct}%` }}
@@ -684,7 +708,7 @@ export function PostCard({
                 )}
                 <div className="relative flex items-center justify-between gap-2 text-sm">
                   <span className="font-semibold text-[#0F172A] dark:text-slate-100 flex items-center gap-1.5">
-                    {isChosen && <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+                    {isChosen && <Check className="w-4 h-4 text-[#1A63F5] dark:text-blue-400" />}
                     {opt.text}
                   </span>
                   {votedOptionId && (
@@ -1034,7 +1058,7 @@ export function PostCard({
       )}
     </article>
   );
-}
+});
 
 function CommentRow({
   comment,

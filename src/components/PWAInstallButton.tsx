@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Download, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { hapticTap } from '../lib/haptics';
 
 interface PWAInstallButtonProps {
   variant?: 'compact' | 'rail' | 'settings';
@@ -27,6 +28,7 @@ export function PWAInstallButton({ variant = 'compact' }: PWAInstallButtonProps)
   }
 
   const handleClick = async () => {
+    hapticTap('light');
     if (isInstallable) {
       await install();
     } else {
@@ -51,7 +53,7 @@ export function PWAInstallButton({ variant = 'compact' }: PWAInstallButtonProps)
         <button
           type="button"
           onClick={handleClick}
-          className="w-full min-h-[42px] px-3.5 py-2.5 rounded-2xl border border-[#2553FF]/25 dark:border-[#4B74FF]/30 bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF] hover:bg-[#E2E9FF] dark:hover:bg-[#223156] text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          className="w-full min-h-[42px] px-3.5 py-2.5 rounded-2xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/90 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/90 dark:hover:bg-indigo-500/22 text-xs font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
         >
           <Download className="w-4 h-4 shrink-0" />
           <span>{isIOS && !isInstallable ? 'Add to Home Screen' : 'Install Campusly App'}</span>
@@ -61,7 +63,7 @@ export function PWAInstallButton({ variant = 'compact' }: PWAInstallButtonProps)
       {variant === 'settings' && (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1 min-w-0 flex-1">
-            <p className="text-sm font-medium text-[#121417] dark:text-slate-100">
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
               Install Campusly on your device
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -95,14 +97,14 @@ export function PWAInstallButton({ variant = 'compact' }: PWAInstallButtonProps)
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm campus-card rounded-3xl p-6 space-y-4"
+            className="w-full max-w-sm campus-card campus-modal-enter rounded-[26px] p-6 space-y-4"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-2xl bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF] flex items-center justify-center">
+                <span className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center">
                   {isIOS ? <Share className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
                 </span>
-                <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                   {isIOS ? 'Install on iPhone / iPad' : 'Install Campusly App'}
                 </h3>
               </div>
@@ -147,7 +149,7 @@ export function PWAInstallButton({ variant = 'compact' }: PWAInstallButtonProps)
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="w-full min-h-[40px] rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold"
+              className="w-full min-h-[42px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold active:scale-[0.98] transition-transform"
             >
               Got it
             </button>

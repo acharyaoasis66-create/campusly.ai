@@ -318,13 +318,17 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const videoSenderRef = useRef<RTCRtpSender | null>(null);
   const screenSenderRef = useRef<RTCRtpSender | null>(null);
+  const screenTransceiverRef = useRef<RTCRtpTransceiver | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const localScreenStreamRef = useRef<MediaStream | null>(null);
   const remoteScreenStreamRef = useRef<MediaStream | null>(null);
   const remoteCameraTrackIdRef = useRef<string | null>(null);
+  const remoteCameraMidRef = useRef<string | null>(null);
   const remoteScreenTrackIdRef = useRef<string | null>(null);
   const remoteScreenStreamIdRef = useRef<string | null>(null);
+  const remoteScreenMidRef = useRef<string | null>(null);
+  const pendingScreenRenegotiationRef = useRef(false);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeChannelsRef = useRef<Array<ReturnType<typeof supabase.channel>>>([]);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
@@ -523,9 +527,13 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
     videoSenderRef.current = null;
     screenSenderRef.current = null;
+    screenTransceiverRef.current = null;
     remoteCameraTrackIdRef.current = null;
+    remoteCameraMidRef.current = null;
     remoteScreenTrackIdRef.current = null;
     remoteScreenStreamIdRef.current = null;
+    remoteScreenMidRef.current = null;
+    pendingScreenRenegotiationRef.current = false;
 
     if (pcRef.current) {
       try {
@@ -763,14 +771,21 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       pc.ontrack = (event) => {
         const incomingTrack = event.track;
         const incomingStreamId = event.streams?.[0]?.id || '';
+        const incomingMid = event.transceiver?.mid || null;
 
         if (incomingTrack.kind === 'video') {
-          const matchesScreenSignal =
-            (remoteScreenStreamIdRef.current && incomingStreamId === remoteScreenStreamIdRef.current) ||
-            (remoteScreenTrackIdRef.current && incomingTrack.id === remoteScreenTrackIdRef.current);
-          const isSecondVideoTrack =
-            Boolean(remoteCameraTrackIdRef.current) &&
-            incomingTrack.id !== remoteCameraTrackIdRef.current;
+          const matchesScreenMid = Boolean(
+            remoteScreenMidRef.current && incomingMid && incomingMid === remoteScreenMidRef.current,
+          );
+          const matchesScreenSignal = Boolean(
+            matchesScreenMid ||
+              (remoteScreenStreamIdRef.current && incomingStreamId === remoteScreenStreamIdRef.current) ||
+              (remoteScreenTrackIdRef.current && incomingTrack.id === remoteScreenTrackIdRef.current),
+          );
+          const isSecondVideoTrack = Boolean(
+            (remoteCameraTrackIdRef.current && incomingTrack.id !== remoteCameraTrackIdRef.current) ||
+              (remoteCameraMidRef.current && incomingMid && incomingMid !== remoteCameraMidRef.current),
+          );
           const isScreenTrack = Boolean(
             matchesScreenSignal ||
               isSecondVideoTrack ||
@@ -778,6 +793,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
           );
 
           if (isScreenTrack) {
+            if (incomingMid) remoteScreenMidRef.current = incomingMid;
             const screenStream = new MediaStream([incomingTrack]);
             remoteScreenStreamRef.current = screenStream;
             setRemoteScreenStream(screenStream);
@@ -790,6 +806,10 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
                 isRemoteScreenSharingRef.current = false;
                 setIsRemoteScreenSharing(false);
                 setRemoteScreenStream(null);
+              } else if (isRemoteScreenSharingRef.current) {
+                const refreshed = new MediaStream([incomingTrack]);
+                remoteScreenStreamRef.current = refreshed;
+                setRemoteScreenStream(refreshed);
               }
               setScreenMediaVersion((v) => v + 1);
             };
@@ -801,6 +821,9 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
           if (!remoteCameraTrackIdRef.current) {
             remoteCameraTrackIdRef.current = incomingTrack.id;
+          }
+          if (!remoteCameraMidRef.current && incomingMid) {
+            remoteCameraMidRef.current = incomingMid;
           }
         }
 
@@ -970,6 +993,9 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         if (typeof payload.muted === 'boolean') {
           setIsRemoteMuted(payload.muted);
         }
+        if (typeof payload.screenMid === 'string' && payload.screenMid) {
+          remoteScreenMidRef.current = payload.screenMid;
+        }
         if (typeof payload.screenTrackId === 'string' && payload.screenTrackId) {
           remoteScreenTrackIdRef.current = payload.screenTrackId;
         }
@@ -980,11 +1006,24 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
           isRemoteScreenSharingRef.current = payload.screenSharing;
           setIsRemoteScreenSharing(payload.screenSharing);
           if (payload.screenSharing) {
-            if (
-              remoteScreenStreamRef.current &&
-              remoteScreenStreamRef.current.getVideoTracks().some((t) => t.readyState === 'live')
-            ) {
-              setRemoteScreenStream(remoteScreenStreamRef.current);
+            let liveTrack =
+              remoteScreenStreamRef.current
+                ?.getVideoTracks()
+                .find((t) => t.readyState === 'live') ?? null;
+
+            if (!liveTrack && pcRef.current && remoteScreenMidRef.current) {
+              const matchedTx = pcRef.current
+                .getTransceivers()
+                .find((tx) => tx.mid === remoteScreenMidRef.current);
+              if (matchedTx?.receiver?.track && matchedTx.receiver.track.readyState === 'live') {
+                liveTrack = matchedTx.receiver.track;
+              }
+            }
+
+            if (liveTrack) {
+              const freshStream = new MediaStream([liveTrack]);
+              remoteScreenStreamRef.current = freshStream;
+              setRemoteScreenStream(freshStream);
             }
           } else {
             setRemoteScreenStream(null);
@@ -997,18 +1036,65 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       const pc = pcRef.current;
       if (!pc) return;
 
+      const sendPendingScreenOfferIfNeeded = async () => {
+        if (!pendingScreenRenegotiationRef.current) return;
+        const currentPc = pcRef.current;
+        const screenStream = localScreenStreamRef.current;
+        const screenTrack = screenStream?.getVideoTracks()[0];
+        if (
+          !currentPc ||
+          currentPc.signalingState !== 'stable' ||
+          !isScreenSharingRef.current ||
+          !screenStream ||
+          !screenTrack
+        ) {
+          return;
+        }
+        pendingScreenRenegotiationRef.current = false;
+        try {
+          const retryOffer = await currentPc.createOffer();
+          await currentPc.setLocalDescription(retryOffer);
+          const myMid = screenTransceiverRef.current?.mid || '';
+          await sendSignal(callId, peerId, 'offer', {
+            sdp: { type: retryOffer.type, sdp: retryOffer.sdp },
+            renegotiation: true,
+            screenMid: myMid,
+            screenStreamId: screenStream.id,
+            screenTrackId: screenTrack.id,
+          });
+        } catch (err) {
+          console.warn('Deferred screen renegotiation failed:', err);
+        }
+      };
+
       try {
         if (signal.signalType === 'offer' && signal.payload.sdp) {
+          if (typeof signal.payload.screenMid === 'string' && signal.payload.screenMid) {
+            remoteScreenMidRef.current = signal.payload.screenMid;
+            isRemoteScreenSharingRef.current = true;
+            setIsRemoteScreenSharing(true);
+          }
           if (typeof signal.payload.screenStreamId === 'string' && signal.payload.screenStreamId) {
             remoteScreenStreamIdRef.current = signal.payload.screenStreamId;
             isRemoteScreenSharingRef.current = true;
+            setIsRemoteScreenSharing(true);
           }
           if (typeof signal.payload.screenTrackId === 'string' && signal.payload.screenTrackId) {
             remoteScreenTrackIdRef.current = signal.payload.screenTrackId;
           }
+
+          // Perfect Negotiation glare safety when both peers start screen-sharing simultaneously
+          const isPolite = activeCallRef.current?.direction === 'incoming';
           if (pc.signalingState === 'have-local-offer') {
+            if (!isPolite) {
+              return;
+            }
+            if (isScreenSharingRef.current && screenTransceiverRef.current) {
+              pendingScreenRenegotiationRef.current = true;
+            }
             await pc.setLocalDescription({ type: 'rollback' });
           }
+
           await pc.setRemoteDescription(
             new RTCSessionDescription(signal.payload.sdp as RTCSessionDescriptionInit),
           );
@@ -1018,12 +1104,23 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
           await sendSignal(callId, peerId, 'answer', {
             sdp: { type: answer.type, sdp: answer.sdp },
           });
+
+          if (pendingScreenRenegotiationRef.current) {
+            window.setTimeout(() => {
+              void sendPendingScreenOfferIfNeeded();
+            }, 120);
+          }
         } else if (signal.signalType === 'answer' && signal.payload.sdp) {
           if (pc.signalingState === 'have-local-offer') {
             await pc.setRemoteDescription(
               new RTCSessionDescription(signal.payload.sdp as RTCSessionDescriptionInit),
             );
             await flushPendingIce(pc);
+            if (pendingScreenRenegotiationRef.current) {
+              window.setTimeout(() => {
+                void sendPendingScreenOfferIfNeeded();
+              }, 80);
+            }
           }
         } else if (signal.signalType === 'ice' && signal.payload.candidate) {
           const cand = signal.payload.candidate as RTCIceCandidateInit;
@@ -1589,7 +1686,9 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
       const sender =
         videoSenderRef.current ??
-        pcRef.current?.getSenders().find((s) => s.track?.kind === 'video') ??
+        pcRef.current
+          ?.getSenders()
+          .find((s) => s !== screenSenderRef.current && s.track?.kind === 'video') ??
         null;
       if (sender) {
         videoSenderRef.current = sender;
@@ -1903,27 +2002,73 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     setScreenMediaVersion((v) => v + 1);
 
     try {
-      // Inform peer BEFORE SDP renegotiation so pc.ontrack maps the screen track cleanly
-      await sendSignal(current.callId, current.peerId, 'media_state', {
-        screenSharing: true,
-        screenTrackId: screenTrack.id,
-        screenStreamId: screenStream.id,
-        cameraOff: isCameraOffRef.current,
-        audioOnly: false,
-        muted: isMutedRef.current,
-      });
+      const pcCurrent = pcRef.current;
+      let needsRenegotiation = false;
 
-      if (screenSenderRef.current) {
+      if (screenSenderRef.current && screenTransceiverRef.current) {
         await screenSenderRef.current.replaceTrack(screenTrack);
+        if (screenTransceiverRef.current.direction !== 'sendonly') {
+          screenTransceiverRef.current.direction = 'sendonly';
+        }
+        const curDir = screenTransceiverRef.current.currentDirection;
+        if (curDir !== 'sendonly' && curDir !== 'sendrecv') {
+          needsRenegotiation = true;
+        }
       } else {
-        screenSenderRef.current = pcRef.current.addTrack(screenTrack, screenStream);
-        const offer = await pcRef.current.createOffer();
-        await pcRef.current.setLocalDescription(offer);
-        await sendSignal(current.callId, current.peerId, 'offer', {
-          sdp: { type: offer.type, sdp: offer.sdp },
-          renegotiation: true,
-          screenStreamId: screenStream.id,
+        // Dedicated sendonly transceiver keeps each participant's screen share independent
+        // so both participants can share simultaneously without colliding on the same m-line
+        const transceiver = pcCurrent.addTransceiver(screenTrack, {
+          direction: 'sendonly',
+          streams: [screenStream],
+        });
+        screenTransceiverRef.current = transceiver;
+        screenSenderRef.current = transceiver.sender;
+        needsRenegotiation = true;
+      }
+
+      if (needsRenegotiation) {
+        if (pcCurrent.signalingState !== 'stable') {
+          pendingScreenRenegotiationRef.current = true;
+          await sendSignal(current.callId, current.peerId, 'media_state', {
+            screenSharing: true,
+            screenTrackId: screenTrack.id,
+            screenStreamId: screenStream.id,
+            cameraOff: isCameraOffRef.current,
+            audioOnly: false,
+            muted: isMutedRef.current,
+          });
+        } else {
+          const offer = await pcCurrent.createOffer();
+          await pcCurrent.setLocalDescription(offer);
+          const screenMid = screenTransceiverRef.current?.mid || '';
+
+          await sendSignal(current.callId, current.peerId, 'media_state', {
+            screenSharing: true,
+            screenMid,
+            screenTrackId: screenTrack.id,
+            screenStreamId: screenStream.id,
+            cameraOff: isCameraOffRef.current,
+            audioOnly: false,
+            muted: isMutedRef.current,
+          });
+          await sendSignal(current.callId, current.peerId, 'offer', {
+            sdp: { type: offer.type, sdp: offer.sdp },
+            renegotiation: true,
+            screenMid,
+            screenStreamId: screenStream.id,
+            screenTrackId: screenTrack.id,
+          });
+        }
+      } else {
+        const screenMid = screenTransceiverRef.current?.mid || '';
+        await sendSignal(current.callId, current.peerId, 'media_state', {
+          screenSharing: true,
+          screenMid,
           screenTrackId: screenTrack.id,
+          screenStreamId: screenStream.id,
+          cameraOff: isCameraOffRef.current,
+          audioOnly: false,
+          muted: isMutedRef.current,
         });
       }
     } catch (err) {
@@ -1959,7 +2104,9 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
     const sender =
       videoSenderRef.current ??
-      pcRef.current?.getSenders().find((s) => s.track?.kind === 'video') ??
+      pcRef.current
+        ?.getSenders()
+        .find((s) => s !== screenSenderRef.current && s.track?.kind === 'video') ??
       null;
     if (sender) {
       videoSenderRef.current = sender;

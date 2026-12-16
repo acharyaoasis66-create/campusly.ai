@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -24,6 +24,7 @@ import { AudioCallProvider } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { captureInviteTokenFromUrl, getPendingInviteToken } from '../lib/groupInvites';
+import { hapticTap } from '../lib/haptics';
 import {
   getBrowserNotificationPermission,
   getNotificationPreferences,
@@ -44,22 +45,87 @@ import type { AppRoute, CampusEvent, Conversation, NotificationItem } from '../t
 import { AudioCallOverlay } from './AudioCallOverlay';
 import { Avatar } from './Avatar';
 import { BrandMark } from './BrandMark';
-import { CommandPalette } from './CommandPalette';
-import { CommunitiesView } from './CommunitiesView';
-import { EventsView } from './EventsView';
-import { ExploreView } from './ExploreView';
 import { FeedView } from './FeedView';
-import { GroupInviteAcceptModal } from './GroupInviteAcceptModal';
-import { MessagesView } from './MessagesView';
-import { NotificationsView } from './NotificationsView';
-import { OpportunitiesView } from './OpportunitiesView';
 import { PipMascot } from './PipMascot';
 import { PostComposer } from './PostComposer';
-import { ProfileView } from './ProfileView';
 import { PWAInstallButton } from './PWAInstallButton';
-import { QuestsView } from './QuestsView';
-import { SettingsView } from './SettingsView';
-import { StudyView } from './StudyView';
+
+// Code-split secondary views & modals to keep initial mobile/laptop startup fast
+const loadCommandPalette = () =>
+  import('./CommandPalette').then((m) => ({ default: m.CommandPalette }));
+const loadCommunitiesView = () =>
+  import('./CommunitiesView').then((m) => ({ default: m.CommunitiesView }));
+const loadEventsView = () => import('./EventsView').then((m) => ({ default: m.EventsView }));
+const loadExploreView = () => import('./ExploreView').then((m) => ({ default: m.ExploreView }));
+const loadGroupInviteAcceptModal = () =>
+  import('./GroupInviteAcceptModal').then((m) => ({ default: m.GroupInviteAcceptModal }));
+const loadMessagesView = () =>
+  import('./MessagesView').then((m) => ({ default: m.MessagesView }));
+const loadNotificationsView = () =>
+  import('./NotificationsView').then((m) => ({ default: m.NotificationsView }));
+const loadOpportunitiesView = () =>
+  import('./OpportunitiesView').then((m) => ({ default: m.OpportunitiesView }));
+const loadProfileView = () => import('./ProfileView').then((m) => ({ default: m.ProfileView }));
+const loadQuestsView = () => import('./QuestsView').then((m) => ({ default: m.QuestsView }));
+const loadSettingsView = () =>
+  import('./SettingsView').then((m) => ({ default: m.SettingsView }));
+const loadStudyView = () => import('./StudyView').then((m) => ({ default: m.StudyView }));
+
+const CommandPalette = lazy(loadCommandPalette);
+const CommunitiesView = lazy(loadCommunitiesView);
+const EventsView = lazy(loadEventsView);
+const ExploreView = lazy(loadExploreView);
+const GroupInviteAcceptModal = lazy(loadGroupInviteAcceptModal);
+const MessagesView = lazy(loadMessagesView);
+const NotificationsView = lazy(loadNotificationsView);
+const OpportunitiesView = lazy(loadOpportunitiesView);
+const ProfileView = lazy(loadProfileView);
+const QuestsView = lazy(loadQuestsView);
+const SettingsView = lazy(loadSettingsView);
+const StudyView = lazy(loadStudyView);
+
+const ROUTE_PREFETCHERS: Partial<Record<AppRoute, () => Promise<unknown>>> = {
+  explore: loadExploreView,
+  messages: loadMessagesView,
+  communities: loadCommunitiesView,
+  study: loadStudyView,
+  quests: loadQuestsView,
+  opportunities: loadOpportunitiesView,
+  events: loadEventsView,
+  notifications: loadNotificationsView,
+  profile: loadProfileView,
+  settings: loadSettingsView,
+};
+
+function prefetchRoute(target: AppRoute) {
+  const loader = ROUTE_PREFETCHERS[target];
+  if (loader) {
+    void loader().catch(() => {});
+  }
+}
+
+function RouteSkeleton() {
+  return (
+    <div className="space-y-4 py-1" aria-busy="true" aria-label="Loading view">
+      <div className="h-9 w-48 rounded-2xl campus-skeleton" />
+      <div className="campus-card rounded-[26px] p-5 space-y-3.5">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full campus-skeleton shrink-0" />
+          <div className="space-y-2 flex-1">
+            <div className="h-3.5 w-36 rounded-lg campus-skeleton" />
+            <div className="h-2.5 w-24 rounded-lg campus-skeleton" />
+          </div>
+        </div>
+        <div className="h-3.5 w-[90%] rounded-lg campus-skeleton" />
+        <div className="h-3.5 w-[68%] rounded-lg campus-skeleton" />
+      </div>
+      <div className="campus-card rounded-[26px] p-5 space-y-3">
+        <div className="h-3.5 w-[80%] rounded-lg campus-skeleton" />
+        <div className="h-28 w-full rounded-2xl campus-skeleton" />
+      </div>
+    </div>
+  );
+}
 
 export function AppShell() {
   const { profile, updatePrivateSettings } = useAuth();
@@ -98,11 +164,49 @@ export function AppShell() {
   const liveAlertTimerRef = useRef<number | null>(null);
   const routeRef = useRef<AppRoute>(route);
   const activeConversationIdRef = useRef<string | null>(activeConversationId);
+  const scrollPositionsRef = useRef<Partial<Record<AppRoute, number>>>({});
 
   useEffect(() => {
     routeRef.current = route;
     activeConversationIdRef.current = activeConversationId;
   }, [route, activeConversationId]);
+
+  // Warm up the most common secondary tabs when the main thread is idle
+  useEffect(() => {
+    const warmUp = () => {
+      prefetchRoute('messages');
+      prefetchRoute('explore');
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void });
+    if (typeof ric.requestIdleCallback === 'function') {
+      const id = ric.requestIdleCallback(warmUp, { timeout: 2200 });
+      return () => ric.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(warmUp, 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const navigateTo = useCallback((nextRoute: AppRoute, options?: { resetScroll?: boolean }) => {
+    const current = routeRef.current;
+    setMobileMoreOpen(false);
+    hapticTap('light');
+
+    if (current === nextRoute && !options?.resetScroll) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    scrollPositionsRef.current[current] = window.scrollY;
+    prefetchRoute(nextRoute);
+    startTransition(() => {
+      setRoute(nextRoute);
+    });
+
+    const targetY = options?.resetScroll ? 0 : (scrollPositionsRef.current[nextRoute] ?? 0);
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: targetY, behavior: 'auto' });
+    });
+  }, []);
 
   // Immediately clear unread message notifications for whichever conversation is open
   useEffect(() => {
@@ -419,25 +523,22 @@ export function AppShell() {
 
   const openProfile = (uid: string) => {
     setViewedProfileUid(uid);
-    setRoute('profile');
-    setMobileMoreOpen(false);
+    navigateTo('profile', { resetScroll: true });
   };
 
   const openCommunity = (communityId: string) => {
     setSelectedCommunityId(communityId);
-    setRoute('communities');
-    setMobileMoreOpen(false);
+    navigateTo('communities', { resetScroll: true });
   };
 
   const openChat = (convId: string) => {
     setActiveConversationId(convId);
-    setRoute('messages');
-    setMobileMoreOpen(false);
+    navigateTo('messages', { resetScroll: true });
   };
 
   const handleGlobalSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setRoute('explore');
+    navigateTo('explore', { resetScroll: true });
   };
 
   const handleNotificationTarget = (item: NotificationItem) => {
@@ -507,47 +608,56 @@ export function AppShell() {
 
   return (
     <AudioCallProvider>
-    <div className="min-h-screen campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB]">
-      {/* Compact Native-Feel Mobile Top Bar (52px, stays within 15% sticky budget with bottom bar) */}
-      <header className="lg:hidden sticky top-0 z-30 h-[52px] px-4 bg-white/82 dark:bg-[#0D121E]/84 backdrop-blur-xl border-b border-slate-900/[0.06] dark:border-white/[0.07] flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => setRoute('feed')}
-          className="min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0 active:scale-[0.98] transition-transform cursor-pointer"
-        >
-          <BrandMark size="sm" />
-        </button>
+    <div className="min-h-[100dvh] campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB]">
+      {/* Compact Native-Feel Mobile Top Bar (respects safe-area notch, lighter GPU blur) */}
+      <header className="lg:hidden sticky top-0 z-30 pt-safe bg-white/86 dark:bg-[#0D121E]/88 backdrop-blur-md border-b border-slate-900/[0.06] dark:border-white/[0.07] nav-no-callout">
+        <div className="h-[52px] px-4 flex items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={() => navigateTo('feed')}
+            className="min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0 active:scale-[0.98] transition-transform cursor-pointer"
+          >
+            <BrandMark size="sm" />
+          </button>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setCommandOpen(true)}
-            aria-label="Quick search and jump"
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
-          >
-            <Search className="w-[19px] h-[19px]" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setRoute('notifications')}
-            aria-label="Notifications"
-            className="relative min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
-          >
-            <Bell className="w-[19px] h-[19px]" />
-            {unreadNotificationsCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5C35] text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-sm shadow-[#FF5C35]/40">
-                {unreadNotificationsCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => openProfile(profile.uid)}
-            aria-label="Open profile"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-          >
-            <Avatar src={profile.avatarUrl} name={profile.displayName} size="xs" className="ring-2 ring-indigo-500/20" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onMouseEnter={() => void loadCommandPalette().catch(() => {})}
+              onTouchStart={() => void loadCommandPalette().catch(() => {})}
+              onClick={() => {
+                hapticTap('light');
+                setCommandOpen(true);
+              }}
+              aria-label="Quick search and jump"
+              className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
+            >
+              <Search className="w-[19px] h-[19px]" />
+            </button>
+            <button
+              type="button"
+              onTouchStart={() => prefetchRoute('notifications')}
+              onClick={() => navigateTo('notifications')}
+              aria-label="Notifications"
+              className="relative min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
+            >
+              <Bell className="w-[19px] h-[19px]" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5C35] text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-sm shadow-[#FF5C35]/40">
+                  {unreadNotificationsCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onTouchStart={() => prefetchRoute('profile')}
+              onClick={() => openProfile(profile.uid)}
+              aria-label="Open profile"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+            >
+              <Avatar src={profile.avatarUrl} name={profile.displayName} size="xs" className="ring-2 ring-indigo-500/20" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -565,7 +675,7 @@ export function AppShell() {
               <div className="px-1.5 pt-0.5 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setRoute('feed')}
+                  onClick={() => navigateTo('feed')}
                   className="inline-flex items-center whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
                 >
                   <BrandMark size="md" />
@@ -616,10 +726,12 @@ export function AppShell() {
                         <button
                           key={id}
                           type="button"
+                          onMouseEnter={() => prefetchRoute(id)}
+                          onFocus={() => prefetchRoute(id)}
                           onClick={() => {
                             if (id === 'profile') setViewedProfileUid(profile.uid);
                             if (id === 'communities') setSelectedCommunityId(null);
-                            setRoute(id);
+                            navigateTo(id);
                           }}
                           className={`group w-full min-h-[38px] px-2 py-1.5 rounded-xl text-[13px] flex items-center justify-between gap-2 transition-all duration-150 whitespace-nowrap cursor-pointer ${
                             active
@@ -688,76 +800,78 @@ export function AppShell() {
           } ${isMobileChatOpen ? 'py-0 md:py-6 pb-0' : 'py-4 sm:py-6 pb-24 lg:pb-10'}`}
         >
           <div key={route} className="campus-view-enter">
-            {route === 'feed' && (
-              <FeedView
-                onOpenProfile={openProfile}
-                onOpenCommunity={openCommunity}
-                onOpenConversation={openChat}
-                initialStoryId={activeStoryId}
-                onInitialStoryHandled={() => setActiveStoryId(null)}
-                highlightedPostId={highlightedPostId}
-                highlightedCommentId={highlightedCommentId}
-                onClearHighlight={() => {
-                  setHighlightedPostId(null);
-                  setHighlightedCommentId(null);
-                }}
-              />
-            )}
-            {route === 'quests' && (
-              <QuestsView
-                initialQuestId={selectedQuestId}
-                onClearInitialQuest={() => setSelectedQuestId(null)}
-                onOpenProfile={openProfile}
-                onOpenFeed={() => setRoute('feed')}
-              />
-            )}
-            {route === 'explore' && (
-              <ExploreView
-                initialQuery={globalSearchQuery}
-                onOpenProfile={openProfile}
-                onOpenCommunity={openCommunity}
-                onNavigateTab={(t) => setRoute(t)}
-              />
-            )}
-            {route === 'messages' && (
-              <MessagesView
-                conversations={conversations}
-                activeConversationId={activeConversationId}
-                onSelectConversation={setActiveConversationId}
-                onOpenProfile={openProfile}
-              />
-            )}
-            {route === 'communities' && (
-              <CommunitiesView
-                selectedCommunityId={selectedCommunityId}
-                onSelectCommunity={setSelectedCommunityId}
-                onOpenProfile={openProfile}
-              />
-            )}
-            {route === 'study' && (
-              <StudyView
-                initialSpaceId={pendingStudySpaceId}
-                onClearInitialSpace={() => setPendingStudySpaceId(null)}
-                onOpenProfile={openProfile}
-              />
-            )}
-            {route === 'opportunities' && <OpportunitiesView />}
-            {route === 'events' && <EventsView />}
-            {route === 'notifications' && (
-              <NotificationsView
-                notifications={notifications}
-                onNavigateTarget={handleNotificationTarget}
-              />
-            )}
-            {route === 'profile' && (
-              <ProfileView
-                targetUid={viewedProfileUid || profile.uid}
-                onOpenProfile={openProfile}
-                onOpenCommunity={openCommunity}
-                onStartChat={openChat}
-              />
-            )}
-            {route === 'settings' && <SettingsView />}
+            <Suspense fallback={<RouteSkeleton />}>
+              {route === 'feed' && (
+                <FeedView
+                  onOpenProfile={openProfile}
+                  onOpenCommunity={openCommunity}
+                  onOpenConversation={openChat}
+                  initialStoryId={activeStoryId}
+                  onInitialStoryHandled={() => setActiveStoryId(null)}
+                  highlightedPostId={highlightedPostId}
+                  highlightedCommentId={highlightedCommentId}
+                  onClearHighlight={() => {
+                    setHighlightedPostId(null);
+                    setHighlightedCommentId(null);
+                  }}
+                />
+              )}
+              {route === 'quests' && (
+                <QuestsView
+                  initialQuestId={selectedQuestId}
+                  onClearInitialQuest={() => setSelectedQuestId(null)}
+                  onOpenProfile={openProfile}
+                  onOpenFeed={() => navigateTo('feed')}
+                />
+              )}
+              {route === 'explore' && (
+                <ExploreView
+                  initialQuery={globalSearchQuery}
+                  onOpenProfile={openProfile}
+                  onOpenCommunity={openCommunity}
+                  onNavigateTab={(t) => navigateTo(t)}
+                />
+              )}
+              {route === 'messages' && (
+                <MessagesView
+                  conversations={conversations}
+                  activeConversationId={activeConversationId}
+                  onSelectConversation={setActiveConversationId}
+                  onOpenProfile={openProfile}
+                />
+              )}
+              {route === 'communities' && (
+                <CommunitiesView
+                  selectedCommunityId={selectedCommunityId}
+                  onSelectCommunity={setSelectedCommunityId}
+                  onOpenProfile={openProfile}
+                />
+              )}
+              {route === 'study' && (
+                <StudyView
+                  initialSpaceId={pendingStudySpaceId}
+                  onClearInitialSpace={() => setPendingStudySpaceId(null)}
+                  onOpenProfile={openProfile}
+                />
+              )}
+              {route === 'opportunities' && <OpportunitiesView />}
+              {route === 'events' && <EventsView />}
+              {route === 'notifications' && (
+                <NotificationsView
+                  notifications={notifications}
+                  onNavigateTarget={handleNotificationTarget}
+                />
+              )}
+              {route === 'profile' && (
+                <ProfileView
+                  targetUid={viewedProfileUid || profile.uid}
+                  onOpenProfile={openProfile}
+                  onOpenCommunity={openCommunity}
+                  onStartChat={openChat}
+                />
+              )}
+              {route === 'settings' && <SettingsView />}
+            </Suspense>
           </div>
         </main>
 
@@ -794,7 +908,8 @@ export function AppShell() {
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setRoute('quests')}
+                  onMouseEnter={() => prefetchRoute('quests')}
+                  onClick={() => navigateTo('quests')}
                   className="group p-3 rounded-2xl bg-[#FFF3EE] dark:bg-[#2A1713] border border-[#FF5C35]/15 hover:border-[#FF5C35]/40 text-left space-y-2 transition-all hover:-translate-y-0.5 cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
@@ -813,7 +928,8 @@ export function AppShell() {
 
                 <button
                   type="button"
-                  onClick={() => setRoute('study')}
+                  onMouseEnter={() => prefetchRoute('study')}
+                  onClick={() => navigateTo('study')}
                   className="group p-3 rounded-2xl bg-[#EEF2FF] dark:bg-[#171C33] border border-indigo-500/15 hover:border-indigo-500/40 text-left space-y-2 transition-all hover:-translate-y-0.5 cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
@@ -832,7 +948,8 @@ export function AppShell() {
 
                 <button
                   type="button"
-                  onClick={() => setRoute('communities')}
+                  onMouseEnter={() => prefetchRoute('communities')}
+                  onClick={() => navigateTo('communities')}
                   className="group p-3 rounded-2xl bg-[#F5F0FF] dark:bg-[#201833] border border-violet-500/15 hover:border-violet-500/40 text-left space-y-2 transition-all hover:-translate-y-0.5 cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
@@ -851,7 +968,8 @@ export function AppShell() {
 
                 <button
                   type="button"
-                  onClick={() => setRoute('opportunities')}
+                  onMouseEnter={() => prefetchRoute('opportunities')}
+                  onClick={() => navigateTo('opportunities')}
                   className="group p-3 rounded-2xl bg-[#ECFDF5] dark:bg-[#102721] border border-emerald-500/15 hover:border-emerald-500/40 text-left space-y-2 transition-all hover:-translate-y-0.5 cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
@@ -941,36 +1059,37 @@ export function AppShell() {
 
       {/* Mobile Native Frosted Bottom Tab Bar */}
       {!isMobileChatOpen && (
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/88 dark:bg-[#0E1422]/88 backdrop-blur-xl border-t border-slate-900/[0.07] dark:border-white/[0.08] pb-safe">
+        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/90 dark:bg-[#0E1422]/90 backdrop-blur-md border-t border-slate-900/[0.07] dark:border-white/[0.08] pb-safe nav-no-callout">
           <div className="grid grid-cols-5 h-[58px] items-center">
             <button
               type="button"
-              onClick={() => {
-                setRoute('feed');
-                setMobileMoreOpen(false);
-              }}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
+              onClick={() => navigateTo('feed')}
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 route === 'feed'
                   ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
+              {route === 'feed' && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
+              )}
               <Home className="w-[21px] h-[21px]" />
               <span>Feed</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setRoute('explore');
-                setMobileMoreOpen(false);
-              }}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
+              onTouchStart={() => prefetchRoute('explore')}
+              onClick={() => navigateTo('explore')}
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 route === 'explore'
                   ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
+              {route === 'explore' && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
+              )}
               <Compass className="w-[21px] h-[21px]" />
               <span>Explore</span>
             </button>
@@ -980,6 +1099,7 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={() => {
+                  hapticTap('medium');
                   setMobileMoreOpen(false);
                   setQuickComposeOpen(true);
                 }}
@@ -992,16 +1112,17 @@ export function AppShell() {
 
             <button
               type="button"
-              onClick={() => {
-                setRoute('messages');
-                setMobileMoreOpen(false);
-              }}
+              onTouchStart={() => prefetchRoute('messages')}
+              onClick={() => navigateTo('messages')}
               className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 route === 'messages'
                   ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
+              {route === 'messages' && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
+              )}
               <MessageSquare className="w-[21px] h-[21px]" />
               <span>Chat</span>
               {unreadMessagesCount > 0 && (
@@ -1013,13 +1134,19 @@ export function AppShell() {
 
             <button
               type="button"
-              onClick={() => setMobileMoreOpen((o) => !o)}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
+              onClick={() => {
+                hapticTap('light');
+                setMobileMoreOpen((o) => !o);
+              }}
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 mobileMoreOpen
                   ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
+              {mobileMoreOpen && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
+              )}
               <Menu className="w-[21px] h-[21px]" />
               <span>More</span>
             </button>
@@ -1031,11 +1158,11 @@ export function AppShell() {
       {mobileMoreOpen && (
         <div
           onClick={() => setMobileMoreOpen(false)}
-          className="lg:hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end"
+          className="lg:hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-xs flex items-end"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-[#101522] rounded-t-[28px] px-5 pt-3 pb-8 space-y-4 border-t border-slate-900/10 dark:border-white/10 shadow-2xl animate-sheet-up"
+            className="w-full bg-white dark:bg-[#101522] rounded-t-[28px] px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1.75rem)] space-y-4 border-t border-slate-900/10 dark:border-white/10 shadow-2xl animate-sheet-up nav-no-callout"
           >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
             <div className="flex items-center justify-between">
@@ -1065,11 +1192,11 @@ export function AppShell() {
                 <button
                   key={id}
                   type="button"
+                  onTouchStart={() => prefetchRoute(id)}
                   onClick={() => {
                     if (id === 'profile') setViewedProfileUid(profile.uid);
                     if (id === 'communities') setSelectedCommunityId(null);
-                    setRoute(id);
-                    setMobileMoreOpen(false);
+                    navigateTo(id);
                   }}
                   className="min-h-[54px] px-3 py-2.5 rounded-2xl border border-slate-900/[0.07] dark:border-white/[0.08] bg-[#F6F8FC] dark:bg-[#171E30] text-xs font-semibold flex items-center gap-3 active:scale-[0.97] transition-transform cursor-pointer"
                 >
@@ -1108,11 +1235,11 @@ export function AppShell() {
       {quickComposeOpen && (
         <div
           onClick={() => setQuickComposeOpen(false)}
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-xl bg-[#F5F7FB] dark:bg-[#0D121E] rounded-t-[28px] sm:rounded-[28px] p-4 sm:p-5 border border-slate-900/10 dark:border-white/10 shadow-2xl space-y-3 max-h-[90vh] overflow-y-auto campus-modal-enter pb-7 sm:pb-5"
+            className="w-full sm:max-w-xl bg-[#F5F7FB] dark:bg-[#0D121E] rounded-t-[28px] sm:rounded-[28px] p-4 sm:p-5 border border-slate-900/10 dark:border-white/10 shadow-2xl space-y-3 max-h-[90dvh] overflow-y-auto campus-modal-enter pb-[calc(env(safe-area-inset-bottom,0px)+1.75rem)] sm:pb-5"
           >
             <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
             <div className="flex items-center justify-between px-1">
@@ -1131,7 +1258,7 @@ export function AppShell() {
             <PostComposer
               onPostCreated={() => {
                 setQuickComposeOpen(false);
-                setRoute('feed');
+                navigateTo('feed', { resetScroll: true });
                 showToast('Post published to your campus feed');
               }}
             />
@@ -1140,20 +1267,24 @@ export function AppShell() {
       )}
 
       {/* Quick Jump Command Palette (Cmd+K / Mobile Search) */}
-      <CommandPalette
-        open={commandOpen}
-        onClose={() => setCommandOpen(false)}
-        resolvedTheme={resolvedTheme}
-        onToggleTheme={handleToggleTheme}
-        onNavigate={(next) => {
-          if (next === 'profile') setViewedProfileUid(profile.uid);
-          if (next === 'communities') setSelectedCommunityId(null);
-          setRoute(next);
-        }}
-        onOpenProfile={openProfile}
-        onOpenCommunity={openCommunity}
-        onOpenQuickCompose={() => setQuickComposeOpen(true)}
-      />
+      {commandOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={commandOpen}
+            onClose={() => setCommandOpen(false)}
+            resolvedTheme={resolvedTheme}
+            onToggleTheme={handleToggleTheme}
+            onNavigate={(next) => {
+              if (next === 'profile') setViewedProfileUid(profile.uid);
+              if (next === 'communities') setSelectedCommunityId(null);
+              navigateTo(next);
+            }}
+            onOpenProfile={openProfile}
+            onOpenCommunity={openCommunity}
+            onOpenQuickCompose={() => setQuickComposeOpen(true)}
+          />
+        </Suspense>
+      )}
 
       {/* Live Clickable In-App Notification Banner */}
       {liveAlert && (
@@ -1214,30 +1345,34 @@ export function AppShell() {
           route={route}
           unreadCount={unreadMessagesCount + unreadNotificationsCount}
           displayName={profile.displayName}
-          onNavigate={(next) => setRoute(next)}
+          onNavigate={(next) => navigateTo(next)}
         />
       )}
 
       {/* Shareable Group Invitation Acceptance Modal */}
-      <GroupInviteAcceptModal
-        token={pendingInviteToken}
-        onDismiss={() => setPendingInviteToken(null)}
-        onJoined={(res) => {
-          setPendingInviteToken(null);
-          showToast(
-            res.alreadyMember
-              ? `Opened ${res.name}`
-              : `Joined ${res.name}`,
-          );
-          if (res.targetType === 'community') {
-            setSelectedCommunityId(res.targetId);
-            setRoute('communities');
-          } else {
-            setActiveConversationId(res.targetId);
-            setRoute('messages');
-          }
-        }}
-      />
+      {pendingInviteToken && (
+        <Suspense fallback={null}>
+          <GroupInviteAcceptModal
+            token={pendingInviteToken}
+            onDismiss={() => setPendingInviteToken(null)}
+            onJoined={(res) => {
+              setPendingInviteToken(null);
+              showToast(
+                res.alreadyMember
+                  ? `Opened ${res.name}`
+                  : `Joined ${res.name}`,
+              );
+              if (res.targetType === 'community') {
+                setSelectedCommunityId(res.targetId);
+                navigateTo('communities', { resetScroll: true });
+              } else {
+                setActiveConversationId(res.targetId);
+                navigateTo('messages', { resetScroll: true });
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Global Free WebRTC Audio & Video Calling Overlay */}
       <AudioCallOverlay />

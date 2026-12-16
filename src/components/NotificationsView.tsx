@@ -398,7 +398,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 onNavigateTarget(n);
               }}
               className={`w-full px-5 py-4 text-left flex items-start gap-3.5 transition-colors hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E] cursor-pointer ${
-                !n.isRead ? 'bg-indigo-50/55 dark:bg-indigo-500/[0.09]' : ''
+                !n.isRead ? 'bg-[#1A63F5]/[0.06] dark:bg-blue-500/[0.11]' : ''
               }`}
             >
               <div className="relative shrink-0">
@@ -406,7 +406,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 {n.type === 'mention' && (
                   <span
                     aria-hidden="true"
-                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
+                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-br from-[#2575FC] to-[#124FD1] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
                   >
                     <AtSign className="w-3 h-3" />
                   </span>

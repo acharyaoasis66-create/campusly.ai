@@ -29,11 +29,39 @@ export default defineConfig(() => {
           short_name: 'Campusly',
           description:
             'Your campus. Your people. Your world. A student social platform for college communities, real-time messaging, study collaboration, events, and opportunities.',
-          theme_color: '#2553FF',
-          background_color: '#F6F5F0',
+          theme_color: '#4F46E5',
+          background_color: '#F5F7FB',
           display: 'standalone',
+          orientation: 'portrait-primary',
           start_url: '/',
           scope: '/',
+          categories: ['social', 'education', 'communication'],
+          shortcuts: [
+            {
+              name: 'Campus Feed',
+              short_name: 'Feed',
+              url: '/?route=feed',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Messages',
+              short_name: 'Chat',
+              url: '/?route=messages',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Quests',
+              short_name: 'Quests',
+              url: '/?route=quests',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Explore',
+              short_name: 'Explore',
+              url: '/?route=explore',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -83,6 +111,25 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      target: 'es2020',
+      cssCodeSplit: true,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) {
+              return 'vendor-react';
+            }
+            if (id.includes('node_modules/@supabase/')) {
+              return 'vendor-supabase';
+            }
+            if (id.includes('node_modules/lucide-react/')) {
+              return 'vendor-icons';
+            }
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { getInitials, isSafeUrl } from '../lib/constants';
 
 interface AvatarProps {
@@ -32,7 +32,12 @@ function getTintClass(name: string): string {
   return TINT_PALETTES[hash % TINT_PALETTES.length];
 }
 
-export function Avatar({ src, name, size = 'md', className = '' }: AvatarProps) {
+export const Avatar = memo(function Avatar({
+  src,
+  name,
+  size = 'md',
+  className = '',
+}: AvatarProps) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -51,6 +56,8 @@ export function Avatar({ src, name, size = 'md', className = '' }: AvatarProps) 
         <img
           src={src!}
           alt={name}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
           className="w-full h-full object-cover"
@@ -60,4 +67,4 @@ export function Avatar({ src, name, size = 'md', className = '' }: AvatarProps) 
       )}
     </div>
   );
-}
+});

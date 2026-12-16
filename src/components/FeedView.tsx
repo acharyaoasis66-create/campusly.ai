@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { hapticTap } from '../lib/haptics';
 import { fetchFeedPosts, fetchPostById, subscribeRecentPosts } from '../services/campuslyService';
 import type { Post } from '../types/campusly';
 import { PostCard } from './PostCard';
@@ -44,6 +46,15 @@ export function FeedView({
   const [pinnedTargetPost, setPinnedTargetPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const pullStateRef = useRef({
+    tracking: false,
+    armed: false,
+    cancelled: false,
+    hapticFired: false,
+    startX: 0,
+    startY: 0,
+  });
 
   useEffect(() => {
     setLoading(true);
@@ -91,16 +102,87 @@ export function FeedView({
 
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;
+    hapticTap('light');
     setRefreshing(true);
     try {
       const { posts: latest } = await fetchFeedPosts({ pageSize: 40 });
       setPosts(latest);
+      hapticTap('success');
     } catch {
       // Non-blocking refresh failure
     } finally {
       window.setTimeout(() => setRefreshing(false), 350);
     }
   }, [refreshing]);
+
+  const PULL_THRESHOLD = 56;
+
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (refreshing || e.touches.length !== 1 || window.scrollY > 2) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const touch = e.touches[0];
+      pullStateRef.current = {
+        tracking: true,
+        armed: false,
+        cancelled: false,
+        hapticFired: false,
+        startX: touch.clientX,
+        startY: touch.clientY,
+      };
+    },
+    [refreshing],
+  );
+
+  const handleTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      const s = pullStateRef.current;
+      if (!s.tracking || s.cancelled || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - s.startX;
+      const dy = touch.clientY - s.startY;
+
+      if (!s.armed) {
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) {
+          s.cancelled = true;
+          return;
+        }
+        if (dy < 8 || window.scrollY > 2) {
+          if (dy < -6) s.cancelled = true;
+          return;
+        }
+        s.armed = true;
+      }
+
+      if (dy <= 0) {
+        setPullDistance(0);
+        return;
+      }
+
+      const damped = Math.min(82, Math.round(Math.pow(dy, 0.84) * 1.15));
+      if (damped >= PULL_THRESHOLD && !s.hapticFired) {
+        s.hapticFired = true;
+        hapticTap('medium');
+      }
+      setPullDistance(damped);
+    },
+    [],
+  );
+
+  const handleTouchEnd = useCallback(() => {
+    const s = pullStateRef.current;
+    if (!s.tracking) return;
+    const shouldRefresh = s.armed && pullDistance >= PULL_THRESHOLD;
+    s.tracking = false;
+    s.armed = false;
+    s.cancelled = false;
+    s.hapticFired = false;
+    setPullDistance(0);
+    if (shouldRefresh) {
+      void handleRefresh();
+    }
+  }, [pullDistance, handleRefresh]);
 
   const filteredPosts = useMemo(() => {
     let base = posts;
@@ -131,8 +213,52 @@ export function FeedView({
 
   const firstName = (profile?.displayName || '').trim().split(/\s+/)[0] || 'there';
 
+  const pullReady = pullDistance >= PULL_THRESHOLD;
+
   return (
-    <div className="space-y-5">
+    <div
+      className="space-y-5 relative"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+    >
+      {/* Native-Feel Mobile Pull-to-Refresh Indicator */}
+      {(pullDistance > 4 || refreshing) && (
+        <div
+          aria-live="polite"
+          className="lg:hidden flex items-center justify-center overflow-hidden transition-[height,opacity] duration-200 ease-out pointer-events-none"
+          style={{
+            height: refreshing ? 46 : Math.min(54, Math.round(pullDistance * 0.72)),
+            opacity: refreshing ? 1 : Math.min(1, pullDistance / 34),
+          }}
+        >
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full campus-glass text-[11px] font-semibold text-slate-700 dark:text-slate-200 shadow-sm">
+            <RefreshCw
+              className={`w-3.5 h-3.5 transition-transform ${
+                refreshing
+                  ? 'animate-spin text-indigo-600 dark:text-indigo-400'
+                  : pullReady
+                    ? 'text-indigo-600 dark:text-indigo-400'
+                    : 'text-slate-500'
+              }`}
+              style={
+                refreshing
+                  ? undefined
+                  : { transform: `rotate(${Math.min(360, pullDistance * 5)}deg)` }
+              }
+            />
+            <span>
+              {refreshing
+                ? 'Refreshing campus...'
+                : pullReady
+                  ? 'Release to refresh'
+                  : 'Pull to refresh'}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Lively Editorial Campus Greeting Header */}
       <div className="flex items-end justify-between gap-4 pt-1 pb-2">
         <div className="min-w-0">
@@ -196,7 +322,10 @@ export function FeedView({
           <button
             key={item.id}
             type="button"
-            onClick={() => setTab(item.id)}
+            onClick={() => {
+              hapticTap('light');
+              setTab(item.id);
+            }}
             className={`flex-1 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               tab === item.id
                 ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'

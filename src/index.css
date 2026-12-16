@@ -6,24 +6,24 @@
     --font-display: 'Outfit', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-    --campus-bg: #F5F7FB;
+    --campus-bg: #F5F7FA;
     --campus-surface: #FFFFFF;
-    --campus-surface-muted: #EEF1F7;
+    --campus-surface-muted: #EDF1F7;
     --campus-border: rgba(15, 23, 42, 0.075);
-    --campus-accent: #4F46E5;
-    --campus-accent-hover: #4338CA;
-    --campus-warm: #FF5C35;
+    --campus-accent: #1A63F5;
+    --campus-accent-hover: #1251D3;
+    --campus-warm: #FF5A36;
     color-scheme: light;
   }
 
   .dark {
-    --campus-bg: #07090F;
-    --campus-surface: #101522;
-    --campus-surface-muted: #171E30;
-    --campus-border: rgba(255, 255, 255, 0.08);
-    --campus-accent: #6366F1;
-    --campus-accent-hover: #4F46E5;
-    --campus-warm: #FF734F;
+    --campus-bg: #080B12;
+    --campus-surface: #111623;
+    --campus-surface-muted: #182032;
+    --campus-border: rgba(255, 255, 255, 0.085);
+    --campus-accent: #3B82F6;
+    --campus-accent-hover: #2563EB;
+    --campus-warm: #FF6E4A;
     color-scheme: dark;
   }
 
@@ -33,6 +33,7 @@
     color: #0F172A;
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
+    overscroll-behavior-y: contain;
   }
 
   body {
@@ -41,6 +42,17 @@
     color: #0F172A;
     overflow-x: clip;
     min-height: 100%;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
   }
 
   html.dark, html.dark body {
@@ -68,24 +80,60 @@
   }
 }
 
-/* Luminous atmospheric backdrop for the app shell and landing canvas */
+/* Sunlit organic atmospheric backdrop for the app shell and landing canvas */
 .campus-canvas-bg {
   background-color: var(--campus-bg);
   background-image:
-    radial-gradient(62% 48% at 12% 0%, rgba(79, 70, 229, 0.075) 0%, transparent 65%),
-    radial-gradient(52% 44% at 88% 4%, rgba(255, 92, 53, 0.065) 0%, transparent 62%);
+    radial-gradient(58% 44% at 10% 0%, rgba(26, 99, 245, 0.065) 0%, transparent 66%),
+    radial-gradient(48% 40% at 90% 4%, rgba(255, 90, 54, 0.055) 0%, transparent 62%),
+    radial-gradient(42% 38% at 82% 94%, rgba(14, 165, 164, 0.045) 0%, transparent 60%);
 }
 
 .dark .campus-canvas-bg {
   background-color: var(--campus-bg);
   background-image:
-    radial-gradient(62% 48% at 12% 0%, rgba(99, 102, 241, 0.14) 0%, transparent 65%),
-    radial-gradient(52% 44% at 88% 4%, rgba(255, 92, 53, 0.09) 0%, transparent 60%);
+    radial-gradient(58% 44% at 10% 0%, rgba(37, 99, 235, 0.13) 0%, transparent 66%),
+    radial-gradient(48% 40% at 90% 6%, rgba(255, 90, 54, 0.085) 0%, transparent 60%),
+    radial-gradient(42% 38% at 75% 96%, rgba(20, 184, 166, 0.07) 0%, transparent 62%);
 }
 
-/* Signature brand & story gradient */
+/* Signature alive sunlit brand & story gradient (warm coral -> hibiscus -> golden amber) */
 .campus-brand-gradient {
-  background-image: linear-gradient(135deg, #4F46E5 0%, #7C3AED 52%, #FF5C35 100%);
+  background-image: linear-gradient(135deg, #FF5A36 0%, #FF3864 52%, #FFB020 100%);
+}
+
+/* Alive ocean-cobalt outgoing chat bubble surface */
+.campus-msg-sent {
+  background-image: linear-gradient(155deg, #2575FC 0%, #1458E6 56%, #0E45C2 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.22) inset,
+    0 6px 18px -8px rgba(20, 88, 230, 0.48);
+}
+
+.dark .campus-msg-sent {
+  background-image: linear-gradient(155deg, #2B7BFF 0%, #175EEB 58%, #1248BE 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.18) inset,
+    0 8px 22px -10px rgba(23, 94, 235, 0.55);
+}
+
+/* Whisper-quiet tactile chat wallpaper backdrop */
+.campus-chat-canvas {
+  background-color: #F4F6FA;
+  background-image:
+    radial-gradient(50% 42% at 14% 10%, rgba(26, 99, 245, 0.045) 0%, transparent 70%),
+    radial-gradient(46% 38% at 86% 88%, rgba(255, 90, 54, 0.04) 0%, transparent 70%),
+    radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+.dark .campus-chat-canvas {
+  background-color: #090D16;
+  background-image:
+    radial-gradient(50% 42% at 14% 10%, rgba(37, 99, 235, 0.09) 0%, transparent 70%),
+    radial-gradient(46% 38% at 86% 88%, rgba(20, 184, 166, 0.06) 0%, transparent 70%),
+    radial-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
 }
 
 /* Frosted glass floating chrome (sidebars, mobile bars, floating overlays) */
@@ -140,13 +188,35 @@
     0 18px 38px -14px rgba(0, 0, 0, 0.85);
 }
 
-/* Tactile primary CTA button */
+/* Mobile & touch GPU optimization: lighter backdrop blur + crisp press feel instead of sticky hover */
+@media (max-width: 1023px), (hover: none) {
+  .campus-glass {
+    backdrop-filter: blur(12px) saturate(135%);
+    -webkit-backdrop-filter: blur(12px) saturate(135%);
+  }
+
+  .campus-card-interactive:hover {
+    transform: none;
+  }
+
+  .campus-card-interactive:active {
+    transform: scale(0.988);
+  }
+}
+
+/* Browser-native virtualization for offscreen feed cards */
+.campus-feed-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+}
+
+/* Tactile primary CTA button — crisp ocean cobalt with natural specular edge */
 .campus-btn-primary {
-  background-image: linear-gradient(135deg, #4F46E5 0%, #6355F5 100%);
+  background-image: linear-gradient(155deg, #2575FC 0%, #1558E5 60%, #1049C8 100%);
   color: #FFFFFF;
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.22) inset,
-    0 8px 20px -8px rgba(79, 70, 229, 0.62);
+    0 1px 0 rgba(255, 255, 255, 0.24) inset,
+    0 8px 20px -8px rgba(21, 88, 229, 0.56);
   transition:
     filter 150ms ease,
     transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -157,8 +227,8 @@
   filter: brightness(1.06);
   transform: translateY(-1px);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.25) inset,
-    0 12px 24px -8px rgba(79, 70, 229, 0.72);
+    0 1px 0 rgba(255, 255, 255, 0.28) inset,
+    0 12px 24px -8px rgba(21, 88, 229, 0.66);
 }
 
 .campus-btn-primary:active:not(:disabled) {
@@ -166,19 +236,19 @@
 }
 
 .dark .campus-btn-primary {
-  background-image: linear-gradient(135deg, #5B53F6 0%, #7163FF 100%);
+  background-image: linear-gradient(155deg, #3381FF 0%, #1B62F0 60%, #144EC8 100%);
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.22) inset,
-    0 10px 24px -8px rgba(99, 102, 241, 0.65);
+    0 10px 24px -8px rgba(37, 99, 235, 0.6);
 }
 
-/* Energetic warm coral CTA button */
+/* Energetic warm coral-tangerine CTA button */
 .campus-btn-warm {
-  background-image: linear-gradient(135deg, #FF5C35 0%, #FF7849 100%);
+  background-image: linear-gradient(145deg, #FF6238 0%, #F2422E 100%);
   color: #FFFFFF;
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.24) inset,
-    0 8px 20px -8px rgba(255, 92, 53, 0.58);
+    0 8px 20px -8px rgba(242, 66, 46, 0.54);
   transition:
     filter 150ms ease,
     transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -213,12 +283,28 @@
   background: rgba(100, 116, 139, 0.42);
 }
 
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+.nav-no-callout {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@media (display-mode: standalone) {
+  body {
+    overscroll-behavior: none;
+  }
 }
 
 @keyframes pip-star-orbit {
@@ -409,6 +495,38 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@keyframes campus-call-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.08);
+  }
+}
+
+@keyframes campus-call-ring {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+.animate-call-drift {
+  animation: campus-call-drift 11s ease-in-out infinite;
+}
+
+.animate-call-drift-slow {
+  animation: campus-call-drift 15s ease-in-out infinite reverse;
+}
+
+.animate-call-ring {
+  animation: campus-call-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

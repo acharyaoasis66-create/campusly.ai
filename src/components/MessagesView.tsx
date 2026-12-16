@@ -7,6 +7,7 @@ import {
   BellRing,
   Check,
   CheckCheck,
+  ChevronDown,
   CornerUpLeft,
   Download,
   ExternalLink,
@@ -34,6 +35,7 @@ import { useAudioCall } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useMentionInput } from '../hooks/useMentionInput';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
+import { hapticTap } from '../lib/haptics';
 import type { MentionCandidate } from '../lib/mentions';
 import { supabase } from '../lib/supabase';
 import {
@@ -232,6 +234,7 @@ export function MessagesView({
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [swipeState, setSwipeState] = useState<{ msgId: string; offset: number } | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -249,6 +252,8 @@ export function MessagesView({
   } | null>(null);
   const justSwipedRef = useRef(false);
   const highlightTimerRef = useRef<number | null>(null);
+  const lastBubbleTapRef = useRef<{ msgId: string; at: number } | null>(null);
+  const singleTapTimerRef = useRef<number | null>(null);
 
   const activeConv = useMemo(
     () => conversations.find((c) => c.id === activeConversationId) || null,
@@ -763,6 +768,9 @@ export function MessagesView({
     const mentionSnapshot = [...msgMention.mentions];
 
     setDraft('');
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
     msgMention.resetMentions();
     setPendingImageUrl('');
     setPendingFile(null);
@@ -770,6 +778,7 @@ export function MessagesView({
     setEmojiOpen(false);
     setMediaError(null);
     broadcastTyping(false);
+    hapticTap('light');
 
     await dispatchMessage(
       msgId,
@@ -779,6 +788,7 @@ export function MessagesView({
   };
 
   const handleReact = async (msg: DirectMessage, emoji: string) => {
+    hapticTap('light');
     setActiveActionMsgId(null);
     const prevReactions = { ...(msg.reactions || {}) };
     const nextReactions = { ...prevReactions };
@@ -801,6 +811,46 @@ export function MessagesView({
       setServerMessages(rollback);
       setOlderMessages(rollback);
     }
+  };
+
+  const handleMessageBubbleTap = (msg: DirectMessage, e: React.MouseEvent) => {
+    if (justSwipedRef.current) return;
+    if (msg.isDeleted || msg.pending) return;
+    e.stopPropagation();
+
+    const now = Date.now();
+    const prev = lastBubbleTapRef.current;
+    if (prev && prev.msgId === msg.id && now - prev.at < 280) {
+      // Double-tap to quickly heart a message (Instagram / iMessage feel)
+      lastBubbleTapRef.current = null;
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      void handleReact(msg, '❤️');
+      return;
+    }
+
+    lastBubbleTapRef.current = { msgId: msg.id, at: now };
+    if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
+    singleTapTimerRef.current = window.setTimeout(() => {
+      setActiveActionMsgId((prevId) => (prevId === msg.id ? null : msg.id));
+      singleTapTimerRef.current = null;
+    }, 220);
+  };
+
+  const handleThreadScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 220);
+  };
+
+  const scrollToLatest = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    hapticTap('light');
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   };
 
   const handleSaveEdit = async (msgId: string) => {
@@ -868,105 +918,137 @@ export function MessagesView({
 
   return (
     <div
-      className={`grid grid-cols-1 md:grid-cols-12 overflow-hidden bg-white dark:bg-[#121722] ${
+      className={`grid grid-cols-1 md:grid-cols-12 overflow-hidden bg-white dark:bg-[#0E1422] ${
         activeConversationId
-          ? 'h-[calc(100dvh-52px)] md:h-[calc(100dvh-96px)] md:rounded-3xl md:campus-card'
-          : 'campus-card rounded-3xl h-[calc(100dvh-132px)] lg:h-[calc(100dvh-96px)] min-h-[520px]'
+          ? 'h-[calc(100dvh-52px)] md:h-[calc(100dvh-96px)] md:rounded-[28px] md:campus-card'
+          : 'campus-card rounded-[28px] h-[calc(100dvh-132px)] lg:h-[calc(100dvh-96px)] min-h-[520px]'
       }`}
     >
       {/* Left Inbox Column */}
       <aside
-        className={`md:col-span-5 lg:col-span-4 border-r border-slate-900/[0.08] dark:border-white/[0.08] flex flex-col min-h-0 ${
+        className={`md:col-span-5 lg:col-span-4 border-r border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#0E1422] flex flex-col min-h-0 ${
           activeConversationId ? 'hidden md:flex' : 'flex'
         }`}
       >
-        {/* Inbox Header & Search */}
-        <div className="p-4 border-b border-slate-900/[0.06] dark:border-white/[0.07] space-y-3 shrink-0">
+        {/* Inbox Header, Search & Segmented Filter */}
+        <div className="px-4 pt-4 pb-3 border-b border-slate-900/[0.06] dark:border-white/[0.07] space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white leading-tight">
+            <div className="min-w-0">
+              <h1 className="font-display text-[22px] font-bold tracking-tight text-slate-950 dark:text-white leading-tight">
                 Messages
               </h1>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {onlineUserIds.size > 1
-                  ? `${onlineUserIds.size - 1} classmate${onlineUserIds.size - 1 === 1 ? '' : 's'} online`
-                  : 'Real-time student inbox'}
+              <p className="mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                {onlineUserIds.size > 1 ? (
+                  <>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="tabular-nums">
+                      {onlineUserIds.size - 1} classmate{onlineUserIds.size - 1 === 1 ? '' : 's'} online
+                    </span>
+                  </>
+                ) : (
+                  <span>Direct &amp; group chats</span>
+                )}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => void openCreateGroupModal()}
+                onClick={() => {
+                  hapticTap('light');
+                  void openCreateGroupModal();
+                }}
                 title="Create a group chat"
                 aria-label="Create group chat"
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#EEF1F7] dark:bg-[#171E30] hover:bg-[#E2E8F0] dark:hover:bg-[#1F2940] text-[#0F172A] dark:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="w-10 h-10 rounded-full bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-800 dark:text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
               >
-                <Users className="w-3.5 h-3.5 text-[#FF5C35]" />
-                <span>Group</span>
+                <Users className="w-[18px] h-[18px] text-[#FF5A36]" />
               </button>
               <button
                 type="button"
-                onClick={() => void openNewChatModal()}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                onClick={() => {
+                  hapticTap('light');
+                  void openNewChatModal();
+                }}
+                title="New direct message"
+                aria-label="New direct message"
+                className="w-10 h-10 rounded-full campus-btn-primary flex items-center justify-center transition-all active:scale-95 cursor-pointer"
               >
-                <MessageSquarePlus className="w-4 h-4" />
-                <span>New</span>
+                <MessageSquarePlus className="w-[18px] h-[18px]" />
               </button>
             </div>
           </div>
 
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
-              type="search"
+              type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search chats, groups, or classmates..."
-              className="w-full min-h-[40px] pl-9.5 pr-3 py-1.5 text-[16px] sm:text-xs rounded-xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-[#F5F7FB] dark:bg-[#0B0F1A] text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
+              placeholder="Search chats, groups, or people..."
+              className="w-full min-h-[40px] pl-10 pr-9 py-1.5 text-[16px] sm:text-xs rounded-full border border-slate-900/[0.06] dark:border-white/[0.08] bg-slate-100/85 dark:bg-white/[0.05] text-slate-950 dark:text-white placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-[#141C2E] focus:ring-2 focus:ring-[#1A63F5]/20 focus:border-[#1A63F5]/45 transition-all"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200/90 dark:bg-white/12 text-slate-500 dark:text-slate-300 flex items-center justify-center hover:text-slate-800 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          {/* Native Segmented Inbox Filter */}
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-100/90 dark:bg-white/[0.05] border border-slate-900/[0.04] dark:border-white/[0.05]">
             <button
               type="button"
-              onClick={() => setInboxFilter('all')}
-              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              onClick={() => {
+                hapticTap('light');
+                setInboxFilter('all');
+              }}
+              className={`min-h-[32px] px-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 inboxFilter === 'all'
-                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
-                  : 'bg-[#EEF1F7] dark:bg-[#171E30] text-slate-600 dark:text-slate-300'
+                  ? 'bg-white dark:bg-[#1B2438] text-slate-950 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
               All
             </button>
             <button
               type="button"
-              onClick={() => setInboxFilter('unread')}
-              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+              onClick={() => {
+                hapticTap('light');
+                setInboxFilter('unread');
+              }}
+              className={`min-h-[32px] px-2.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                 inboxFilter === 'unread'
-                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
-                  : 'bg-[#EEF1F7] dark:bg-[#171E30] text-slate-600 dark:text-slate-300'
+                  ? 'bg-white dark:bg-[#1B2438] text-slate-950 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
               <span>Unread</span>
               {unreadConvCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#FF5C35] text-white text-[10px] leading-none tabular-nums">
+                <span className="px-1.5 py-0.5 rounded-full bg-[#FF5A36] text-white text-[10px] leading-none tabular-nums">
                   {unreadConvCount}
                 </span>
               )}
             </button>
             <button
               type="button"
-              onClick={() => setInboxFilter('groups')}
-              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+              onClick={() => {
+                hapticTap('light');
+                setInboxFilter('groups');
+              }}
+              className={`min-h-[32px] px-2.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-1 cursor-pointer ${
                 inboxFilter === 'groups'
-                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
-                  : 'bg-[#EEF1F7] dark:bg-[#171E30] text-slate-600 dark:text-slate-300'
+                  ? 'bg-white dark:bg-[#1B2438] text-slate-950 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              <Users className="w-3 h-3" />
               <span>Groups</span>
               {groupConvCount > 0 && (
-                <span className="text-[10px] opacity-75 tabular-nums">{groupConvCount}</span>
+                <span className="text-[10px] opacity-70 tabular-nums">{groupConvCount}</span>
               )}
             </button>
           </div>
@@ -978,38 +1060,38 @@ export function MessagesView({
           onOpenProfile={onOpenProfile}
         />
 
-        {/* Conversation List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-900/[0.05] dark:divide-white/[0.06] min-h-0">
+        {/* Inset Conversation List */}
+        <div className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5 min-h-0">
           {sortedAndFilteredConversations.length === 0 ? (
-            <div className="p-8 text-center space-y-2.5">
-              <div className="w-11 h-11 rounded-2xl bg-[#F4F2EC] dark:bg-[#192130] text-[#2553FF] dark:text-[#6E92FF] flex items-center justify-center mx-auto">
+            <div className="p-8 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-[#1A63F5]/10 dark:bg-blue-500/15 text-[#1A63F5] dark:text-blue-400 flex items-center justify-center mx-auto">
                 {inboxFilter === 'groups' ? (
                   <Users className="w-5 h-5" />
                 ) : (
                   <MessageSquarePlus className="w-5 h-5" />
                 )}
               </div>
-              <p className="text-sm font-semibold text-[#121417] dark:text-white">
+              <p className="text-sm font-semibold text-slate-950 dark:text-white">
                 {inboxFilter === 'unread'
-                  ? 'No unread messages'
+                  ? 'All caught up'
                   : inboxFilter === 'groups'
                     ? 'No group chats yet'
                     : searchQuery.trim()
-                      ? 'No matching conversations'
+                      ? 'No matching chats'
                       : 'Your inbox is quiet'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-[230px] mx-auto leading-relaxed">
                 {inboxFilter === 'unread'
-                  ? 'You are completely caught up on all messages.'
+                  ? 'You have read every message in your inbox.'
                   : inboxFilter === 'groups'
-                    ? 'Create a study squad, project team, or dorm chat with classmates.'
-                    : 'Start a direct chat, create a group, or tap any note above to reply.'}
+                    ? 'Spin up a study squad, project team, or dorm chat.'
+                    : 'Start a direct chat, create a group, or tap a note above to reply.'}
               </p>
               {inboxFilter === 'groups' && (
                 <button
                   type="button"
                   onClick={() => void openCreateGroupModal()}
-                  className="mt-1 min-h-[38px] px-4 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="mt-1 min-h-[38px] px-4 rounded-full campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Users className="w-3.5 h-3.5" />
                   <span>Create a group</span>
@@ -1057,16 +1139,19 @@ export function MessagesView({
               return (
                 <div
                   key={conv.id}
-                  className={`group relative flex items-center transition-colors ${
+                  className={`group relative flex items-center rounded-2xl transition-all ${
                     isSelected
-                      ? 'bg-indigo-50/85 dark:bg-indigo-500/[0.12]'
-                      : 'hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E]'
+                      ? 'bg-[#1A63F5]/[0.09] dark:bg-blue-500/[0.16]'
+                      : 'hover:bg-slate-100/80 dark:hover:bg-white/[0.045]'
                   }`}
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectConversation(conv.id)}
-                    className="flex-1 min-w-0 px-4 py-3.5 text-left flex items-center gap-3 cursor-pointer"
+                    onClick={() => {
+                      hapticTap('light');
+                      onSelectConversation(conv.id);
+                    }}
+                    className="flex-1 min-w-0 px-3 py-3 text-left flex items-center gap-3 cursor-pointer"
                   >
                     <div className="relative shrink-0">
                       {isGroup ? (
@@ -1082,14 +1167,20 @@ export function MessagesView({
                       {isOnline && (
                         <span
                           aria-label="Online"
-                          className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#121722]"
+                          className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0E1422]"
                         />
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-sm font-semibold text-[#121417] dark:text-slate-100 truncate">
+                          <span
+                            className={`text-[14px] truncate ${
+                              unread > 0 || isSelected
+                                ? 'font-bold text-slate-950 dark:text-white'
+                                : 'font-semibold text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
                             {rowTitle}
                           </span>
                           {isGroup && (
@@ -1098,27 +1189,33 @@ export function MessagesView({
                             </span>
                           )}
                           {isPinned && (
-                            <Pin className="w-3 h-3 text-[#F9632B] shrink-0 fill-current" />
+                            <Pin className="w-3 h-3 text-[#FF5A36] shrink-0 fill-current" />
                           )}
                           {isMuted && (
                             <BellOff className="w-3 h-3 text-slate-400 shrink-0" />
                           )}
                         </span>
-                        <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
+                        <span
+                          className={`text-[11px] shrink-0 tabular-nums ${
+                            unread > 0
+                              ? 'font-semibold text-[#1A63F5] dark:text-blue-400'
+                              : 'text-slate-400'
+                          }`}
+                        >
                           {formatRelativeTime(conv.lastMessageAt || conv.updatedAt)}
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         {typingName ? (
-                          <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 truncate">
+                          <p className="text-xs font-semibold text-[#1A63F5] dark:text-blue-400 truncate">
                             {isGroup ? `${typingName.split(' ')[0]} is typing...` : 'typing...'}
                           </p>
                         ) : (
                           <p
-                            className={`text-xs truncate ${
+                            className={`text-[12.5px] truncate ${
                               unread > 0
-                                ? 'font-semibold text-[#0F172A] dark:text-white'
+                                ? 'font-semibold text-slate-900 dark:text-slate-100'
                                 : 'text-slate-500 dark:text-slate-400'
                             }`}
                           >
@@ -1128,8 +1225,8 @@ export function MessagesView({
                         )}
                         {unread > 0 && (
                           <span
-                            className={`shrink-0 min-w-[20px] h-5 px-1.5 rounded-full text-white text-[11px] font-bold flex items-center justify-center tabular-nums ${
-                              isMuted ? 'bg-slate-400 dark:bg-slate-600' : 'bg-[#FF5C35]'
+                            className={`shrink-0 min-w-[20px] h-5 px-1.5 rounded-full text-white text-[11px] font-bold flex items-center justify-center tabular-nums shadow-xs ${
+                              isMuted ? 'bg-slate-400 dark:bg-slate-600' : 'bg-[#FF5A36]'
                             }`}
                           >
                             {unread}
@@ -1146,7 +1243,7 @@ export function MessagesView({
                       onClick={(e) => void handleTogglePref(conv.id, 'isPinned', e)}
                       aria-label={isPinned ? 'Unpin conversation' : 'Pin conversation'}
                       title={isPinned ? 'Unpin' : 'Pin'}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#F9632B] hover:bg-slate-900/5 dark:hover:bg-white/10 cursor-pointer"
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-[#FF5A36] hover:bg-slate-900/5 dark:hover:bg-white/10 cursor-pointer"
                     >
                       {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
                     </button>
@@ -1155,7 +1252,7 @@ export function MessagesView({
                       onClick={(e) => void handleTogglePref(conv.id, 'isMuted', e)}
                       aria-label={isMuted ? 'Unmute conversation' : 'Mute conversation'}
                       title={isMuted ? 'Unmute' : 'Mute'}
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#2553FF] hover:bg-slate-900/5 dark:hover:bg-white/10 cursor-pointer"
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-[#1A63F5] hover:bg-slate-900/5 dark:hover:bg-white/10 cursor-pointer"
                     >
                       {isMuted ? (
                         <BellRing className="w-3.5 h-3.5" />
@@ -1173,52 +1270,55 @@ export function MessagesView({
 
       {/* Right Conversation Thread Column */}
       <section
-        className={`md:col-span-7 lg:col-span-8 flex flex-col min-h-0 min-w-0 bg-[#F6F8FC] dark:bg-[#090D16] ${
+        className={`relative md:col-span-7 lg:col-span-8 flex flex-col min-h-0 min-w-0 campus-chat-canvas ${
           activeConversationId ? 'flex' : 'hidden md:flex'
         }`}
       >
         {!activeConv ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
-            <div className="w-16 h-16 rounded-[24px] campus-brand-gradient text-white flex items-center justify-center shadow-lg shadow-indigo-500/25">
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-5">
+            <div className="w-16 h-16 rounded-[24px] campus-brand-gradient text-white flex items-center justify-center shadow-[0_14px_34px_-10px_rgba(255,90,54,0.45)]">
               <MessageSquarePlus className="w-7 h-7" />
             </div>
-            <div className="space-y-1">
-              <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
-                Campus Messages & Groups
+            <div className="space-y-1.5">
+              <h2 className="font-display text-xl font-bold text-slate-950 dark:text-white tracking-tight">
+                Your Campus Conversations
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm leading-relaxed">
-                Select a chat on the left, create a study group, or swipe right on any message to
-                reply inline.
+                Pick a conversation, jump on a free voice or video call, or swipe right on any
+                message to reply inline.
               </p>
             </div>
             <div className="flex items-center justify-center gap-2.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => void openNewChatModal()}
-                className="min-h-[42px] px-5 py-2 rounded-2xl campus-btn-primary text-xs font-semibold cursor-pointer"
+                className="min-h-[44px] px-5 py-2 rounded-full campus-btn-primary text-xs font-semibold cursor-pointer"
               >
-                New direct message
+                New message
               </button>
               <button
                 type="button"
                 onClick={() => void openCreateGroupModal()}
-                className="min-h-[42px] px-4 py-2 rounded-2xl bg-white dark:bg-[#151C2E] border border-slate-900/10 dark:border-white/12 hover:border-[#FF5C35]/50 text-[#0F172A] dark:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-full bg-white dark:bg-[#151D2F] border border-slate-900/10 dark:border-white/12 hover:border-[#FF5A36]/50 text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Users className="w-4 h-4 text-[#FF5C35]" />
+                <Users className="w-4 h-4 text-[#FF5A36]" />
                 <span>Create group</span>
               </button>
             </div>
           </div>
         ) : (
           <>
-            {/* Thread Header */}
-            <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-slate-900/[0.06] dark:border-white/[0.08] bg-white/92 dark:bg-[#101522]/92 backdrop-blur-xl flex items-center justify-between gap-2 shrink-0">
+            {/* Floating Glass Thread Header */}
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-slate-900/[0.06] dark:border-white/[0.08] bg-white/88 dark:bg-[#0F1523]/88 backdrop-blur-2xl flex items-center justify-between gap-2 shrink-0 z-10">
               <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <button
                   type="button"
-                  onClick={() => onSelectConversation(null)}
+                  onClick={() => {
+                    hapticTap('light');
+                    onSelectConversation(null);
+                  }}
                   aria-label="Back to inbox"
-                  className="md:hidden min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="md:hidden min-h-[42px] min-w-[42px] rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all cursor-pointer shrink-0"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
@@ -1250,18 +1350,18 @@ export function MessagesView({
                       />
                     )}
                     {!isGroupConv && isPeerOnline && (
-                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#121722]" />
+                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#0F1523]" />
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#121417] dark:text-white truncate group-hover:text-[#2553FF] dark:group-hover:text-[#6E92FF] transition-colors">
+                    <p className="text-[14.5px] font-bold text-slate-950 dark:text-white truncate group-hover:text-[#1A63F5] dark:group-hover:text-blue-400 transition-colors leading-snug">
                       {isGroupConv
                         ? activeConv.groupName || 'Group Chat'
                         : peerProfile?.displayName || 'Student'}
                     </p>
-                    <p className="text-[11px] truncate">
+                    <p className="text-[11.5px] truncate leading-tight">
                       {peerTypingName ? (
-                        <span className="text-[#2553FF] dark:text-[#6E92FF] font-medium">
+                        <span className="text-[#1A63F5] dark:text-blue-400 font-semibold">
                           {isGroupConv
                             ? `${peerTypingName.split(' ')[0]} is typing...`
                             : 'typing...'}
@@ -1286,27 +1386,33 @@ export function MessagesView({
               </div>
 
               {/* Group Info OR 1-to-1 Audio & Video Call, Pin & Mute Thread Controls */}
-              <div className="relative flex items-center gap-1 shrink-0">
+              <div className="relative flex items-center gap-1.5 shrink-0">
                 {isGroupConv ? (
                   <>
                     <button
                       type="button"
-                      onClick={() => setGroupInviteOpen(true)}
+                      onClick={() => {
+                        hapticTap('light');
+                        setGroupInviteOpen(true);
+                      }}
                       title="Share group invite link"
                       aria-label="Share group invite link"
-                      className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#2553FF]/10 dark:bg-[#4B74FF]/15 hover:bg-[#2553FF]/18 dark:hover:bg-[#4B74FF]/25 text-[#2553FF] dark:text-[#6E92FF] transition-colors active:scale-95 cursor-pointer"
+                      className="min-h-[38px] min-w-[38px] px-3 rounded-full flex items-center justify-center gap-1.5 bg-[#1A63F5]/10 dark:bg-blue-500/15 hover:bg-[#1A63F5]/18 dark:hover:bg-blue-500/25 text-[#1A63F5] dark:text-blue-400 transition-all active:scale-95 cursor-pointer"
                     >
                       <Link2 className="w-4 h-4" />
                       <span className="hidden sm:inline text-xs font-semibold">Invite</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => void openGroupInfoModal()}
+                      onClick={() => {
+                        hapticTap('light');
+                        void openGroupInfoModal();
+                      }}
                       title="View group members & settings"
                       aria-label="Group members and info"
-                      className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#F3F1EA] dark:bg-[#1A2233] hover:bg-[#E9E5DA] dark:hover:bg-[#232D43] text-[#121417] dark:text-white transition-colors active:scale-95 cursor-pointer"
+                      className="min-h-[38px] min-w-[38px] px-3 rounded-full flex items-center justify-center gap-1.5 bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-900 dark:text-white transition-all active:scale-95 cursor-pointer"
                     >
-                      <Users className="w-4 h-4 text-[#F9632B]" />
+                      <Users className="w-4 h-4 text-[#FF5A36]" />
                       <span className="hidden sm:inline text-xs font-semibold">Members</span>
                     </button>
                   </>
@@ -1316,37 +1422,39 @@ export function MessagesView({
                       <button
                         type="button"
                         disabled={Boolean(activeCall)}
-                        onClick={() =>
+                        onClick={() => {
+                          hapticTap('medium');
                           void startCall({
                             conversationId: activeConv.id,
                             peerId,
                             peerName: peerProfile?.displayName || 'Student',
                             peerAvatarUrl: peerProfile?.avatarUrl || '',
                             callType: 'audio',
-                          })
-                        }
+                          });
+                        }}
                         title={activeCall ? 'Call already in progress' : 'Start free audio call'}
                         aria-label={`Audio call ${peerProfile?.displayName || 'student'}`}
-                        className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#2553FF]/10 hover:bg-[#2553FF]/18 text-[#2553FF] dark:text-[#7898FF] disabled:opacity-40 transition-colors cursor-pointer"
+                        className="w-10 h-10 sm:w-auto sm:px-3.5 rounded-full flex items-center justify-center gap-1.5 bg-[#1A63F5]/10 hover:bg-[#1A63F5]/18 text-[#1A63F5] dark:text-blue-400 disabled:opacity-40 transition-all active:scale-95 cursor-pointer"
                       >
                         <Phone className="w-4 h-4" />
-                        <span className="hidden xl:inline text-xs font-semibold">Audio</span>
+                        <span className="hidden xl:inline text-xs font-semibold">Call</span>
                       </button>
                       <button
                         type="button"
                         disabled={Boolean(activeCall)}
-                        onClick={() =>
+                        onClick={() => {
+                          hapticTap('medium');
                           void startCall({
                             conversationId: activeConv.id,
                             peerId,
                             peerName: peerProfile?.displayName || 'Student',
                             peerAvatarUrl: peerProfile?.avatarUrl || '',
                             callType: 'video',
-                          })
-                        }
+                          });
+                        }}
                         title={activeCall ? 'Call already in progress' : 'Start free video call'}
                         aria-label={`Video call ${peerProfile?.displayName || 'student'}`}
-                        className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#F9632B]/12 hover:bg-[#F9632B]/20 text-[#D94A18] dark:text-[#FF8A5C] disabled:opacity-40 transition-colors cursor-pointer"
+                        className="w-10 h-10 sm:w-auto sm:px-3.5 rounded-full flex items-center justify-center gap-1.5 bg-[#FF5A36]/12 hover:bg-[#FF5A36]/20 text-[#E54522] dark:text-[#FF8566] disabled:opacity-40 transition-all active:scale-95 cursor-pointer"
                       >
                         <Video className="w-4 h-4" />
                         <span className="hidden xl:inline text-xs font-semibold">Video</span>
@@ -1358,10 +1466,10 @@ export function MessagesView({
                   type="button"
                   onClick={() => void handleTogglePref(activeConv.id, 'isPinned')}
                   aria-label={activePref?.isPinned ? 'Unpin conversation' : 'Pin conversation'}
-                  className={`hidden sm:flex min-h-[36px] min-w-[36px] rounded-xl items-center justify-center transition-colors cursor-pointer ${
+                  className={`hidden sm:flex w-9 h-9 rounded-full items-center justify-center transition-colors cursor-pointer ${
                     activePref?.isPinned
-                      ? 'bg-[#F9632B]/12 text-[#F9632B]'
-                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      ? 'bg-[#FF5A36]/12 text-[#FF5A36]'
+                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10'
                   }`}
                 >
                   <Pin className="w-4 h-4" />
@@ -1370,10 +1478,10 @@ export function MessagesView({
                   type="button"
                   onClick={() => void handleTogglePref(activeConv.id, 'isMuted')}
                   aria-label={activePref?.isMuted ? 'Unmute conversation' : 'Mute conversation'}
-                  className={`hidden sm:flex min-h-[36px] min-w-[36px] rounded-xl items-center justify-center transition-colors cursor-pointer ${
+                  className={`hidden sm:flex w-9 h-9 rounded-full items-center justify-center transition-colors cursor-pointer ${
                     activePref?.isMuted
-                      ? 'bg-slate-900/10 dark:bg-white/10 text-[#121417] dark:text-white'
-                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      ? 'bg-slate-900/10 dark:bg-white/12 text-slate-900 dark:text-white'
+                      : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10'
                   }`}
                 >
                   {activePref?.isMuted ? (
@@ -1387,22 +1495,22 @@ export function MessagesView({
                   type="button"
                   onClick={() => setHeaderMenuOpen((o) => !o)}
                   aria-label="Conversation options"
-                  className="sm:hidden min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="sm:hidden w-10 h-10 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
                 >
                   <MoreHorizontal className="w-5 h-5" />
                 </button>
 
                 {headerMenuOpen && (
-                  <div className="sm:hidden absolute right-0 top-11 z-30 w-48 rounded-2xl bg-white dark:bg-[#171E2C] border border-slate-900/10 dark:border-white/12 shadow-xl p-1.5 space-y-1">
+                  <div className="sm:hidden absolute right-0 top-12 z-30 w-48 rounded-2xl bg-white dark:bg-[#171E2E] border border-slate-900/10 dark:border-white/12 shadow-xl p-1.5 space-y-1">
                     <button
                       type="button"
                       onClick={() => {
                         setHeaderMenuOpen(false);
                         void handleTogglePref(activeConv.id, 'isPinned');
                       }}
-                      className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-medium flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-white/8"
                     >
-                      <Pin className="w-3.5 h-3.5 text-[#F9632B]" />
+                      <Pin className="w-3.5 h-3.5 text-[#FF5A36]" />
                       <span>{activePref?.isPinned ? 'Unpin chat' : 'Pin chat'}</span>
                     </button>
                     <button
@@ -1411,10 +1519,10 @@ export function MessagesView({
                         setHeaderMenuOpen(false);
                         void handleTogglePref(activeConv.id, 'isMuted');
                       }}
-                      className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-medium flex items-center gap-2 hover:bg-slate-100 dark:hover:bg-white/8"
                     >
                       {activePref?.isMuted ? (
-                        <BellRing className="w-3.5 h-3.5 text-[#2553FF]" />
+                        <BellRing className="w-3.5 h-3.5 text-[#1A63F5]" />
                       ) : (
                         <BellOff className="w-3.5 h-3.5 text-slate-500" />
                       )}
@@ -1428,6 +1536,7 @@ export function MessagesView({
             {/* Messages Scroll Region */}
             <div
               ref={scrollContainerRef}
+              onScroll={handleThreadScroll}
               onClick={() => {
                 setActiveActionMsgId(null);
                 setHeaderMenuOpen(false);
@@ -1440,7 +1549,7 @@ export function MessagesView({
                     type="button"
                     disabled={loadingOlder}
                     onClick={handleLoadOlder}
-                    className="px-3.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#141A26] text-slate-600 dark:text-slate-300 hover:border-[#2553FF]/40 transition-colors cursor-pointer"
+                    className="px-4 py-1.5 text-xs font-semibold rounded-full border border-slate-900/10 dark:border-white/10 bg-white/90 dark:bg-[#151D2F]/90 backdrop-blur-md text-slate-600 dark:text-slate-300 hover:border-[#1A63F5]/45 transition-colors cursor-pointer"
                   >
                     {loadingOlder ? 'Loading older messages...' : 'Load older messages'}
                   </button>
@@ -1527,12 +1636,12 @@ export function MessagesView({
                       nextDate.getTime() - curDate.getTime() < 5 * 60 * 1000;
 
                     const bubbleRadii = isMine
-                      ? `${samePrevSender ? 'rounded-tr-md' : 'rounded-tr-2xl'} ${
-                          sameNextSender ? 'rounded-br-md' : 'rounded-br-sm'
-                        } rounded-l-2xl`
-                      : `${samePrevSender ? 'rounded-tl-md' : 'rounded-tl-2xl'} ${
-                          sameNextSender ? 'rounded-bl-md' : 'rounded-bl-sm'
-                        } rounded-r-2xl`;
+                      ? `${samePrevSender ? 'rounded-tr-[6px]' : 'rounded-tr-[20px]'} ${
+                          sameNextSender ? 'rounded-br-[6px]' : 'rounded-br-[5px]'
+                        } rounded-l-[20px]`
+                      : `${samePrevSender ? 'rounded-tl-[6px]' : 'rounded-tl-[20px]'} ${
+                          sameNextSender ? 'rounded-bl-[6px]' : 'rounded-bl-[5px]'
+                        } rounded-r-[20px]`;
 
                     const reactionEntries = Object.entries(msg.reactions || {});
                     const groupedReactions = reactionEntries.reduce<
@@ -1558,7 +1667,7 @@ export function MessagesView({
                       <React.Fragment key={msg.id}>
                         {showDateSep && (
                           <div className="flex items-center justify-center py-3">
-                            <span className="px-3 py-1 rounded-full bg-[#EAE7DF]/90 dark:bg-[#182030] text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            <span className="px-3 py-1 rounded-full bg-white/85 dark:bg-[#151D2F]/85 backdrop-blur-md border border-slate-900/[0.05] dark:border-white/[0.07] shadow-xs text-[11px] font-medium text-slate-500 dark:text-slate-400">
                               {getDateSeparatorLabel(msg.createdAt)}
                             </span>
                           </div>
@@ -1573,7 +1682,7 @@ export function MessagesView({
                           className={`group relative flex flex-col rounded-2xl transition-colors ${
                             isMine ? 'items-end' : 'items-start'
                           } ${samePrevSender ? 'mt-0.5' : 'mt-3'} ${
-                            isHighlighted ? 'bg-[#F9632B]/12 py-1 -mx-1.5 px-1.5' : ''
+                            isHighlighted ? 'bg-[#FF5A36]/12 py-1 -mx-1.5 px-1.5' : ''
                           }`}
                         >
                           {/* Instagram-Style Right-Swipe Reply Indicator */}
@@ -1586,7 +1695,7 @@ export function MessagesView({
                               }}
                               className={`pointer-events-none absolute left-1 top-1/2 z-10 w-8 h-8 rounded-full flex items-center justify-center shadow-md transition-colors ${
                                 swipeReady
-                                  ? 'bg-[#F9632B] text-white'
+                                  ? 'bg-[#FF5A36] text-white'
                                   : 'bg-white dark:bg-[#1B2436] text-slate-500 dark:text-slate-300 border border-slate-900/10 dark:border-white/12'
                               }`}
                             >
@@ -1653,14 +1762,14 @@ export function MessagesView({
                                     e.preventDefault();
                                     void handleSaveEdit(msg.id);
                                   }}
-                                  className="flex items-center gap-1.5 bg-white dark:bg-[#161E2E] border border-[#2553FF] rounded-2xl p-2 shadow-sm"
+                                  className="flex items-center gap-1.5 bg-white dark:bg-[#161E2E] border border-[#1A63F5] rounded-2xl p-2 shadow-sm"
                                 >
                                   <input
                                     type="text"
                                     value={editingText}
                                     onChange={(e) => setEditingText(e.target.value)}
                                     autoFocus
-                                    className="min-w-[180px] flex-1 bg-transparent text-sm text-[#121417] dark:text-white focus:outline-none px-1.5"
+                                    className="min-w-[180px] flex-1 bg-transparent text-sm text-slate-950 dark:text-white focus:outline-none px-1.5"
                                   />
                                   <button
                                     type="button"
@@ -1675,34 +1784,27 @@ export function MessagesView({
                                   <button
                                     type="submit"
                                     disabled={savingEdit || !editingText.trim()}
-                                    className="px-2.5 py-1 rounded-lg bg-[#2553FF] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                                    className="px-3 py-1 rounded-full bg-[#1A63F5] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                                   >
                                     Save
                                   </button>
                                 </form>
                               ) : (
                                 <div
-                                  onClick={(e) => {
-                                    if (justSwipedRef.current) return;
-                                    if (msg.isDeleted || msg.pending) return;
-                                    e.stopPropagation();
-                                    setActiveActionMsgId((prevId) =>
-                                      prevId === msg.id ? null : msg.id,
-                                    );
-                                  }}
-                                  className={`px-3.5 py-2.5 text-sm space-y-2 break-words transition-colors ${bubbleRadii} ${
+                                  onClick={(e) => handleMessageBubbleTap(msg, e)}
+                                  className={`px-3.5 py-2.5 text-[14.5px] sm:text-sm space-y-2 break-words transition-all select-text ${bubbleRadii} ${
                                     msg.isDeleted
                                       ? 'bg-transparent border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 italic'
                                       : isMine
-                                        ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/20'
-                                        : 'bg-white dark:bg-[#161D2F] text-[#0F172A] dark:text-slate-100 border border-slate-900/[0.06] dark:border-white/[0.08] shadow-xs'
+                                        ? 'campus-msg-sent text-white'
+                                        : 'bg-white dark:bg-[#161F31] text-slate-950 dark:text-slate-100 border border-slate-900/[0.06] dark:border-white/[0.08] shadow-[0_2px_8px_-4px_rgba(15,23,42,0.08)]'
                                   }`}
                                 >
                                   {msg.isDeleted ? (
                                     <p className="text-xs">This message was deleted</p>
                                   ) : (
                                     <>
-                                      {/* Quoted Reply Context (tap to jump to original message) */}
+                                      {/* Quoted Reply Context (clean tinted inset card — tap to jump) */}
                                       {msg.replyToText && (
                                         <button
                                           type="button"
@@ -1710,20 +1812,27 @@ export function MessagesView({
                                             e.stopPropagation();
                                             if (msg.replyToId) jumpToMessage(msg.replyToId);
                                           }}
-                                          className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs border-l-2 transition-opacity hover:opacity-90 cursor-pointer ${
+                                          className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs transition-opacity hover:opacity-90 cursor-pointer flex items-start gap-2 ${
                                             isMine
-                                              ? 'bg-black/20 border-white/80 text-white/95'
-                                              : 'bg-[#F5F7FB] dark:bg-[#0D1322] border-[#FF5C35] text-slate-600 dark:text-slate-300'
+                                              ? 'bg-black/18 text-white/95'
+                                              : 'bg-slate-100/90 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300'
                                           }`}
                                         >
-                                          {msg.replyToSenderName && (
-                                            <p className="font-semibold text-[11px] opacity-90 truncate">
-                                              {msg.replyToSenderName}
+                                          <CornerUpLeft
+                                            className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
+                                              isMine ? 'text-white/75' : 'text-[#FF5A36]'
+                                            }`}
+                                          />
+                                          <div className="min-w-0 flex-1">
+                                            {msg.replyToSenderName && (
+                                              <p className="font-semibold text-[11px] opacity-90 truncate">
+                                                {msg.replyToSenderName}
+                                              </p>
+                                            )}
+                                            <p className="line-clamp-2 opacity-85">
+                                              {msg.replyToText}
                                             </p>
-                                          )}
-                                          <p className="line-clamp-2 opacity-85">
-                                            {msg.replyToText}
-                                          </p>
+                                          </div>
                                         </button>
                                       )}
 
@@ -1760,14 +1869,14 @@ export function MessagesView({
                                           className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-colors ${
                                             isMine
                                               ? 'bg-white/14 border-white/20 hover:bg-white/20 text-white'
-                                              : 'bg-[#F7F6F2] dark:bg-[#121824] border-slate-900/10 dark:border-white/10 hover:border-[#2553FF]/40 text-[#121417] dark:text-white'
+                                              : 'bg-slate-50 dark:bg-[#101827] border-slate-900/10 dark:border-white/10 hover:border-[#1A63F5]/40 text-slate-950 dark:text-white'
                                           }`}
                                         >
                                           <div
                                             className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
                                               isMine
                                                 ? 'bg-white/18'
-                                                : 'bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF]'
+                                                : 'bg-[#1A63F5]/10 dark:bg-blue-500/15 text-[#1A63F5] dark:text-blue-400'
                                             }`}
                                           >
                                             <FileText className="w-4 h-4" />
@@ -1809,7 +1918,7 @@ export function MessagesView({
                                           className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border text-xs transition-colors ${
                                             isMine
                                               ? 'bg-black/16 border-white/20 hover:bg-black/25 text-white'
-                                              : 'bg-[#F7F6F2] dark:bg-[#121824] border-slate-900/10 dark:border-white/10 hover:border-[#2553FF]/40 text-[#121417] dark:text-white'
+                                              : 'bg-slate-50 dark:bg-[#101827] border-slate-900/10 dark:border-white/10 hover:border-[#1A63F5]/40 text-slate-950 dark:text-white'
                                           }`}
                                         >
                                           <div className="min-w-0">
@@ -1845,10 +1954,10 @@ export function MessagesView({
                                         e.stopPropagation();
                                         void handleReact(msg, emoji);
                                       }}
-                                      className={`px-1.5 py-0.5 rounded-full text-xs border shadow-xs flex items-center gap-0.5 cursor-pointer transition-transform active:scale-95 ${
+                                      className={`px-2 py-0.5 rounded-full text-xs border shadow-xs flex items-center gap-0.5 cursor-pointer transition-transform active:scale-95 ${
                                         info.mine
-                                          ? 'bg-[#EEF2FF] dark:bg-[#1A2542] border-[#2553FF]/40 text-[#2553FF] dark:text-[#6E92FF]'
-                                          : 'bg-white dark:bg-[#161E2E] border-slate-900/10 dark:border-white/12 text-slate-700 dark:text-slate-200'
+                                          ? 'bg-[#1A63F5]/10 dark:bg-blue-500/20 border-[#1A63F5]/40 text-[#1A63F5] dark:text-blue-300'
+                                          : 'bg-white dark:bg-[#182134] border-slate-900/10 dark:border-white/12 text-slate-700 dark:text-slate-200'
                                       }`}
                                     >
                                       <span>{emoji}</span>
@@ -1878,7 +1987,7 @@ export function MessagesView({
                                   onClick={() => triggerReplyForMessage(msg, senderName)}
                                   aria-label="Reply to message"
                                   title="Reply"
-                                  className="w-7 h-7 rounded-lg bg-white dark:bg-[#171E2C] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#2553FF] cursor-pointer"
+                                  className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#1A63F5] cursor-pointer shadow-xs"
                                 >
                                   <CornerUpLeft className="w-3.5 h-3.5" />
                                 </button>
@@ -1891,7 +2000,7 @@ export function MessagesView({
                                   }
                                   aria-label="React to message"
                                   title="React"
-                                  className="w-7 h-7 rounded-lg bg-white dark:bg-[#171E2C] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#F9632B] cursor-pointer"
+                                  className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#FF5A36] cursor-pointer shadow-xs"
                                 >
                                   <Smile className="w-3.5 h-3.5" />
                                 </button>
@@ -1905,7 +2014,7 @@ export function MessagesView({
                                     }}
                                     aria-label="Edit message"
                                     title="Edit"
-                                    className="w-7 h-7 rounded-lg bg-white dark:bg-[#171E2C] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white cursor-pointer"
+                                    className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-slate-950 dark:hover:text-white cursor-pointer shadow-xs"
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>
@@ -1916,7 +2025,7 @@ export function MessagesView({
                                     onClick={() => void handleDeleteMessage(msg.id)}
                                     aria-label="Delete message"
                                     title="Delete"
-                                    className="w-7 h-7 rounded-lg bg-white dark:bg-[#171E2C] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-rose-600 cursor-pointer"
+                                    className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-rose-600 cursor-pointer shadow-xs"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1938,7 +2047,7 @@ export function MessagesView({
                                   key={emoji}
                                   type="button"
                                   onClick={() => void handleReact(msg, emoji)}
-                                  className="w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-base flex items-center justify-center transition-transform hover:scale-115 active:scale-95 cursor-pointer"
+                                  className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-base flex items-center justify-center transition-transform hover:scale-125 active:scale-95 cursor-pointer"
                                 >
                                   {emoji}
                                 </button>
@@ -1989,7 +2098,7 @@ export function MessagesView({
                                 </button>
                               ) : (
                                 <>
-                                  <span>
+                                  <span className="tabular-nums">
                                     {msg.pending ? 'Sending...' : formatMessageClock(msg.createdAt)}
                                   </span>
                                   {msg.isEdited && !msg.isDeleted && <span>· Edited</span>}
@@ -2004,7 +2113,7 @@ export function MessagesView({
                                       }
                                     >
                                       {isReadByPeer ? (
-                                        <CheckCheck className="w-3.5 h-3.5 text-[#2553FF] dark:text-[#6E92FF]" />
+                                        <CheckCheck className="w-3.5 h-3.5 text-[#1A63F5] dark:text-blue-400" />
                                       ) : (
                                         <Check className="w-3.5 h-3.5" />
                                       )}
@@ -2029,7 +2138,7 @@ export function MessagesView({
                           size="xs"
                         />
                       )}
-                      <div className="px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-white dark:bg-[#192131] border border-slate-900/[0.07] dark:border-white/[0.07] flex items-center gap-1.5">
+                      <div className="px-3.5 py-2.5 rounded-[20px] rounded-bl-[5px] bg-white dark:bg-[#172033] border border-slate-900/[0.06] dark:border-white/[0.08] shadow-xs flex items-center gap-1.5">
                         {isGroupConv && (
                           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mr-1">
                             {peerTypingName.split(' ')[0]}
@@ -2045,28 +2154,43 @@ export function MessagesView({
               )}
             </div>
 
-            {/* Mobile Keyboard-Safe Message Composer */}
+            {/* Floating Scroll-to-Latest Jump Button */}
+            {showScrollBottom && (
+              <button
+                type="button"
+                onClick={scrollToLatest}
+                aria-label="Scroll to latest messages"
+                className="absolute right-4 sm:right-6 bottom-[84px] z-20 w-10 h-10 rounded-full bg-white/95 dark:bg-[#182236]/95 backdrop-blur-xl border border-slate-900/10 dark:border-white/14 shadow-lg text-slate-700 dark:text-slate-100 hover:text-[#1A63F5] dark:hover:text-blue-400 flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+              >
+                <ChevronDown className="w-5 h-5" />
+              </button>
+            )}
+
+            {/* Mobile Keyboard-Safe Floating Glass Message Composer */}
             <form
               onSubmit={handleSend}
-              className="px-3 sm:px-4 pt-2.5 pb-3 border-t border-slate-900/[0.06] dark:border-white/[0.08] bg-white/95 dark:bg-[#101522]/95 backdrop-blur-xl shrink-0 space-y-2"
-              style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }}
+              className="px-2.5 sm:px-4 pt-2 pb-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.08] bg-white/90 dark:bg-[#0F1523]/92 backdrop-blur-2xl shrink-0 space-y-2 z-10"
+              style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom, 0px))' }}
             >
-              {/* Reply Banner Preview */}
+              {/* Reply Banner Preview (clean tinted surface without accent border stripe) */}
               {replyTo && (
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F5F7FB] dark:bg-[#161D2F] border-l-2 border-[#FF5C35]">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-semibold text-[#FF5C35] truncate">
-                      Replying to {replyTo.senderName}
-                    </p>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                      {replyTo.text}
-                    </p>
+                <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-slate-100/90 dark:bg-white/[0.06] border border-slate-900/[0.05] dark:border-white/[0.07]">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <CornerUpLeft className="w-3.5 h-3.5 text-[#FF5A36] mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-[#FF5A36] truncate">
+                        Replying to {replyTo.senderName}
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                        {replyTo.text}
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setReplyTo(null)}
                     aria-label="Cancel reply"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white shrink-0 cursor-pointer"
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:bg-white/10 dark:hover:text-white shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2077,7 +2201,7 @@ export function MessagesView({
               {(pendingImageUrl || pendingFile || uploadingLabel) && (
                 <div className="flex flex-wrap items-center gap-2">
                   {uploadingLabel && (
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF] text-xs font-medium">
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#1A63F5]/10 dark:bg-blue-500/15 text-[#1A63F5] dark:text-blue-400 text-xs font-medium">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       <span>{uploadingLabel}</span>
                     </div>
@@ -2087,21 +2211,21 @@ export function MessagesView({
                       <img
                         src={pendingImageUrl}
                         alt="Pending upload"
-                        className="h-16 w-16 rounded-xl object-cover border border-slate-900/10 dark:border-white/10"
+                        className="h-16 w-16 rounded-2xl object-cover border border-slate-900/10 dark:border-white/10"
                       />
                       <button
                         type="button"
                         onClick={() => setPendingImageUrl('')}
                         aria-label="Remove photo"
-                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#121417] text-white flex items-center justify-center shadow-sm cursor-pointer"
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center shadow-sm cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
                     </div>
                   )}
                   {pendingFile && (
-                    <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F7F6F2] dark:bg-[#182030] border border-slate-900/10 dark:border-white/10 text-xs">
-                      <FileText className="w-4 h-4 text-[#2553FF] shrink-0" />
+                    <div className="inline-flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-100 dark:bg-white/[0.07] border border-slate-900/8 dark:border-white/10 text-xs">
+                      <FileText className="w-4 h-4 text-[#1A63F5] shrink-0" />
                       <span className="max-w-[160px] truncate font-medium">
                         {pendingFile.name}
                       </span>
@@ -2125,16 +2249,17 @@ export function MessagesView({
 
               {/* Quick Emoji Picker Drawer */}
               {emojiOpen && (
-                <div className="p-2 rounded-2xl bg-[#F7F6F2] dark:bg-[#182030] border border-slate-900/8 dark:border-white/10 grid grid-cols-8 gap-1">
+                <div className="p-2 rounded-2xl bg-slate-100/90 dark:bg-[#151D2F] border border-slate-900/6 dark:border-white/10 grid grid-cols-8 gap-1">
                   {COMPOSER_EMOJIS.map((emoji) => (
                     <button
                       key={emoji}
                       type="button"
                       onClick={() => {
+                        hapticTap('light');
                         setDraft((prev) => `${prev}${emoji}`);
                         textareaRef.current?.focus();
                       }}
-                      className="h-9 rounded-xl hover:bg-white dark:hover:bg-[#232D42] text-lg flex items-center justify-center transition-transform active:scale-90 cursor-pointer"
+                      className="h-9 rounded-xl hover:bg-white dark:hover:bg-white/10 text-lg flex items-center justify-center transition-transform active:scale-90 cursor-pointer"
                     >
                       {emoji}
                     </button>
@@ -2142,62 +2267,25 @@ export function MessagesView({
                 </div>
               )}
 
-              {/* Input Bar */}
+              {/* Sculpted Native Pill Composer Bar */}
               <div className="flex items-end gap-1.5 sm:gap-2">
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex-1 min-w-0 relative flex items-end gap-1 px-1.5 py-1 rounded-[26px] border border-slate-900/[0.09] dark:border-white/[0.11] bg-slate-100/80 dark:bg-[#141C2E] focus-within:bg-white dark:focus-within:bg-[#172136] focus-within:border-[#1A63F5]/45 focus-within:ring-2 focus-within:ring-[#1A63F5]/15 transition-all">
                   <button
                     type="button"
-                    onClick={() => setEmojiOpen((o) => !o)}
+                    onClick={() => {
+                      hapticTap('light');
+                      setEmojiOpen((o) => !o);
+                    }}
                     aria-label="Toggle emoji picker"
-                    className={`min-h-[42px] min-w-[38px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                       emojiOpen
-                        ? 'bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF]'
-                        : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        ? 'bg-[#1A63F5]/12 text-[#1A63F5] dark:text-blue-400'
+                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
                     }`}
                   >
                     <Smile className="w-5 h-5" />
                   </button>
 
-                  <label
-                    aria-label="Upload photo"
-                    title="Send photo"
-                    className="min-h-[42px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <ImageIcon className="w-5 h-5" />
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      disabled={Boolean(uploadingLabel)}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (file) void handleImageUpload(file);
-                      }}
-                    />
-                  </label>
-
-                  <label
-                    aria-label="Attach file"
-                    title="Attach file (PDF, notes, zip)"
-                    className="min-h-[42px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <Paperclip className="w-5 h-5" />
-                    <input
-                      type="file"
-                      accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.zip,image/*"
-                      className="hidden"
-                      disabled={Boolean(uploadingLabel)}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (file) void handleFileUpload(file);
-                      }}
-                    />
-                  </label>
-                </div>
-
-                <div className="flex-1 min-w-0 relative">
                   <textarea
                     ref={(el) => {
                       textareaRef.current = el;
@@ -2208,6 +2296,8 @@ export function MessagesView({
                     onChange={(e) => {
                       msgMention.handleChange(e);
                       broadcastTyping(e.target.value.trim().length > 0);
+                      e.target.style.height = 'auto';
+                      e.target.style.height = `${Math.min(e.target.scrollHeight, 116)}px`;
                     }}
                     onClick={msgMention.handleSelectOrClick}
                     onKeyUp={msgMention.handleSelectOrClick}
@@ -2220,11 +2310,52 @@ export function MessagesView({
                     }}
                     placeholder={
                       isGroupConv
-                        ? 'Message the group... (type @ to mention)'
-                        : 'Write a message... (type @ to mention)'
+                        ? 'Message the group...'
+                        : 'Message...'
                     }
-                    className="w-full min-h-[42px] max-h-[116px] px-4 py-2.5 text-[16px] sm:text-sm rounded-2xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] text-[#0F172A] dark:text-white resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
+                    className="w-full min-h-[36px] max-h-[116px] py-2 px-1 text-[16px] sm:text-sm bg-transparent text-slate-950 dark:text-white placeholder:text-slate-400 resize-none focus:outline-none leading-snug"
                   />
+
+                  <div className="flex items-center shrink-0">
+                    <label
+                      aria-label="Upload photo"
+                      title="Send photo"
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    >
+                      <ImageIcon className="w-5 h-5" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={Boolean(uploadingLabel)}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (file) void handleImageUpload(file);
+                        }}
+                      />
+                    </label>
+
+                    <label
+                      aria-label="Attach file"
+                      title="Attach file (PDF, notes, zip)"
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                    >
+                      <Paperclip className="w-[18px] h-[18px]" />
+                      <input
+                        type="file"
+                        accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.zip,image/*"
+                        className="hidden"
+                        disabled={Boolean(uploadingLabel)}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (file) void handleFileUpload(file);
+                        }}
+                      />
+                    </label>
+                  </div>
+
                   <MentionAutocomplete
                     range={msgMention.range}
                     currentUid={profile.uid}
@@ -2245,9 +2376,9 @@ export function MessagesView({
                     (!draft.trim() && !pendingImageUrl.trim() && !pendingFile)
                   }
                   aria-label="Send message"
-                  className="min-h-[42px] min-w-[44px] px-3.5 rounded-2xl campus-btn-primary font-semibold flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"
+                  className="w-11 h-11 rounded-full campus-btn-primary flex items-center justify-center shrink-0 disabled:opacity-40 active:scale-95 transition-all cursor-pointer"
                 >
-                  <Send className="w-4 h-4" />
+                  <Send className="w-4 h-4 translate-x-[0.5px]" />
                 </button>
               </div>
             </form>
@@ -2277,16 +2408,16 @@ export function MessagesView({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md bg-white dark:bg-[#131822] border border-slate-900/10 dark:border-white/12 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[82dvh] flex flex-col animate-sheet-up pb-safe"
+              className="w-full sm:max-w-md bg-white dark:bg-[#111827] border border-slate-900/10 dark:border-white/12 rounded-t-[30px] sm:rounded-[30px] p-5 space-y-4 max-h-[82dvh] flex flex-col animate-sheet-up pb-safe"
             >
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
+                <h3 className="font-display text-base font-bold text-slate-950 dark:text-white">
                   New direct message
                 </h3>
                 <button
                   type="button"
                   onClick={() => setNewChatOpen(false)}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2294,14 +2425,14 @@ export function MessagesView({
               <button
                 type="button"
                 onClick={() => void openCreateGroupModal()}
-                className="w-full p-2.5 rounded-2xl bg-[#FFF4EE] dark:bg-[#2A1A14] border border-[#F9632B]/25 hover:border-[#F9632B]/50 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                className="w-full p-3 rounded-2xl bg-[#FF5A36]/[0.08] dark:bg-[#FF5A36]/[0.14] border border-[#FF5A36]/20 hover:border-[#FF5A36]/45 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-[#F9632B] text-white flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-full campus-btn-warm text-white flex items-center justify-center shrink-0">
                     <Users className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#121417] dark:text-white">
+                    <p className="text-sm font-semibold text-slate-950 dark:text-white">
                       Create a group chat
                     </p>
                     <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
@@ -2309,7 +2440,7 @@ export function MessagesView({
                     </p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold text-[#D94A18] dark:text-[#FF8A5C] shrink-0">
+                <span className="text-xs font-semibold text-[#E54522] dark:text-[#FF8566] shrink-0">
                   Start
                 </span>
               </button>
@@ -2320,10 +2451,10 @@ export function MessagesView({
                 onChange={(e) => setDirectoryFilter(e.target.value)}
                 placeholder="Find a student by name or @handle..."
                 autoFocus
-                className="w-full min-h-[42px] px-3.5 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F7F6F2] dark:bg-[#0B0E14] text-[#121417] dark:text-white focus:outline-none focus:border-[#2553FF]"
+                className="w-full min-h-[42px] px-4 py-2 text-[16px] sm:text-sm rounded-full border border-slate-900/10 dark:border-white/12 bg-slate-100/80 dark:bg-[#0B101D] text-slate-950 dark:text-white focus:outline-none focus:border-[#1A63F5]"
               />
               {chatError && <p className="text-xs text-rose-600">{chatError}</p>}
-              <div className="flex-1 overflow-y-auto space-y-1.5 min-h-0">
+              <div className="flex-1 overflow-y-auto space-y-1 min-h-0">
                 {directory
                   .filter((u) => {
                     const q = directoryFilter.toLowerCase();
@@ -2349,16 +2480,16 @@ export function MessagesView({
                           );
                         }
                       }}
-                      className="w-full p-2.5 rounded-xl hover:bg-[#F7F6F2] dark:hover:bg-slate-800/70 flex items-center gap-3 text-left cursor-pointer"
+                      className="w-full p-2.5 rounded-2xl hover:bg-slate-100/90 dark:hover:bg-white/[0.06] flex items-center gap-3 text-left transition-colors cursor-pointer"
                     >
                       <div className="relative shrink-0">
                         <Avatar src={u.avatarUrl} name={u.displayName} size="sm" />
                         {onlineUserIds.has(u.uid) && (
-                          <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#131822]" />
+                          <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#111827]" />
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#121417] dark:text-white truncate">
+                        <p className="text-sm font-semibold text-slate-950 dark:text-white truncate">
                           {u.displayName}
                         </p>
                         <p className="text-xs text-slate-500 truncate">
