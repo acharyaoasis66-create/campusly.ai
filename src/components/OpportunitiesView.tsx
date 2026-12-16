@@ -1,23 +1,80 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Bookmark,
   Briefcase,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Plus,
+  RefreshCw,
   Search,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isSafeUrl, OPPORTUNITY_CATEGORIES } from '../lib/constants';
 import {
   createOpportunity,
+  fetchOpportunitySyncOverview,
   removeSavedOpportunity,
+  setOpportunitySyncEnabled,
   subscribeOpportunities,
   subscribeSavedOpportunities,
+  triggerManualUnstopSync,
   upsertSavedOpportunity,
 } from '../services/campuslyService';
-import type { Opportunity, OpportunityCategory, SavedOpportunityRecord } from '../types/campusly';
+import type {
+  Opportunity,
+  OpportunityCategory,
+  OpportunitySyncConfig,
+  OpportunitySyncRun,
+  SavedOpportunityRecord,
+  TimestampValue,
+} from '../types/campusly';
+
+function formatShortDate(value: TimestampValue | undefined): string {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatDateTime(value: TimestampValue | undefined): string {
+  if (!value) return 'Never';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Never';
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function isOpportunityExpired(opp: Opportunity): boolean {
+  if (opp.status === 'expired' || opp.status === 'unavailable') return true;
+  if (opp.deadlineAt) {
+    const ms = Date.parse(String(opp.deadlineAt));
+    if (!Number.isNaN(ms) && ms < Date.now()) return true;
+  }
+  return false;
+}
+
+function formatWorkMode(opp: Opportunity): string {
+  if (opp.workMode === 'online') return 'Online';
+  if (opp.workMode === 'offline') return 'In-person';
+  if (opp.workMode === 'hybrid') return 'Hybrid';
+  return opp.isRemote ? 'Remote' : '';
+}
+
+function formatParticipation(type: Opportunity['participationType']): string {
+  if (type === 'individual') return 'Individual';
+  if (type === 'team') return 'Team';
+  if (type === 'both') return 'Individual or Team';
+  return '';
+}
 
 export function OpportunitiesView() {
   const { profile } = useAuth();
@@ -27,10 +84,22 @@ export function OpportunitiesView() {
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [trackerTab, setTrackerTab] = useState<'browse' | 'tracker'>('browse');
   const [createOpen, setCreateOpen] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // Admin-only Unstop sync state (only loaded when profile.isAdmin is true)
+  const [adminPanelOpen, setAdminPanelOpen] = useState(false);
+  const [syncConfig, setSyncConfig] = useState<OpportunitySyncConfig | null>(null);
+  const [syncRuns, setSyncRuns] = useState<OpportunitySyncRun[]>([]);
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [syncTriggering, setSyncTriggering] = useState(false);
+  const [syncToggling, setSyncToggling] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [expandedRunErrors, setExpandedRunErrors] = useState<Record<string, boolean>>({});
 
   const [form, setForm] = useState({
     title: '',
@@ -54,21 +123,95 @@ export function OpportunitiesView() {
     };
   }, [profile]);
 
+  const loadSyncOverview = useCallback(async () => {
+    if (!profile?.isAdmin) return;
+    setSyncLoading(true);
+    setSyncError(null);
+    try {
+      const overview = await fetchOpportunitySyncOverview();
+      setSyncConfig(overview.config);
+      setSyncRuns(overview.runs);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Unable to load sync status.');
+    } finally {
+      setSyncLoading(false);
+    }
+  }, [profile?.isAdmin]);
+
+  useEffect(() => {
+    if (profile?.isAdmin && adminPanelOpen) {
+      void loadSyncOverview();
+    }
+  }, [profile?.isAdmin, adminPanelOpen, loadSyncOverview]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return opportunities.filter((o) => {
+      if (o.isSampleListing) return false;
+      const expired = isOpportunityExpired(o);
+      if (trackerTab === 'tracker') {
+        if (!savedMap[o.id]) return false;
+      } else if (expired) {
+        // Keep active listings clean by hiding expired/unavailable listings from default browse
+        return false;
+      }
+      if (categoryFilter !== 'all' && o.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        o.title.toLowerCase().includes(q) ||
+        o.organization.toLowerCase().includes(q) ||
+        o.description.toLowerCase().includes(q) ||
+        o.location.toLowerCase().includes(q) ||
+        o.eligibility.toLowerCase().includes(q) ||
+        (o.rewardText || '').toLowerCase().includes(q) ||
+        (o.source === 'unstop' && 'unstop'.includes(q)) ||
+        (o.skills || []).some((skill) => skill.toLowerCase().includes(q))
+      );
+    });
+  }, [opportunities, savedMap, trackerTab, categoryFilter, search]);
+
   if (!profile) return null;
 
-  const filtered = opportunities.filter((o) => {
-    if (o.isSampleListing) return false;
-    if (trackerTab === 'tracker' && !savedMap[o.id]) return false;
-    if (categoryFilter !== 'all' && o.category !== categoryFilter) return false;
-    const q = search.toLowerCase();
-    return (
-      !q ||
-      o.title.toLowerCase().includes(q) ||
-      o.organization.toLowerCase().includes(q) ||
-      o.description.toLowerCase().includes(q) ||
-      o.location.toLowerCase().includes(q)
-    );
-  });
+  const latestRun = syncRuns[0] ?? null;
+
+  const handleManualSync = async () => {
+    if (!profile.isAdmin || syncTriggering) return;
+    setSyncTriggering(true);
+    setSyncError(null);
+    setSyncMessage(null);
+    try {
+      const res = await triggerManualUnstopSync();
+      setSyncMessage(
+        `Sync ${res.status}: ${res.discoveredCount} discovered, ${res.insertedCount} added, ${res.updatedCount} updated, ${res.expiredCount} expired${res.failedCount ? `, ${res.failedCount} warnings` : ''}.`,
+      );
+      await loadSyncOverview();
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Unable to run Unstop sync.');
+      await loadSyncOverview().catch(() => {});
+    } finally {
+      setSyncTriggering(false);
+    }
+  };
+
+  const handleToggleAutoSync = async () => {
+    if (!profile.isAdmin || !syncConfig || syncToggling) return;
+    const nextEnabled = !syncConfig.enabled;
+    setSyncToggling(true);
+    setSyncError(null);
+    try {
+      await setOpportunitySyncEnabled(nextEnabled, profile.uid);
+      setSyncConfig((prev) => (prev ? { ...prev, enabled: nextEnabled } : prev));
+      setSyncMessage(
+        nextEnabled
+          ? `Automatic Unstop sync enabled (every ${syncConfig.scheduleHours}h).`
+          : 'Automatic Unstop sync paused.',
+      );
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Unable to update auto-sync setting.');
+    } finally {
+      setSyncToggling(false);
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,15 +253,195 @@ export function OpportunitiesView() {
             Internships, hackathons, scholarships, workshops, and student programs.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="campus-btn-primary min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Share opportunity</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {profile.isAdmin && (
+            <button
+              type="button"
+              onClick={() => setAdminPanelOpen((open) => !open)}
+              className="min-h-[42px] px-3.5 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 border border-slate-900/10 dark:border-white/10 bg-white/90 dark:bg-[#101522] text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 text-indigo-500" />
+              <span>Unstop Sync</span>
+              {adminPanelOpen ? (
+                <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="campus-btn-primary min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Share opportunity</span>
+          </button>
+        </div>
       </div>
+
+      {/* Admin-Only Unstop Sync Controls & Diagnostics */}
+      {profile.isAdmin && adminPanelOpen && (
+        <div className="campus-card rounded-[24px] p-4 sm:p-5 space-y-4 border border-indigo-500/15">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-indigo-500" />
+                <span>Unstop Synchronization Controls (Admin)</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Scheduled backend sync every {syncConfig?.scheduleHours ?? 48} hours · Last
+                successful sync: {formatDateTime(syncConfig?.lastSuccessfulSyncAt)}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={syncToggling || !syncConfig}
+                onClick={handleToggleAutoSync}
+                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                  syncConfig?.enabled
+                    ? 'border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400'
+                    : 'border-slate-900/10 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                Auto-Sync: {syncConfig?.enabled ? 'Enabled' : 'Paused'}
+              </button>
+
+              <button
+                type="button"
+                disabled={syncTriggering}
+                onClick={handleManualSync}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncTriggering ? 'animate-spin' : ''}`} />
+                <span>{syncTriggering ? 'Syncing Unstop...' : 'Sync Unstop Now'}</span>
+              </button>
+            </div>
+          </div>
+
+          {syncMessage && (
+            <p className="text-xs text-emerald-700 dark:text-emerald-400">{syncMessage}</p>
+          )}
+          {syncError && (
+            <p className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{syncError}</span>
+            </p>
+          )}
+
+          {latestRun && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
+              {[
+                { label: 'Discovered', value: latestRun.discoveredCount },
+                { label: 'Added', value: latestRun.insertedCount },
+                { label: 'Updated', value: latestRun.updatedCount },
+                { label: 'Expired', value: latestRun.expiredCount },
+                { label: 'Failed', value: latestRun.failedCount },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-xl px-3 py-2 bg-[#F5F7FB] dark:bg-[#0B0F1A] border border-slate-900/[0.06] dark:border-white/[0.06]"
+                >
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{stat.label}</p>
+                  <p className="font-mono text-base font-bold tabular-nums text-[#0F172A] dark:text-white">
+                    {stat.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-2 pt-1 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Recent Sync Runs
+              </p>
+              <button
+                type="button"
+                disabled={syncLoading}
+                onClick={loadSyncOverview}
+                className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+              >
+                {syncLoading ? 'Refreshing...' : 'Refresh log'}
+              </button>
+            </div>
+
+            {syncRuns.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                No synchronization runs recorded yet. Click Sync Unstop Now to populate listings.
+              </p>
+            ) : (
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                {syncRuns.map((run) => {
+                  const hasErrors = Boolean(run.errorSummary || run.errorDetails.length > 0);
+                  const showErr = Boolean(expandedRunErrors[run.id]);
+                  return (
+                    <div
+                      key={run.id}
+                      className="rounded-xl px-3 py-2 text-xs bg-[#F5F7FB]/80 dark:bg-[#0B0F1A]/80 border border-slate-900/[0.05] dark:border-white/[0.06] space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`font-semibold capitalize ${
+                              run.status === 'completed'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : run.status === 'failed'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {run.status.replace('_', ' ')}
+                          </span>
+                          <span className="text-slate-400">·</span>
+                          <span className="capitalize text-slate-600 dark:text-slate-300">
+                            {run.triggerType}
+                          </span>
+                          <span className="text-slate-400">·</span>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {formatDateTime(run.startedAt)}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-400">
+                          +{run.insertedCount} / ~{run.updatedCount} / -{run.expiredCount}
+                          {run.failedCount > 0 ? ` (${run.failedCount} err)` : ''}
+                        </span>
+                      </div>
+
+                      {hasErrors && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedRunErrors((prev) => ({ ...prev, [run.id]: !prev[run.id] }))
+                            }
+                            className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                          >
+                            {showErr ? 'Hide error details' : 'View error details'}
+                          </button>
+                          {showErr && (
+                            <div className="mt-1 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400 font-mono">
+                              {run.errorSummary && <p>{run.errorSummary}</p>}
+                              {run.errorDetails.slice(0, 6).map((err, idx) => (
+                                <p key={`${run.id}_${idx}`}>
+                                  [{err.scope}
+                                  {err.itemId ? `#${err.itemId}` : ''}] {err.message}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center p-1 bg-[#EEF1F7] dark:bg-[#101522] rounded-2xl border border-slate-900/[0.05] dark:border-white/[0.07]">
@@ -152,7 +475,7 @@ export function OpportunitiesView() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search role, org, or location..."
+            placeholder="Search role, org, skills, or location..."
             className="w-full min-h-[42px] pl-10 pr-3 py-1.5 text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
           />
         </div>
@@ -202,40 +525,122 @@ export function OpportunitiesView() {
         <div className="space-y-4">
           {filtered.map((opp) => {
             const saved = savedMap[opp.id];
+            const expired = isOpportunityExpired(opp);
+            const workModeLabel = formatWorkMode(opp);
+            const participationLabel = formatParticipation(opp.participationType);
+            const startLabel = formatShortDate(opp.startsAt);
+            const endLabel = formatShortDate(opp.endsAt);
+            const deadlineLabel = opp.deadline || formatShortDate(opp.deadlineAt);
+            const isExpanded = Boolean(expandedIds[opp.id]);
+            const hasLongDesc = opp.description.length > 260;
+            const visibleDescription =
+              hasLongDesc && !isExpanded
+                ? `${opp.description.slice(0, 260).trimEnd()}…`
+                : opp.description;
+            const safeLogoUrl = opp.logoUrl && isSafeUrl(opp.logoUrl) ? opp.logoUrl : '';
+
             return (
               <div
                 key={opp.id}
                 className="campus-card campus-card-interactive rounded-[26px] p-5 sm:p-6 space-y-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      <span className="capitalize font-semibold text-indigo-600 dark:text-indigo-400">
-                        {opp.category.replace('_', ' ')}
-                      </span>{' '}
-                      · {opp.organization} · {opp.location}
-                      {opp.isRemote ? ' (Remote)' : ''} ·{' '}
-                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                        Student Posted
-                      </span>
-                    </p>
-                    <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
-                      {opp.title}
-                    </h3>
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    {safeLogoUrl && (
+                      <img
+                        src={safeLogoUrl}
+                        alt={opp.organization ? `${opp.organization} logo` : opp.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-900/[0.07] p-1 shrink-0 mt-0.5"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <span className="capitalize font-semibold text-indigo-600 dark:text-indigo-400">
+                          {opp.category.replace('_', ' ')}
+                        </span>
+                        {opp.organization ? ` · ${opp.organization}` : ''}
+                        {opp.location ? ` · ${opp.location}` : ''}
+                        {workModeLabel &&
+                        opp.location.toLowerCase() !== workModeLabel.toLowerCase()
+                          ? ` (${workModeLabel})`
+                          : ''}
+                        {' · '}
+                        {opp.source === 'unstop' ? (
+                          <span className="text-slate-600 dark:text-slate-300 font-medium">
+                            Source: Unstop
+                          </span>
+                        ) : (
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                            Student Posted
+                          </span>
+                        )}
+                        {expired && (
+                          <span className="ml-1.5 text-rose-600 dark:text-rose-400 font-semibold">
+                            · {opp.status === 'unavailable' ? 'Unavailable' : 'Expired'}
+                          </span>
+                        )}
+                      </p>
+                      <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
+                        {opp.title}
+                      </h3>
+                    </div>
                   </div>
 
-                  <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                    Deadline: {opp.deadline}
-                  </span>
+                  {deadlineLabel && (
+                    <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 shrink-0">
+                      Deadline: {deadlineLabel}
+                    </span>
+                  )}
                 </div>
 
-                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                  {opp.description}
-                </p>
+                {(opp.rewardText || participationLabel || startLabel || endLabel) && (
+                  <p className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {opp.rewardText && (
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                        {opp.rewardText}
+                      </span>
+                    )}
+                    {participationLabel && <span>Participation: {participationLabel}</span>}
+                    {startLabel && endLabel && startLabel !== endLabel ? (
+                      <span>
+                        Dates: {startLabel} – {endLabel}
+                      </span>
+                    ) : startLabel ? (
+                      <span>Starts: {startLabel}</span>
+                    ) : null}
+                  </p>
+                )}
+
+                {visibleDescription && (
+                  <div className="space-y-1">
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                      {visibleDescription}
+                    </p>
+                    {hasLongDesc && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedIds((prev) => ({ ...prev, [opp.id]: !prev[opp.id] }))
+                        }
+                        className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        {isExpanded ? 'Show less' : 'Read more'}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {opp.eligibility && (
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Eligibility: {opp.eligibility}
+                  </p>
+                )}
+
+                {opp.skills && opp.skills.length > 0 && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Skills: {opp.skills.slice(0, 6).join(', ')}
                   </p>
                 )}
 
@@ -335,7 +740,7 @@ export function OpportunitiesView() {
                       rel="noopener noreferrer"
                       className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity"
                     >
-                      <span>Apply link</span>
+                      <span>{opp.source === 'unstop' ? 'Apply on Unstop' : 'Apply link'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}

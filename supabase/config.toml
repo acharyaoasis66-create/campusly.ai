@@ -4,3 +4,10 @@
 #   - User self-test calls ({ action: "test" }) are verified via Supabase user Bearer JWT
 [functions.send-push-notification]
 verify_jwt = false
+
+# sync-unstop-opportunities handles its own strict authentication per path:
+#   - Scheduled pg_cron calls are verified via constant-time x-cron-secret against UNSTOP_SYNC_CRON_SECRET
+#   - Manual admin triggers are verified via Supabase user Bearer JWT + profiles.is_admin = true
+[functions.sync-unstop-opportunities]
+verify_jwt = false
+

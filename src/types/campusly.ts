@@ -364,6 +364,11 @@ export type OpportunityCategory =
   | 'campus_event'
   | 'program';
 
+export type OpportunitySource = 'campusly' | 'unstop';
+export type OpportunityStatus = 'open' | 'expired' | 'unavailable';
+export type OpportunityWorkMode = '' | 'online' | 'offline' | 'hybrid';
+export type OpportunityParticipationType = '' | 'individual' | 'team' | 'both';
+
 export interface Opportunity {
   id: string;
   title: string;
@@ -376,8 +381,71 @@ export interface Opportunity {
   location: string;
   isRemote: boolean;
   isSampleListing: boolean;
-  creatorId: string;
+  creatorId: string | null;
   createdAt: TimestampValue;
+  source: OpportunitySource;
+  externalId?: string | null;
+  sourceUrl?: string | null;
+  status: OpportunityStatus;
+  logoUrl?: string;
+  startsAt?: TimestampValue;
+  endsAt?: TimestampValue;
+  deadlineAt?: TimestampValue;
+  eligibleCourses?: string[];
+  eligibleYears?: string[];
+  workMode?: OpportunityWorkMode;
+  rewardText?: string;
+  participationType?: OpportunityParticipationType;
+  skills?: string[];
+  lastVerifiedAt?: TimestampValue;
+}
+
+export interface OpportunitySyncErrorDetail {
+  scope: string;
+  message: string;
+  itemId?: string;
+}
+
+export interface OpportunitySyncConfig {
+  source: string;
+  enabled: boolean;
+  scheduleHours: number;
+  lockAcquiredAt: TimestampValue;
+  lastSuccessfulSyncAt: TimestampValue;
+  lastAttemptedSyncAt: TimestampValue;
+  updatedAt: TimestampValue;
+}
+
+export interface OpportunitySyncRun {
+  id: string;
+  source: string;
+  triggerType: 'scheduled' | 'manual';
+  triggeredBy: string | null;
+  status: 'running' | 'completed' | 'partial' | 'failed' | 'skipped_disabled' | 'skipped_locked';
+  startedAt: TimestampValue;
+  completedAt: TimestampValue;
+  discoveredCount: number;
+  insertedCount: number;
+  updatedCount: number;
+  expiredCount: number;
+  failedCount: number;
+  categoriesSynced: string[];
+  errorSummary: string;
+  errorDetails: OpportunitySyncErrorDetail[];
+}
+
+export interface OpportunitySyncTriggerResult {
+  ok: boolean;
+  runId?: string;
+  status: string;
+  discoveredCount: number;
+  insertedCount: number;
+  updatedCount: number;
+  expiredCount: number;
+  failedCount: number;
+  categoriesSynced: string[];
+  errorSummary?: string;
+  message?: string;
 }
 
 export interface SavedOpportunityRecord {

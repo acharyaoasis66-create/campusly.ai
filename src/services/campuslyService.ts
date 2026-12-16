@@ -18,6 +18,10 @@ import type {
   NotificationItem,
   NotificationType,
   Opportunity,
+  OpportunitySyncConfig,
+  OpportunitySyncErrorDetail,
+  OpportunitySyncRun,
+  OpportunitySyncTriggerResult,
   ParticipantMiniProfile,
   PollOption,
   Post,
@@ -698,6 +702,20 @@ function mapStudyRoomMessage(row: any): StudyRoomMessage {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapOpportunity(row: any): Opportunity {
+  const source = row.source === 'unstop' ? 'unstop' : 'campusly';
+  const status =
+    row.status === 'expired' || row.status === 'unavailable' ? row.status : 'open';
+  const workMode =
+    row.work_mode === 'online' || row.work_mode === 'offline' || row.work_mode === 'hybrid'
+      ? row.work_mode
+      : '';
+  const participationType =
+    row.participation_type === 'individual' ||
+    row.participation_type === 'team' ||
+    row.participation_type === 'both'
+      ? row.participation_type
+      : '';
+
   return {
     id: row.id,
     title: row.title || '',
@@ -706,12 +724,27 @@ function mapOpportunity(row: any): Opportunity {
     description: row.description || '',
     eligibility: row.eligibility || '',
     deadline: row.deadline || '',
-    applyUrl: row.apply_url || '',
-    location: row.location || 'Remote',
+    applyUrl: row.apply_url || row.source_url || '',
+    location: row.location || '',
     isRemote: Boolean(row.is_remote),
     isSampleListing: Boolean(row.is_sample_listing),
-    creatorId: row.creator_id,
+    creatorId: row.creator_id ?? null,
     createdAt: row.created_at ?? null,
+    source,
+    externalId: row.external_id ?? null,
+    sourceUrl: row.source_url ?? null,
+    status,
+    logoUrl: row.logo_url || '',
+    startsAt: row.starts_at ?? null,
+    endsAt: row.ends_at ?? null,
+    deadlineAt: row.deadline_at ?? null,
+    eligibleCourses: Array.isArray(row.eligible_courses) ? row.eligible_courses.map(String) : [],
+    eligibleYears: Array.isArray(row.eligible_years) ? row.eligible_years.map(String) : [],
+    workMode,
+    rewardText: row.reward_text || '',
+    participationType,
+    skills: Array.isArray(row.skills) ? row.skills.map(String) : [],
+    lastVerifiedAt: row.last_verified_at ?? null,
   };
 }
 
@@ -2533,11 +2566,170 @@ export function subscribeOpportunities(onData: (items: Opportunity[]) => void): 
       .from('opportunities')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(50);
+      .limit(300);
     if (!error && data) {
       onData(data.map(mapOpportunity));
     }
   });
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapSyncConfig(row: any): OpportunitySyncConfig {
+  return {
+    source: row.source || 'unstop',
+    enabled: Boolean(row.enabled),
+    scheduleHours: Number(row.schedule_hours ?? 48),
+    lockAcquiredAt: row.lock_acquired_at ?? null,
+    lastSuccessfulSyncAt: row.last_successful_sync_at ?? null,
+    lastAttemptedSyncAt: row.last_attempted_sync_at ?? null,
+    updatedAt: row.updated_at ?? null,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapSyncRun(row: any): OpportunitySyncRun {
+  const details: OpportunitySyncErrorDetail[] = Array.isArray(row.error_details)
+    ? row.error_details
+        .filter((d: unknown) => d && typeof d === 'object')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        .map((d: any) => ({
+          scope: String(d.scope || 'sync'),
+          message: String(d.message || ''),
+          itemId: d.itemId ? String(d.itemId) : undefined,
+        }))
+    : [];
+
+  return {
+    id: String(row.id),
+    source: String(row.source || 'unstop'),
+    triggerType: row.trigger_type === 'scheduled' ? 'scheduled' : 'manual',
+    triggeredBy: row.triggered_by ?? null,
+    status: row.status || 'completed',
+    startedAt: row.started_at ?? null,
+    completedAt: row.completed_at ?? null,
+    discoveredCount: Number(row.discovered_count ?? 0),
+    insertedCount: Number(row.inserted_count ?? 0),
+    updatedCount: Number(row.updated_count ?? 0),
+    expiredCount: Number(row.expired_count ?? 0),
+    failedCount: Number(row.failed_count ?? 0),
+    categoriesSynced: Array.isArray(row.categories_synced)
+      ? row.categories_synced.map(String)
+      : [],
+    errorSummary: String(row.error_summary || ''),
+    errorDetails: details,
+  };
+}
+
+export async function fetchOpportunitySyncOverview(): Promise<{
+  config: OpportunitySyncConfig | null;
+  runs: OpportunitySyncRun[];
+}> {
+  const [{ data: cfg, error: cfgErr }, { data: runRows, error: runsErr }] = await Promise.all([
+    supabase
+      .from('opportunity_sync_config')
+      .select('*')
+      .eq('source', 'unstop')
+      .maybeSingle(),
+    supabase
+      .from('opportunity_sync_runs')
+      .select('*')
+      .eq('source', 'unstop')
+      .order('started_at', { ascending: false })
+      .limit(10),
+  ]);
+
+  if (cfgErr) {
+    throw new Error(formatSupabaseError(cfgErr, 'Unable to load Unstop sync configuration.'));
+  }
+  if (runsErr) {
+    throw new Error(formatSupabaseError(runsErr, 'Unable to load Unstop sync history.'));
+  }
+
+  return {
+    config: cfg ? mapSyncConfig(cfg) : null,
+    runs: (runRows || []).map(mapSyncRun),
+  };
+}
+
+export async function setOpportunitySyncEnabled(
+  enabled: boolean,
+  adminUid: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('opportunity_sync_config')
+    .update({
+      enabled,
+      updated_by: adminUid,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('source', 'unstop');
+  if (error) {
+    throw new Error(formatSupabaseError(error, 'Unable to update automatic sync setting.'));
+  }
+}
+
+export async function triggerManualUnstopSync(): Promise<OpportunitySyncTriggerResult> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  const headers: Record<string, string> = {};
+  if (session?.access_token) {
+    headers.Authorization = `Bearer ${session.access_token}`;
+  }
+
+  const { data, error } = await supabase.functions.invoke('sync-unstop-opportunities', {
+    body: { triggerType: 'manual' },
+    headers,
+  });
+
+  if (error) {
+    const errObj = error as { name?: string; message?: string; context?: Response };
+    if (errObj.name === 'FunctionsHttpError' && errObj.context) {
+      try {
+        const body = (await errObj.context.json()) as { error?: string; message?: string };
+        const serverMsg = body?.error || body?.message;
+        if (serverMsg) {
+          throw new Error(serverMsg);
+        }
+      } catch (parseErr) {
+        if (parseErr instanceof Error && parseErr.message !== 'Unexpected end of JSON input') {
+          throw parseErr;
+        }
+      }
+      throw new Error(
+        `Unstop sync returned HTTP ${errObj.context.status}. Check Supabase Edge Function logs for sync-unstop-opportunities.`,
+      );
+    }
+
+    if (
+      errObj.name === 'FunctionsFetchError' ||
+      (errObj.message || '').toLowerCase().includes('failed to send a request')
+    ) {
+      throw new Error(
+        'Unable to reach sync-unstop-opportunities Edge Function. Verify it is deployed with --no-verify-jwt and your migration has been applied.',
+      );
+    }
+
+    throw new Error(
+      formatSupabaseError(error, 'Unable to trigger Unstop opportunity synchronization.'),
+    );
+  }
+
+  const raw = (data || {}) as Partial<OpportunitySyncTriggerResult>;
+  return {
+    ok: Boolean(raw.ok),
+    runId: raw.runId,
+    status: String(raw.status || 'completed'),
+    discoveredCount: Number(raw.discoveredCount ?? 0),
+    insertedCount: Number(raw.insertedCount ?? 0),
+    updatedCount: Number(raw.updatedCount ?? 0),
+    expiredCount: Number(raw.expiredCount ?? 0),
+    failedCount: Number(raw.failedCount ?? 0),
+    categoriesSynced: Array.isArray(raw.categoriesSynced) ? raw.categoriesSynced : [],
+    errorSummary: raw.errorSummary,
+    message: raw.message,
+  };
 }
 
 export async function createOpportunity(input: {
