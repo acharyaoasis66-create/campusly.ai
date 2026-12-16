@@ -1,4 +1,5 @@
 import { EMPTY_REACTIONS } from '../lib/constants';
+import { resolveMentionsFromText } from '../lib/mentions';
 import { formatSupabaseError, MEDIA_BUCKET, supabase } from '../lib/supabase';
 import type {
   CampusEvent,
@@ -13,6 +14,7 @@ import type {
   EventRsvp,
   FeedScope,
   FollowEdge,
+  MentionRef,
   NotificationItem,
   NotificationType,
   Opportunity,
@@ -413,10 +415,31 @@ function mapPost(row: any): Post {
     pollTotalVotes: Number(row.poll_total_votes || 0),
     reactionCounts: counts,
     commentsCount: Number(row.comments_count || 0),
+    mentions: parseMentions(row.mentions),
     isEdited: Boolean(row.is_edited),
     createdAt: row.created_at ?? null,
     updatedAt: row.updated_at ?? null,
   };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseMentions(raw: any): MentionRef[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MentionRef[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const userId = String(item.userId || item.user_id || '').trim();
+    const username = String(item.username || '').trim();
+    if (!userId || !username || seen.has(userId)) continue;
+    seen.add(userId);
+    out.push({
+      userId,
+      username,
+      displayName: String(item.displayName || item.display_name || username),
+    });
+  }
+  return out;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -430,6 +453,7 @@ function mapComment(row: any): CommentItem {
     parentId: row.parent_id ?? null,
     depth: Number(row.depth || 0),
     content: row.content || '',
+    mentions: parseMentions(row.mentions),
     likesCount: Number(row.likes_count || 0),
     isEdited: Boolean(row.is_edited),
     createdAt: row.created_at ?? null,
@@ -504,6 +528,7 @@ function mapDirectMessage(row: any): DirectMessage {
         : {},
     isEdited: Boolean(row.is_edited),
     isDeleted: Boolean(row.is_deleted),
+    mentions: parseMentions(row.mentions),
     updatedAt: row.updated_at ?? null,
     readBy: Array.isArray(row.read_by) ? row.read_by : [],
     createdAt: row.created_at ?? null,
@@ -666,6 +691,7 @@ function mapStudyRoomMessage(row: any): StudyRoomMessage {
     authorId: row.author_id,
     authorName: row.author_name || '',
     text: row.text || '',
+    mentions: parseMentions(row.mentions),
     createdAt: row.created_at ?? null,
   };
 }
@@ -1024,6 +1050,47 @@ export async function respondToFollowRequest(
 // ============================================================================
 // Posts, Reactions, Polls, Comments, Bookmarks, Reports
 // ============================================================================
+async function recordContentMentions(params: {
+  sourceType: 'post' | 'comment' | 'message' | 'study_message';
+  sourceId: string;
+  parentId?: string | null;
+  authorId: string;
+  mentions: MentionRef[];
+}): Promise<void> {
+  if (!params.mentions.length) return;
+  try {
+    const rows = params.mentions
+      .filter((m) => m.userId && m.userId !== params.authorId)
+      .map((m) => ({
+        id: makeId('mnt'),
+        source_type: params.sourceType,
+        source_id: params.sourceId,
+        parent_id: params.parentId || null,
+        author_id: params.authorId,
+        mentioned_user_id: m.userId,
+        mentioned_username: m.username,
+      }));
+    if (rows.length === 0) return;
+    await supabase
+      .from('content_mentions')
+      .upsert(rows, { onConflict: 'source_type,source_id,mentioned_user_id' });
+  } catch {
+    // Non-fatal if content_mentions migration hasn't been applied yet
+  }
+}
+
+export async function fetchPostById(postId: string): Promise<Post | null> {
+  if (!postId) return null;
+  const { data, error } = await supabase
+    .from('posts')
+    .select('*')
+    .eq('id', postId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const hydrated = await hydratePostsWithLiveProfiles([mapPost(data)]);
+  return hydrated[0] || null;
+}
+
 export async function createPost(input: {
   author: UserProfile;
   feedScope: FeedScope;
@@ -1035,14 +1102,22 @@ export async function createPost(input: {
   pollOptions?: string[];
   communityId?: string | null;
   communityName?: string | null;
+  mentions?: MentionRef[];
 }): Promise<Post> {
   const id = makeId('post');
+  const trimmedContent = input.content.trim().slice(0, 2000);
   const pollOpts: PollOption[] = (input.pollOptions || [])
     .filter((t) => t.trim().length > 0)
     .slice(0, 6)
     .map((text, idx) => ({ id: `opt_${idx}`, text: text.trim().slice(0, 80), votes: 0 }));
 
-  const row = {
+  const resolvedMentions = await resolveMentionsFromText(
+    trimmedContent,
+    input.mentions || [],
+    input.author.uid,
+  );
+
+  const baseRow = {
     id,
     author_id: input.author.uid,
     author_username: input.author.username,
@@ -1053,7 +1128,7 @@ export async function createPost(input: {
     community_name: input.communityName || null,
     feed_scope: input.feedScope,
     type: input.type,
-    content: input.content.trim().slice(0, 2000),
+    content: trimmedContent,
     image_urls: (input.imageUrls || []).slice(0, 4),
     link_url: (input.linkUrl || '').trim().slice(0, 1024),
     link_title: (input.linkTitle || '').trim().slice(0, 160),
@@ -1064,25 +1139,71 @@ export async function createPost(input: {
     is_edited: false,
   };
 
-  const { data, error } = await supabase.from('posts').insert(row).select('*').single();
+  let { data, error } = await supabase
+    .from('posts')
+    .insert({ ...baseRow, mentions: resolvedMentions })
+    .select('*')
+    .single();
+
+  if (error && error.message?.toLowerCase().includes('column')) {
+    const fallback = await supabase.from('posts').insert(baseRow).select('*').single();
+    data = fallback.data;
+    error = fallback.error;
+  }
+
   if (error) throw new Error(formatSupabaseError(error, 'Unable to publish post.'));
+
+  if (resolvedMentions.length > 0) {
+    void recordContentMentions({
+      sourceType: 'post',
+      sourceId: id,
+      parentId: input.communityId || null,
+      authorId: input.author.uid,
+      mentions: resolvedMentions,
+    });
+    const snippet = trimmedContent.slice(0, 90);
+    await Promise.all(
+      resolvedMentions.map((m) =>
+        createNotification({
+          recipientId: m.userId,
+          actor: input.author,
+          type: 'mention',
+          title: `${input.author.displayName} mentioned you in a post`,
+          body: snippet || 'Tagged you in a campus post',
+          targetType: 'post',
+          targetId: id,
+        }).catch(() => {}),
+      ),
+    );
+  }
+
   return mapPost(data);
 }
 
 export async function updatePostContent(
   postId: string,
-  updates: { content: string; linkUrl?: string; linkTitle?: string },
+  updates: { content: string; linkUrl?: string; linkTitle?: string; mentions?: MentionRef[] },
 ): Promise<void> {
-  const { error } = await supabase
+  const cleaned = updates.content.trim().slice(0, 2000);
+  const resolvedMentions = await resolveMentionsFromText(cleaned, updates.mentions || []);
+  const basePatch = {
+    content: cleaned,
+    link_url: (updates.linkUrl || '').trim().slice(0, 1024),
+    link_title: (updates.linkTitle || '').trim().slice(0, 160),
+    is_edited: true,
+    updated_at: new Date().toISOString(),
+  };
+
+  let { error } = await supabase
     .from('posts')
-    .update({
-      content: updates.content.trim().slice(0, 2000),
-      link_url: (updates.linkUrl || '').trim().slice(0, 1024),
-      link_title: (updates.linkTitle || '').trim().slice(0, 160),
-      is_edited: true,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...basePatch, mentions: resolvedMentions })
     .eq('id', postId);
+
+  if (error && error.message?.toLowerCase().includes('column')) {
+    const fallback = await supabase.from('posts').update(basePatch).eq('id', postId);
+    error = fallback.error;
+  }
+
   if (error) throw new Error(formatSupabaseError(error, 'Unable to update post.'));
 }
 
@@ -1265,10 +1386,18 @@ export async function addComment(input: {
   parentId?: string | null;
   parentAuthorId?: string | null;
   depth?: number;
+  mentions?: MentionRef[];
 }): Promise<void> {
   const id = makeId('cmt');
+  const trimmed = input.content.trim().slice(0, 1000);
   const clampedDepth = Math.min(2, Math.max(0, input.depth ?? 0));
-  const { error } = await supabase.from('post_comments').insert({
+  const resolvedMentions = await resolveMentionsFromText(
+    trimmed,
+    input.mentions || [],
+    input.actor.uid,
+  );
+
+  const baseRow = {
     id,
     post_id: input.post.id,
     author_id: input.actor.uid,
@@ -1277,33 +1406,93 @@ export async function addComment(input: {
     author_avatar_url: input.actor.avatarUrl || '',
     parent_id: input.parentId || null,
     depth: clampedDepth,
-    content: input.content.trim().slice(0, 1000),
+    content: trimmed,
     likes_count: 0,
     is_edited: false,
-  });
+  };
+
+  let { error } = await supabase
+    .from('post_comments')
+    .insert({ ...baseRow, mentions: resolvedMentions });
+
+  if (error && error.message?.toLowerCase().includes('column')) {
+    const fallback = await supabase.from('post_comments').insert(baseRow);
+    error = fallback.error;
+  }
+
   if (error) throw new Error(formatSupabaseError(error, 'Unable to add comment.'));
 
+  const mentionedIds = new Set(resolvedMentions.map((m) => m.userId));
+  const deepTargetId = `${input.post.id}::${id}`;
+
+  if (resolvedMentions.length > 0) {
+    void recordContentMentions({
+      sourceType: 'comment',
+      sourceId: id,
+      parentId: input.post.id,
+      authorId: input.actor.uid,
+      mentions: resolvedMentions,
+    });
+
+    await Promise.all(
+      resolvedMentions.map((m) =>
+        createNotification({
+          recipientId: m.userId,
+          actor: input.actor,
+          type: 'mention',
+          title: input.parentId
+            ? `${input.actor.displayName} mentioned you in a reply`
+            : `${input.actor.displayName} mentioned you in a comment`,
+          body: `"${trimmed.slice(0, 85)}"`,
+          targetType: 'post',
+          targetId: deepTargetId,
+        }).catch(() => {}),
+      ),
+    );
+  }
+
+  // Send standard comment/reply notification unless that recipient already received a mention notification
   const recipientId = input.parentAuthorId || input.post.authorId;
-  await createNotification({
-    recipientId,
-    actor: input.actor,
-    type: input.parentId ? 'reply' : 'comment',
-    title: input.parentId ? 'New reply' : 'New comment on your post',
-    body: `${input.actor.displayName}: "${input.content.trim().slice(0, 80)}"`,
-    targetType: 'post',
-    targetId: input.post.id,
-  });
+  if (recipientId && !mentionedIds.has(recipientId)) {
+    await createNotification({
+      recipientId,
+      actor: input.actor,
+      type: input.parentId ? 'reply' : 'comment',
+      title: input.parentId ? 'New reply' : 'New comment on your post',
+      body: `${input.actor.displayName}: "${trimmed.slice(0, 80)}"`,
+      targetType: 'post',
+      targetId: deepTargetId,
+    });
+  }
 }
 
-export async function editComment(_postId: string, commentId: string, content: string): Promise<void> {
-  const { error } = await supabase
+export async function editComment(
+  _postId: string,
+  commentId: string,
+  content: string,
+  mentions?: MentionRef[],
+): Promise<void> {
+  const cleaned = content.trim().slice(0, 1000);
+  const resolvedMentions = await resolveMentionsFromText(cleaned, mentions || []);
+  const basePatch = {
+    content: cleaned,
+    is_edited: true,
+    updated_at: new Date().toISOString(),
+  };
+
+  let { error } = await supabase
     .from('post_comments')
-    .update({
-      content: content.trim().slice(0, 1000),
-      is_edited: true,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...basePatch, mentions: resolvedMentions })
     .eq('id', commentId);
+
+  if (error && error.message?.toLowerCase().includes('column')) {
+    const fallback = await supabase
+      .from('post_comments')
+      .update(basePatch)
+      .eq('id', commentId);
+    error = fallback.error;
+  }
+
   if (error) throw new Error(formatSupabaseError(error, 'Unable to update comment.'));
 }
 
@@ -1696,6 +1885,7 @@ export async function sendDirectMessage(input: {
   fileSize?: number;
   fileType?: string;
   replyTo?: { id: string; text: string; senderName: string } | null;
+  mentions?: MentionRef[];
 }): Promise<void> {
   const trimmedText = input.text.trim();
   const preview = trimmedText
@@ -1718,6 +1908,10 @@ export async function sendDirectMessage(input: {
     ),
   );
 
+  const resolvedMentions = trimmedText
+    ? await resolveMentionsFromText(trimmedText, input.mentions || [], input.sender.uid)
+    : [];
+
   const fullRow = {
     id: input.messageId,
     conversation_id: input.conversationId,
@@ -1731,12 +1925,20 @@ export async function sendDirectMessage(input: {
     reply_to_id: input.replyTo?.id || null,
     reply_to_text: (input.replyTo?.text || '').slice(0, 180),
     reply_to_sender_name: (input.replyTo?.senderName || '').slice(0, 80),
+    mentions: resolvedMentions,
     read_by: [input.sender.uid],
   };
 
   let { error: msgErr } = await supabase.from('direct_messages').insert(fullRow);
 
-  // Graceful fallback if Phase 2 migration columns haven't been run yet
+  // Graceful fallback if mentions or Phase 2 migration columns haven't been run yet
+  if (msgErr && msgErr.message?.toLowerCase().includes('column')) {
+    const withoutMentions = { ...fullRow };
+    delete (withoutMentions as Record<string, unknown>).mentions;
+    const retryRes = await supabase.from('direct_messages').insert(withoutMentions);
+    msgErr = retryRes.error;
+  }
+
   if (msgErr && msgErr.message?.toLowerCase().includes('column')) {
     const fallbackRes = await supabase.from('direct_messages').insert({
       id: input.messageId,
@@ -1776,36 +1978,72 @@ export async function sendDirectMessage(input: {
     })
     .eq('id', input.conversationId);
 
+  // Only emit mention alerts for participants inside this conversation (preserves private chat privacy)
+  const participantSet = new Set(targetRecipientIds);
+  const participantMentions = resolvedMentions.filter((m) => participantSet.has(m.userId));
+  const mentionedRecipientSet = new Set(participantMentions.map((m) => m.userId));
+
+  if (participantMentions.length > 0) {
+    void recordContentMentions({
+      sourceType: 'message',
+      sourceId: input.messageId,
+      parentId: input.conversationId,
+      authorId: input.sender.uid,
+      mentions: participantMentions,
+    });
+  }
+
   const notifTitle = input.groupName
     ? `${input.sender.displayName} in ${input.groupName}`
     : `Message from ${input.sender.displayName}`;
 
   await Promise.all(
-    targetRecipientIds.map((rid) =>
-      createNotification({
+    targetRecipientIds.map((rid) => {
+      const isMentioned = mentionedRecipientSet.has(rid);
+      return createNotification({
         recipientId: rid,
         actor: input.sender,
-        type: 'message',
-        title: notifTitle,
+        type: isMentioned ? 'mention' : 'message',
+        title: isMentioned
+          ? input.groupName
+            ? `${input.sender.displayName} mentioned you in ${input.groupName}`
+            : `${input.sender.displayName} mentioned you`
+          : notifTitle,
         body: preview || 'Sent you a message',
         targetType: 'conversation',
         targetId: input.conversationId,
-      }).catch(() => {}),
-    ),
+      }).catch(() => {});
+    }),
   );
 }
 
-export async function editDirectMessage(messageId: string, nextText: string): Promise<void> {
+export async function editDirectMessage(
+  messageId: string,
+  nextText: string,
+  mentions?: MentionRef[],
+): Promise<void> {
   const cleaned = nextText.trim().slice(0, 2000);
   if (!cleaned) throw new Error('Message cannot be empty.');
-  const { error } = await supabase
+  const resolvedMentions = await resolveMentionsFromText(cleaned, mentions || []);
+  const basePatch = {
+    text: cleaned,
+    is_edited: true,
+    updated_at: new Date().toISOString(),
+  };
+
+  let { error } = await supabase
     .from('direct_messages')
-    .update({
-      text: cleaned,
-      is_edited: true,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...basePatch, mentions: resolvedMentions })
     .eq('id', messageId);
+
+  if (error && error.message?.toLowerCase().includes('column')) {
+    const fallback = await supabase
+      .from('direct_messages')
+      .update(basePatch)
+      .eq('id', messageId);
+    error = fallback.error;
+  }
+
   if (error) throw new Error(formatSupabaseError(error, 'Unable to edit message.'));
 }
 
@@ -1931,16 +2169,27 @@ export async function markConversationRead(
 // ============================================================================
 export function subscribeCommunities(onData: (items: Community[]) => void): Unsubscribe {
   return subscribeTable('communities_all', 'communities', undefined, async () => {
+    // RLS returns all public communities plus private communities the user belongs to
     const { data, error } = await supabase
       .from('communities')
       .select('*')
-      .eq('is_private', false)
       .order('member_count', { ascending: false })
-      .limit(50);
+      .limit(60);
     if (!error && data) {
       onData(data.map(mapCommunity));
     }
   });
+}
+
+export async function fetchCommunityById(communityId: string): Promise<Community | null> {
+  if (!communityId) return null;
+  const { data, error } = await supabase
+    .from('communities')
+    .select('*')
+    .eq('id', communityId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return mapCommunity(data);
 }
 
 export async function createCommunity(input: {
@@ -2221,15 +2470,58 @@ export async function sendStudyRoomMessage(
   spaceId: string,
   author: UserProfile,
   text: string,
+  options?: { mentions?: MentionRef[]; spaceTitle?: string },
 ): Promise<void> {
-  const { error } = await supabase.from('study_room_messages').insert({
-    id: makeId('smsg'),
+  const id = makeId('smsg');
+  const trimmed = text.trim().slice(0, 1000);
+  const resolvedMentions = await resolveMentionsFromText(
+    trimmed,
+    options?.mentions || [],
+    author.uid,
+  );
+
+  const baseRow = {
+    id,
     space_id: spaceId,
     author_id: author.uid,
     author_name: author.displayName,
-    text: text.trim().slice(0, 1000),
-  });
+    text: trimmed,
+  };
+
+  let { error } = await supabase
+    .from('study_room_messages')
+    .insert({ ...baseRow, mentions: resolvedMentions });
+
+  if (error && error.message?.toLowerCase().includes('column')) {
+    const fallback = await supabase.from('study_room_messages').insert(baseRow);
+    error = fallback.error;
+  }
+
   if (error) throw new Error(formatSupabaseError(error, 'Unable to send study room message.'));
+
+  if (resolvedMentions.length > 0) {
+    void recordContentMentions({
+      sourceType: 'study_message',
+      sourceId: id,
+      parentId: spaceId,
+      authorId: author.uid,
+      mentions: resolvedMentions,
+    });
+    const roomLabel = options?.spaceTitle ? ` in ${options.spaceTitle}` : ' in a study room';
+    await Promise.all(
+      resolvedMentions.map((m) =>
+        createNotification({
+          recipientId: m.userId,
+          actor: author,
+          type: 'mention',
+          title: `${author.displayName} mentioned you${roomLabel}`,
+          body: `"${trimmed.slice(0, 90)}"`,
+          targetType: 'study',
+          targetId: spaceId,
+        }).catch(() => {}),
+      ),
+    );
+  }
 }
 
 // ============================================================================

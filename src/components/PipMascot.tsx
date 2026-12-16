@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Coffee,
   EyeOff,
   Pause,
@@ -12,6 +13,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { subscribePipEvents, type PipEventDetail } from '../lib/pipEvents';
 import type { AppRoute } from '../types/campusly';
 
 type PipMood =
@@ -24,7 +26,11 @@ type PipMood =
   | 'sleepy'
   | 'studying'
   | 'caffeinated'
-  | 'vibing';
+  | 'vibing'
+  | 'waving'
+  | 'celebrating'
+  | 'surprised'
+  | 'curious';
 
 type PipOutfit = 'classic' | 'scholar' | 'lofi' | 'beanie' | 'wizard';
 
@@ -56,6 +62,8 @@ const STORAGE_OUTFIT_KEY = 'campusly_pip_outfit';
 const STORAGE_STATS_KEY = 'campusly_pip_stats';
 const STORAGE_SOUND_KEY = 'campusly_pip_sound';
 const STORAGE_TUCKED_KEY = 'campusly_pip_tucked';
+const STORAGE_SIDE_KEY = 'campusly_pip_dock_side';
+const SESSION_WELCOMED_KEY = 'campusly_pip_welcomed_v1';
 
 function playPipChirp(kind: 'happy' | 'bonk' | 'complete' | 'flip', enabled: boolean) {
   if (!enabled || typeof window === 'undefined') return;
@@ -167,6 +175,13 @@ export function PipMascot({
     return window.localStorage.getItem(STORAGE_TUCKED_KEY) === 'true';
   });
 
+  const [dockSide, setDockSide] = useState<'right' | 'left'>(() => {
+    if (typeof window === 'undefined' || !docked) return 'right';
+    return window.localStorage.getItem(STORAGE_SIDE_KEY) === 'left' ? 'left' : 'right';
+  });
+
+  const [celebrateKey, setCelebrateKey] = useState(0);
+
   const [stats, setStats] = useState<PipStats>(() => {
     if (typeof window === 'undefined') return { tosses: 0, maxBounces: 0, sessionsCompleted: 0 };
     try {
@@ -271,6 +286,15 @@ export function PipMascot({
     }
   }, [tucked, docked]);
 
+  useEffect(() => {
+    if (!docked) return;
+    try {
+      window.localStorage.setItem(STORAGE_SIDE_KEY, dockSide);
+    } catch {
+      // Ignore
+    }
+  }, [dockSide, docked]);
+
   // All 60fps physics & eye-tracking live in refs -> zero React re-renders per frame
   const physicsRef = useRef({
     x: 0,
@@ -299,6 +323,12 @@ export function PipMascot({
     throwSamples: [] as Array<{ vx: number; vy: number; t: number }>,
     idlePhase: 0,
     lastInteractionTime: performance.now(),
+    lastMouseMoveTime: 0,
+    lastAmbientNudgeTime: performance.now(),
+    lastReactionEventTime: 0,
+    wanderTargetX: 0,
+    wanderTargetY: 0,
+    nextWanderTime: 0,
     speechTimer: 0 as number | ReturnType<typeof setTimeout>,
     dizzyTimer: 0 as number | ReturnType<typeof setTimeout>,
     quipIndex: 0,
@@ -343,6 +373,128 @@ export function PipMascot({
       setMood(getRestingMood());
     }
   }, [timerRunning, outfit, getRestingMood]);
+
+  const dismissSpeech = useCallback(() => {
+    window.clearTimeout(physicsRef.current.speechTimer as number);
+    setSpeech('');
+    if (
+      moodRef.current !== 'grabbed' &&
+      moodRef.current !== 'scream' &&
+      moodRef.current !== 'ouch'
+    ) {
+      setMood(getRestingMood());
+    }
+  }, [getRestingMood]);
+
+  // Welcome wave once per session when opening Campusly
+  useEffect(() => {
+    if (!docked || tucked) return;
+    try {
+      if (window.sessionStorage.getItem(SESSION_WELCOMED_KEY) === '1') return;
+      window.sessionStorage.setItem(SESSION_WELCOMED_KEY, '1');
+    } catch {
+      // Ignore storage restrictions
+    }
+    const timer = window.setTimeout(() => {
+      if (physicsRef.current.isDragging) return;
+      const hr = new Date().getHours();
+      const greet =
+        hr < 12
+          ? firstName
+            ? `Morning, ${firstName}!`
+            : 'Good morning!'
+          : hr < 18
+            ? firstName
+              ? `Hey ${firstName}! Ready?`
+              : 'Hey! Good to see you!'
+            : firstName
+              ? `Evening, ${firstName}!`
+              : 'Night owl mode!';
+      showReaction('waving', greet, 2800);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [docked, tucked, firstName, showReaction]);
+
+  // Contextual reactions from across Campusly (quests, messages, likes, milestones, study breaks)
+  useEffect(() => {
+    if (!docked) return;
+    return subscribePipEvents((detail: PipEventDetail) => {
+      if (tucked || physicsRef.current.isDragging) return;
+      const now = performance.now();
+      const isMajor =
+        detail.type === 'quest_complete' ||
+        detail.type === 'milestone' ||
+        detail.type === 'group_joined' ||
+        detail.type === 'surprise';
+
+      // Rate-limit minor reactions so Pip feels attentive, never spammy
+      if (!isMajor && now - physicsRef.current.lastReactionEventTime < 14_000) {
+        return;
+      }
+      physicsRef.current.lastReactionEventTime = now;
+
+      if (detail.type === 'quest_complete' || detail.type === 'milestone') {
+        setCelebrateKey((k) => k + 1);
+        setHeartKey((k) => k + 1);
+        if (!isReducedMotion) {
+          physicsRef.current.vy = -340;
+          physicsRef.current.angularVelocity = 380;
+          physicsRef.current.isSettling = true;
+        }
+        playPipChirp('complete', soundOnRef.current);
+        vibrate([16, 26, 16]);
+        showReaction(
+          'celebrating',
+          detail.message || (detail.title ? `Crushed "${detail.title}"!` : 'Milestone unlocked!'),
+          3400,
+        );
+      } else if (detail.type === 'group_joined') {
+        setCelebrateKey((k) => k + 1);
+        playPipChirp('happy', soundOnRef.current);
+        showReaction('celebrating', detail.message || 'Welcome to the crew!', 2600);
+      } else if (detail.type === 'mention_received') {
+        if (!isReducedMotion) {
+          physicsRef.current.vy = -190;
+          physicsRef.current.isSettling = true;
+        }
+        playPipChirp('happy', soundOnRef.current);
+        showReaction('surprised', detail.message || 'Someone @mentioned you!', 2600);
+      } else if (detail.type === 'notification' || detail.type === 'message_received') {
+        if (!isReducedMotion) {
+          physicsRef.current.vy = -140;
+          physicsRef.current.isSettling = true;
+        }
+        showReaction(
+          'curious',
+          detail.message || (detail.type === 'message_received' ? 'New message!' : 'New ping!'),
+          2200,
+        );
+      } else if (detail.type === 'reaction_sent') {
+        setHeartKey((k) => k + 1);
+        showReaction('happy', detail.message || 'Spreading good vibes!', 1500);
+      } else if (detail.type === 'surprise') {
+        if (!isReducedMotion) {
+          physicsRef.current.vy = -240;
+          physicsRef.current.isSettling = true;
+        }
+        showReaction('surprised', detail.message || 'Whoa! Didn’t expect that!', 2400);
+      } else if (detail.type === 'study_break') {
+        showReaction('waving', detail.message || 'Quick stretch & water break?', 3200);
+      } else if (detail.type === 'welcome') {
+        showReaction('waving', detail.message || 'Hey there!', 2400);
+      }
+    });
+  }, [docked, tucked, isReducedMotion, showReaction]);
+
+  // Gentle study-break encouragement after 45 minutes of active focus
+  useEffect(() => {
+    if (!docked || tucked) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || physicsRef.current.isDragging || hubOpen) return;
+      showReaction('waving', '45m in! Quick stretch & water?', 3600);
+    }, 45 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [docked, tucked, hubOpen, showReaction]);
 
   // Live Pomodoro countdown interval
   useEffect(() => {
@@ -389,12 +541,13 @@ export function PipMascot({
       physicsRef.current.globalMouseX = e.clientX;
       physicsRef.current.globalMouseY = e.clientY;
       physicsRef.current.hasMouseMoved = true;
+      physicsRef.current.lastMouseMoveTime = performance.now();
     };
     window.addEventListener('pointermove', onMove, { passive: true });
     return () => window.removeEventListener('pointermove', onMove);
   }, [isReducedMotion]);
 
-  // Natural blinking loop when idle/studying/vibing
+  // Natural blinking loop when idle/studying/vibing/curious
   useEffect(() => {
     if (isReducedMotion) return;
     let blinkTimeout = 0;
@@ -404,9 +557,11 @@ export function PipMascot({
       const delay = 2500 + Math.random() * 2800;
       blinkTimeout = window.setTimeout(() => {
         if (
-          moodRef.current === 'idle' ||
-          moodRef.current === 'studying' ||
-          moodRef.current === 'vibing'
+          document.visibilityState === 'visible' &&
+          (moodRef.current === 'idle' ||
+            moodRef.current === 'studying' ||
+            moodRef.current === 'vibing' ||
+            moodRef.current === 'curious')
         ) {
           setIsBlinking(true);
           openTimeout = window.setTimeout(() => {
@@ -431,8 +586,13 @@ export function PipMascot({
 
     let rafId = 0;
     let lastTs = performance.now();
+    let paused = document.visibilityState === 'hidden';
 
     const step = (now: number) => {
+      if (paused) {
+        rafId = 0;
+        return;
+      }
       const dt = Math.min(0.032, Math.max(0.004, (now - lastTs) / 1000));
       lastTs = now;
       const p = physicsRef.current;
@@ -546,31 +706,70 @@ export function PipMascot({
               p.isSettling = true;
             }
           } else {
-            // Cozy idle breathing, caffeinated jitter, vibing groove, or sleepy nap
+            // Cozy idle breathing, caffeinated jitter, vibing groove, curious tilt, celebration bounce, or sleepy nap
             const curMood = moodRef.current;
             const phaseSpeed =
-              curMood === 'caffeinated' ? 11.5 : curMood === 'vibing' ? 4.2 : 2.5;
+              curMood === 'caffeinated'
+                ? 11.5
+                : curMood === 'celebrating'
+                  ? 8.5
+                  : curMood === 'waving'
+                    ? 6.2
+                    : curMood === 'vibing'
+                      ? 4.2
+                      : 2.5;
             p.idlePhase += dt * phaseSpeed;
             const sleepy = curMood === 'sleepy';
-            const amp = curMood === 'caffeinated' ? 4.2 : sleepy ? 1.4 : 2.6;
+            const amp =
+              curMood === 'caffeinated'
+                ? 4.2
+                : curMood === 'celebrating'
+                  ? 5.2
+                  : sleepy
+                    ? 1.4
+                    : 2.6;
             const breathY = Math.sin(p.idlePhase * (sleepy ? 0.65 : 1)) * amp;
             const breathScale = 1 + Math.sin(p.idlePhase * (sleepy ? 0.65 : 1)) * 0.025;
             const tiltAnim =
               curMood === 'dizzy'
                 ? Math.sin(p.idlePhase * 5.2) * 8
-                : curMood === 'vibing'
-                  ? Math.sin(p.idlePhase) * 4.5
-                  : curMood === 'caffeinated'
-                    ? Math.sin(p.idlePhase * 1.9) * 5
-                    : 0;
+                : curMood === 'celebrating'
+                  ? Math.sin(p.idlePhase * 1.6) * 7
+                  : curMood === 'waving'
+                    ? Math.sin(p.idlePhase * 1.1) * 4
+                    : curMood === 'curious'
+                      ? 6.5
+                      : curMood === 'vibing'
+                        ? Math.sin(p.idlePhase) * 4.5
+                        : curMood === 'caffeinated'
+                          ? Math.sin(p.idlePhase * 1.9) * 5
+                          : 0;
 
             if (
               docked &&
               curMood === 'idle' &&
               !timerRunningRef.current &&
-              now - p.lastInteractionTime > 38000
+              now - p.lastInteractionTime > 45_000
             ) {
               setMood('sleepy');
+            } else if (
+              docked &&
+              curMood === 'idle' &&
+              !timerRunningRef.current &&
+              now - p.lastAmbientNudgeTime > 240_000
+            ) {
+              // Very occasional friendly wave or gentle campus challenge (max once per 4 mins)
+              p.lastAmbientNudgeTime = now;
+              const nudges = [
+                'Up for a quick Quest?',
+                'Need a 25m focus sprint?',
+                'Just checking in!',
+              ];
+              showReaction(
+                'waving',
+                nudges[Math.floor(Math.random() * nudges.length)],
+                2600,
+              );
             }
 
             el.style.transform = `translate3d(0px, ${breathY.toFixed(2)}px, 0) rotate(${tiltAnim.toFixed(1)}deg) scale(${breathScale.toFixed(3)}, ${(2 - breathScale).toFixed(3)})`;
@@ -596,19 +795,41 @@ export function PipMascot({
           shadowRef.current.style.opacity = shadowOpacity.toFixed(2);
         }
 
-        // Smooth eye pupil tracking toward cursor
-        if (p.hasMouseMoved && leftPupilRef.current && rightPupilRef.current) {
-          const rect = el.getBoundingClientRect();
-          const cx = rect.left + rect.width * 0.5;
-          const cy = rect.top + rect.height * 0.42;
-          const dx = p.globalMouseX - cx;
-          const dy = p.globalMouseY - cy;
-          const dist = Math.hypot(dx, dy) || 1;
-          const maxOffset = 2.6;
-          const targetX = (dx / dist) * Math.min(maxOffset, dist / 48);
-          const targetY = (dy / dist) * Math.min(maxOffset, dist / 48);
-          p.eyeX += (targetX - p.eyeX) * Math.min(1, dt * 14);
-          p.eyeY += (targetY - p.eyeY) * Math.min(1, dt * 14);
+        // Smooth eye pupil tracking toward cursor OR curious autonomous look-around when cursor is idle
+        if (leftPupilRef.current && rightPupilRef.current) {
+          const pointerRecentlyMoved = p.hasMouseMoved && now - p.lastMouseMoveTime < 4500;
+          let targetX = p.wanderTargetX;
+          let targetY = p.wanderTargetY;
+
+          if (pointerRecentlyMoved) {
+            const rect = el.getBoundingClientRect();
+            const cx = rect.left + rect.width * 0.5;
+            const cy = rect.top + rect.height * 0.42;
+            const dx = p.globalMouseX - cx;
+            const dy = p.globalMouseY - cy;
+            const dist = Math.hypot(dx, dy) || 1;
+            const maxOffset = 2.6;
+            targetX = (dx / dist) * Math.min(maxOffset, dist / 48);
+            targetY = (dy / dist) * Math.min(maxOffset, dist / 48);
+          } else if (now >= p.nextWanderTime) {
+            // Natural periodic look-around (left, up-left, center, right)
+            const spots: Array<[number, number]> = [
+              [-2.2, -0.6],
+              [0, 0],
+              [2.0, -0.8],
+              [-1.4, 0.9],
+              [0.6, -1.3],
+            ];
+            const pick = spots[Math.floor(Math.random() * spots.length)];
+            p.wanderTargetX = pick[0];
+            p.wanderTargetY = pick[1];
+            p.nextWanderTime = now + 2200 + Math.random() * 2600;
+            targetX = pick[0];
+            targetY = pick[1];
+          }
+
+          p.eyeX += (targetX - p.eyeX) * Math.min(1, dt * (pointerRecentlyMoved ? 14 : 6));
+          p.eyeY += (targetY - p.eyeY) * Math.min(1, dt * (pointerRecentlyMoved ? 14 : 6));
           const t = `translate(${p.eyeX.toFixed(2)}, ${p.eyeY.toFixed(2)})`;
           leftPupilRef.current.setAttribute('transform', t);
           rightPupilRef.current.setAttribute('transform', t);
@@ -629,8 +850,29 @@ export function PipMascot({
       rafId = requestAnimationFrame(step);
     };
 
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        paused = true;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        paused = false;
+        lastTs = performance.now();
+        if (!rafId) rafId = requestAnimationFrame(step);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (!paused) {
+      rafId = requestAnimationFrame(step);
+    }
+    return () => {
+      paused = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [isReducedMotion, docked, tucked, showReaction, updateStats]);
 
   const doFlipTrick = useCallback(() => {
@@ -783,10 +1025,14 @@ export function PipMascot({
         type="button"
         onClick={() => {
           setTucked(false);
-          showReaction('happy', 'I am back!', 1200);
+          showReaction('waving', 'I am back!', 1400);
         }}
         aria-label="Bring Pip back"
-        className="fixed bottom-[76px] right-0 lg:bottom-6 lg:right-0 z-40 min-h-[44px] pl-3 pr-2.5 py-2 rounded-l-2xl bg-white/95 dark:bg-[#161D2B]/95 border border-r-0 border-slate-900/12 dark:border-white/12 shadow-lg backdrop-blur-md flex items-center gap-2 text-xs font-semibold text-[#121417] dark:text-white hover:pl-4 transition-all cursor-pointer"
+        className={`fixed bottom-[76px] lg:bottom-6 z-40 min-h-[44px] py-2 bg-white/95 dark:bg-[#161D2B]/95 border border-slate-900/12 dark:border-white/12 shadow-lg backdrop-blur-md flex items-center gap-2 text-xs font-semibold text-[#121417] dark:text-white transition-all cursor-pointer ${
+          dockSide === 'left'
+            ? 'left-0 pr-3 pl-2.5 rounded-r-2xl border-l-0 hover:pr-4'
+            : 'right-0 pl-3 pr-2.5 rounded-l-2xl border-r-0 hover:pl-4'
+        }`}
       >
         <span className="w-6 h-6 rounded-full bg-[#2553FF] text-white flex items-center justify-center text-[11px] font-bold">
           P
@@ -800,8 +1046,10 @@ export function PipMascot({
     );
   }
 
-  const wingFlap = mood === 'scream' || mood === 'grabbed' || mood === 'caffeinated';
-  const wingJoy = mood === 'happy' || mood === 'vibing';
+  const wingFlap =
+    mood === 'scream' || mood === 'grabbed' || mood === 'caffeinated' || mood === 'celebrating';
+  const wingJoy = mood === 'happy' || mood === 'vibing' || mood === 'surprised';
+  const wingWave = mood === 'waving';
   const totalSeconds = timerMode === 'focus' ? 25 * 60 : 5 * 60;
   const timerProgress = Math.max(0, Math.min(100, ((totalSeconds - secondsLeft) / totalSeconds) * 100));
 
@@ -811,7 +1059,11 @@ export function PipMascot({
         ref={containerRef}
         className={
           docked
-            ? 'fixed bottom-[74px] right-3 sm:right-4 lg:bottom-6 lg:right-6 z-40 select-none flex flex-col items-center'
+            ? `fixed bottom-[74px] lg:bottom-6 z-40 select-none flex flex-col items-center ${
+                dockSide === 'left'
+                  ? 'left-3 sm:left-4 lg:left-6'
+                  : 'right-3 sm:right-4 lg:right-6'
+              }`
             : 'relative inline-flex flex-col items-center select-none'
         }
       >
@@ -832,8 +1084,10 @@ export function PipMascot({
               setHubOpen((o) => !o);
             }}
             aria-label="Open Pip companion menu"
-            title="Pip's outfits & study timer"
-            className="absolute -top-2 -left-2 z-20 w-7 h-7 rounded-full bg-white dark:bg-[#192130] border border-slate-900/12 dark:border-white/15 shadow-sm flex items-center justify-center text-[#2553FF] dark:text-[#6E92FF] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+            title="Pip's outfits, position & study timer"
+            className={`absolute -top-2 z-20 w-7 h-7 rounded-full bg-white dark:bg-[#192130] border border-slate-900/12 dark:border-white/15 shadow-sm flex items-center justify-center text-[#2553FF] dark:text-[#6E92FF] hover:scale-110 active:scale-95 transition-transform cursor-pointer ${
+              dockSide === 'left' ? '-right-2' : '-left-2'
+            }`}
           >
             {timerRunning ? <Timer className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
           </button>
@@ -863,11 +1117,44 @@ export function PipMascot({
           }}
           className="relative w-[72px] h-[72px] sm:w-[78px] sm:h-[78px] cursor-grab active:cursor-grabbing touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2553FF] rounded-full will-change-transform"
         >
-          {/* Expressive Speech Bubble */}
+          {/* Dismissible Expressive Speech Bubble */}
           {speech && (
-            <div className="absolute -top-11 right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 whitespace-nowrap px-3 py-1 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-[11px] font-bold tracking-tight shadow-lg pointer-events-none z-30">
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                dismissSpeech();
+              }}
+              aria-label="Dismiss Pip message"
+              title="Tap to dismiss"
+              className={`absolute -top-11 whitespace-nowrap max-w-[230px] truncate px-3 py-1 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-[11px] font-bold tracking-tight shadow-lg z-30 cursor-pointer transition-opacity hover:opacity-90 ${
+                dockSide === 'left'
+                  ? 'left-0 sm:left-1/2 sm:-translate-x-1/2'
+                  : 'right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2'
+              }`}
+            >
               {speech}
-              <span className="absolute -bottom-1 right-6 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 w-2 h-2 rotate-45 bg-[#121417] dark:bg-white" />
+              <span
+                className={`absolute -bottom-1 w-2 h-2 rotate-45 bg-[#121417] dark:bg-white ${
+                  dockSide === 'left'
+                    ? 'left-6 sm:left-1/2 sm:-translate-x-1/2'
+                    : 'right-6 sm:left-1/2 sm:right-auto sm:-translate-x-1/2'
+                }`}
+              />
+            </button>
+          )}
+
+          {/* Celebration Confetti Sparkles */}
+          {celebrateKey > 0 && mood === 'celebrating' && (
+            <div
+              key={celebrateKey}
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-4 inset-x-0 flex items-center justify-center gap-1.5 animate-pip-heart"
+            >
+              <span className="w-2 h-2 rounded-full bg-[#F9632B]" />
+              <span className="w-2 h-2 rotate-45 bg-[#FBBF24]" />
+              <span className="w-2 h-2 rounded-full bg-[#2553FF]" />
             </div>
           )}
 
@@ -994,11 +1281,13 @@ export function PipMascot({
                 d="M75 44 C86 47, 87 63, 78 67 C73 69, 69 61, 70 52 Z"
                 fill={`url(#pipWing-${uid})`}
                 transform={
-                  wingFlap
-                    ? 'rotate(-46 75 48) translate(5, -8)'
-                    : wingJoy
-                      ? 'rotate(-24 75 48) translate(2, -3)'
-                      : 'rotate(-4 75 48)'
+                  wingWave
+                    ? 'rotate(-62 75 48) translate(6, -12)'
+                    : wingFlap
+                      ? 'rotate(-46 75 48) translate(5, -8)'
+                      : wingJoy
+                        ? 'rotate(-24 75 48) translate(2, -3)'
+                        : 'rotate(-4 75 48)'
                 }
               />
 
@@ -1185,7 +1474,7 @@ export function PipMascot({
                   />
                   <circle cx="59" cy="39.5" r="1.5" fill="#121417" />
                 </>
-              ) : mood === 'happy' ? (
+              ) : mood === 'happy' || mood === 'waving' ? (
                 <>
                   <path
                     d="M32.5 40.5 Q37 35 41.5 40.5"
@@ -1202,7 +1491,7 @@ export function PipMascot({
                     strokeLinecap="round"
                   />
                 </>
-              ) : mood === 'caffeinated' ? (
+              ) : mood === 'caffeinated' || mood === 'celebrating' ? (
                 <>
                   <circle cx="37" cy="39.5" r="5.3" fill="#121417" />
                   <path
@@ -1279,13 +1568,13 @@ export function PipMascot({
               )}
 
               {/* Expressive Beak */}
-              {mood === 'scream' ? (
+              {mood === 'scream' || mood === 'surprised' ? (
                 <g>
                   <ellipse
                     cx="48"
                     cy="51.5"
-                    rx="6"
-                    ry="7.2"
+                    rx={mood === 'surprised' ? '4.4' : '6'}
+                    ry={mood === 'surprised' ? '5.2' : '7.2'}
                     fill="#9A3412"
                     stroke="#121417"
                     strokeWidth="1.6"
@@ -1300,7 +1589,7 @@ export function PipMascot({
                   strokeWidth="2.8"
                   strokeLinecap="round"
                 />
-              ) : mood === 'happy' || mood === 'caffeinated' ? (
+              ) : mood === 'happy' || mood === 'caffeinated' || mood === 'celebrating' || mood === 'waving' ? (
                 <path
                   d="M42.8 47.2 Q48 45.5 53.2 47.2 L48 54.5 Z"
                   fill={`url(#pipBeak-${uid})`}
@@ -1433,6 +1722,15 @@ export function PipMascot({
                 </p>
               </div>
               <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setDockSide((s) => (s === 'right' ? 'left' : 'right'))}
+                  aria-label="Move Pip to other corner"
+                  title={dockSide === 'right' ? 'Move Pip to left side' : 'Move Pip to right side'}
+                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <ArrowLeftRight className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setSoundOn((s) => !s)}

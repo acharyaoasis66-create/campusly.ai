@@ -2,11 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  ArrowLeftRight,
   Loader2,
   Maximize2,
   Mic,
   MicOff,
   Minimize2,
+  MonitorOff,
+  MonitorUp,
   Phone,
   PhoneOff,
   RotateCcw,
@@ -74,14 +77,20 @@ export function AudioCallOverlay() {
     activeCall,
     localStream,
     remoteStream,
+    localScreenStream,
+    remoteScreenStream,
     localMediaVersion,
     remoteMediaVersion,
+    screenMediaVersion,
     isMuted,
     isCameraOff,
     isRemoteCameraOff,
     isRemoteAudioOnly,
     isRemoteMuted,
     hasRemoteVideo,
+    isScreenSharing,
+    isRemoteScreenSharing,
+    isScreenShareSupported,
     facingMode,
     canSwitchCamera,
     isSwitchingCamera,
@@ -94,6 +103,8 @@ export function AudioCallOverlay() {
     toggleMute,
     toggleCamera,
     switchCamera,
+    startScreenShare,
+    stopScreenShare,
     switchToAudioOnly,
     retryFailedCall,
     dismissActiveCall,
@@ -102,6 +113,15 @@ export function AudioCallOverlay() {
   } = useAudioCall();
 
   const [pipCorner, setPipCorner] = useState<'bottom-right' | 'top-right'>('bottom-right');
+  const [stageFocus, setStageFocus] = useState<'screen' | 'camera'>('screen');
+
+  const anyScreenSharing = Boolean(isScreenSharing || isRemoteScreenSharing);
+
+  useEffect(() => {
+    if (anyScreenSharing) {
+      setStageFocus('screen');
+    }
+  }, [anyScreenSharing]);
 
   if (typeof document === 'undefined') return null;
 
@@ -152,6 +172,15 @@ export function AudioCallOverlay() {
   })();
 
   const showLocalVideoFeed = Boolean(localStream) && !isCameraOff && isVideoMode;
+  const activeScreenStream = isRemoteScreenSharing
+    ? remoteScreenStream
+    : isScreenSharing
+      ? localScreenStream
+      : null;
+  const showScreenAsPrimary = Boolean(anyScreenSharing && activeScreenStream && stageFocus === 'screen');
+  const screenSharerText = isRemoteScreenSharing
+    ? `${activeCall?.peerName || 'Participant'} is sharing their screen`
+    : 'You are sharing your screen';
 
   return createPortal(
     <>
@@ -443,9 +472,18 @@ export function AudioCallOverlay() {
           ) : isVideoMode ? (
             /* 4. ACTIVE VIDEO CALL STAGE (Responsive Mobile Fullscreen + Desktop Theater) */
             <div className="relative w-full h-[100dvh] sm:h-[min(86vh,760px)] sm:max-w-5xl sm:rounded-3xl bg-[#0B0E15] text-white sm:border sm:border-white/12 shadow-2xl overflow-hidden flex flex-col">
-              {/* Main Remote Video Canvas */}
+              {/* Main Video / Shared Screen Canvas */}
               <div className="relative flex-1 w-full h-full bg-[#0D1017] overflow-hidden">
-                {showRemoteVideoFeed ? (
+                {showScreenAsPrimary ? (
+                  <div className="w-full h-full bg-[#06080D] flex items-center justify-center">
+                    <VideoFeed
+                      stream={activeScreenStream}
+                      mediaVersion={screenMediaVersion}
+                      label={screenSharerText}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                ) : showRemoteVideoFeed ? (
                   <VideoFeed
                     stream={remoteStream}
                     mediaVersion={remoteMediaVersion}
@@ -484,83 +522,196 @@ export function AudioCallOverlay() {
                 )}
 
                 {/* Top Overlay Bar */}
-                <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+14px)] sm:pt-5 pb-10 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="font-display text-base sm:text-lg font-bold tracking-tight truncate">
-                      {activeCall.peerName}
-                    </h2>
-                    <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-xs font-mono tabular-nums">
-                      <span
-                        className={
-                          activeCall.phase === 'reconnecting'
-                            ? 'text-amber-300'
-                            : activeCall.phase === 'connected'
-                              ? 'text-emerald-400'
-                              : 'text-slate-300'
+                <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/80 via-black/40 to-transparent px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+14px)] sm:pt-5 pb-10 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="font-display text-base sm:text-lg font-bold tracking-tight truncate">
+                        {activeCall.peerName}
+                      </h2>
+                      <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-xs font-mono tabular-nums">
+                        <span
+                          className={
+                            activeCall.phase === 'reconnecting'
+                              ? 'text-amber-300'
+                              : activeCall.phase === 'connected'
+                                ? 'text-emerald-400'
+                                : 'text-slate-300'
+                          }
+                        >
+                          {activeCall.phase === 'reconnecting' ? 'Reconnecting...' : statusLabel}
+                        </span>
+                        <span className="text-white/35">·</span>
+                        <span className="text-slate-300 uppercase tracking-[0.08em] text-[10px]">
+                          {anyScreenSharing ? 'Screen Share' : 'P2P Video'}
+                        </span>
+                        {isRemoteMuted && activeCall.phase === 'connected' && (
+                          <>
+                            <span className="text-white/35">·</span>
+                            <span className="text-amber-300 inline-flex items-center gap-1">
+                              <MicOff className="w-3 h-3" />
+                              Muted
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setMinimized(true)}
+                      aria-label="Minimize video call"
+                      className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-xl bg-black/45 hover:bg-black/65 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
+                    >
+                      <Minimize2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Active Screen-Sharing Indicator Banner + View Switcher */}
+                  {anyScreenSharing && (
+                    <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#111520]/90 border border-white/15 backdrop-blur-md shadow-lg text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                        <MonitorUp className="w-3.5 h-3.5 shrink-0" />
+                        <span>{screenSharerText}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStageFocus((cur) => (cur === 'screen' ? 'camera' : 'screen'))
                         }
+                        className="px-2.5 py-1 rounded-xl bg-white/12 hover:bg-white/22 text-white font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
                       >
-                        {activeCall.phase === 'reconnecting' ? 'Reconnecting...' : statusLabel}
-                      </span>
-                      <span className="text-white/35">·</span>
-                      <span className="text-slate-300 uppercase tracking-[0.08em] text-[10px]">
-                        P2P Video
-                      </span>
-                      {isRemoteMuted && activeCall.phase === 'connected' && (
-                        <>
-                          <span className="text-white/35">·</span>
-                          <span className="text-amber-300 inline-flex items-center gap-1">
-                            <MicOff className="w-3 h-3" />
-                            Muted
-                          </span>
-                        </>
+                        <ArrowLeftRight className="w-3 h-3" />
+                        <span>
+                          {stageFocus === 'screen' ? 'Camera view' : 'Screen view'}
+                        </span>
+                      </button>
+                      {isScreenSharing && (
+                        <button
+                          type="button"
+                          onClick={() => void stopScreenShare()}
+                          className="px-2.5 py-1 rounded-xl bg-[#F9632B] hover:bg-[#E05320] text-white font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <MonitorOff className="w-3 h-3" />
+                          <span>Stop sharing</span>
+                        </button>
                       )}
                     </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setMinimized(true)}
-                    aria-label="Minimize video call"
-                    className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-xl bg-black/45 hover:bg-black/65 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
-                  >
-                    <Minimize2 className="w-4 h-4" />
-                  </button>
+                  )}
                 </div>
 
-                {/* Floating Local Camera Picture-in-Picture Preview */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPipCorner((c) => (c === 'bottom-right' ? 'top-right' : 'bottom-right'))
-                  }
-                  aria-label="Move self-view preview position"
-                  title="Tap to move preview"
-                  className={`absolute right-3 sm:right-5 z-20 w-[108px] h-[150px] sm:w-[184px] sm:h-[124px] rounded-2xl overflow-hidden border border-white/25 bg-[#151A25] shadow-2xl transition-all cursor-pointer ${
-                    pipCorner === 'bottom-right'
-                      ? 'bottom-[calc(env(safe-area-inset-bottom)+104px)] sm:bottom-24'
-                      : 'top-[calc(env(safe-area-inset-top)+72px)] sm:top-20'
-                  }`}
-                >
-                  {showLocalVideoFeed ? (
-                    <VideoFeed
-                      stream={localStream}
-                      mediaVersion={localMediaVersion}
-                      mirrored={facingMode === 'user'}
-                      label="Your camera preview"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-300 px-2">
-                      <VideoOff className="w-5 h-5 text-slate-400" />
-                      <span className="text-[11px] font-medium">Camera off</span>
-                    </div>
-                  )}
+                {/* Floating Picture-in-Picture Window (Camera during Screen Share, or Screen preview when viewing Camera, or Self-view normally) */}
+                {anyScreenSharing ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStageFocus((cur) => (cur === 'screen' ? 'camera' : 'screen'))
+                    }
+                    aria-label={
+                      stageFocus === 'screen'
+                        ? 'Switch main view to camera'
+                        : 'Switch main view to shared screen'
+                    }
+                    title={
+                      stageFocus === 'screen'
+                        ? 'Click to focus camera'
+                        : 'Click to focus shared screen'
+                    }
+                    className={`absolute right-3 sm:right-5 z-20 w-[124px] h-[94px] sm:w-[208px] sm:h-[132px] rounded-2xl overflow-hidden border border-white/25 bg-[#151A25] shadow-2xl transition-all hover:scale-[1.02] cursor-pointer ${
+                      pipCorner === 'bottom-right'
+                        ? 'bottom-[calc(env(safe-area-inset-bottom)+104px)] sm:bottom-24'
+                        : 'top-[calc(env(safe-area-inset-top)+116px)] sm:top-28'
+                    }`}
+                  >
+                    {stageFocus === 'screen' ? (
+                      isRemoteScreenSharing ? (
+                        showRemoteVideoFeed ? (
+                          <VideoFeed
+                            stream={remoteStream}
+                            mediaVersion={remoteMediaVersion}
+                            label={`${activeCall.peerName}'s camera`}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-300 px-2">
+                            <Avatar
+                              src={activeCall.peerAvatarUrl}
+                              name={activeCall.peerName}
+                              size="sm"
+                            />
+                            <span className="text-[11px] font-medium truncate max-w-full">
+                              {activeCall.peerName}
+                            </span>
+                          </div>
+                        )
+                      ) : showLocalVideoFeed ? (
+                        <VideoFeed
+                          stream={localStream}
+                          mediaVersion={localMediaVersion}
+                          mirrored={facingMode === 'user'}
+                          label="Your camera preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-300 px-2">
+                          <VideoOff className="w-4 h-4 text-slate-400" />
+                          <span className="text-[11px] font-medium">Camera off</span>
+                        </div>
+                      )
+                    ) : activeScreenStream ? (
+                      <VideoFeed
+                        stream={activeScreenStream}
+                        mediaVersion={screenMediaVersion}
+                        label="Shared screen preview"
+                        className="w-full h-full object-contain bg-black"
+                      />
+                    ) : null}
 
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 py-1.5 flex items-center justify-between text-[11px] font-medium text-white">
-                    <span>You</span>
-                    {isMuted && <MicOff className="w-3.5 h-3.5 text-amber-300" />}
-                  </div>
-                </button>
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2.5 py-1.5 flex items-center justify-between text-[11px] font-medium text-white">
+                      <span className="truncate">
+                        {stageFocus === 'screen'
+                          ? isRemoteScreenSharing
+                            ? activeCall.peerName
+                            : 'Your camera'
+                          : 'Shared screen'}
+                      </span>
+                      <ArrowLeftRight className="w-3 h-3 shrink-0 opacity-80" />
+                    </div>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPipCorner((c) => (c === 'bottom-right' ? 'top-right' : 'bottom-right'))
+                    }
+                    aria-label="Move self-view preview position"
+                    title="Tap to move preview"
+                    className={`absolute right-3 sm:right-5 z-20 w-[108px] h-[150px] sm:w-[184px] sm:h-[124px] rounded-2xl overflow-hidden border border-white/25 bg-[#151A25] shadow-2xl transition-all cursor-pointer ${
+                      pipCorner === 'bottom-right'
+                        ? 'bottom-[calc(env(safe-area-inset-bottom)+104px)] sm:bottom-24'
+                        : 'top-[calc(env(safe-area-inset-top)+72px)] sm:top-20'
+                    }`}
+                  >
+                    {showLocalVideoFeed ? (
+                      <VideoFeed
+                        stream={localStream}
+                        mediaVersion={localMediaVersion}
+                        mirrored={facingMode === 'user'}
+                        label="Your camera preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-300 px-2">
+                        <VideoOff className="w-5 h-5 text-slate-400" />
+                        <span className="text-[11px] font-medium">Camera off</span>
+                      </div>
+                    )}
+
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-2.5 py-1.5 flex items-center justify-between text-[11px] font-medium text-white">
+                      <span>You</span>
+                      {isMuted && <MicOff className="w-3.5 h-3.5 text-amber-300" />}
+                    </div>
+                  </button>
+                )}
 
                 {/* Bottom Video Call Controls */}
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 sm:px-6 pt-12 pb-[calc(env(safe-area-inset-bottom)+18px)] sm:pb-6">
@@ -602,6 +753,38 @@ export function AudioCallOverlay() {
                       )}
                       <span className="hidden sm:inline">
                         {isCameraOff ? 'Cam Off' : 'Camera'}
+                      </span>
+                    </button>
+
+                    {/* Share / Stop Screen */}
+                    <button
+                      type="button"
+                      disabled={!isScreenShareSupported || activeCall.phase !== 'connected'}
+                      onClick={() =>
+                        void (isScreenSharing ? stopScreenShare() : startScreenShare())
+                      }
+                      aria-label={isScreenSharing ? 'Stop sharing screen' : 'Share your screen'}
+                      aria-pressed={isScreenSharing}
+                      title={
+                        !isScreenShareSupported
+                          ? 'Screen sharing is not supported on this browser'
+                          : isScreenSharing
+                            ? 'Stop sharing screen'
+                            : 'Share screen, window, or browser tab'
+                      }
+                      className={`min-h-[50px] min-w-[50px] sm:px-4 rounded-2xl font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+                        isScreenSharing
+                          ? 'bg-[#F9632B] hover:bg-[#E05320] text-white'
+                          : 'bg-white/14 hover:bg-white/24 text-white border border-white/10'
+                      }`}
+                    >
+                      {isScreenSharing ? (
+                        <MonitorOff className="w-5 h-5" />
+                      ) : (
+                        <MonitorUp className="w-5 h-5" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {isScreenSharing ? 'Stop Share' : 'Share'}
                       </span>
                     </button>
 

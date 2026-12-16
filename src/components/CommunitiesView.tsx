@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Plus, Search, Shield, Upload, Users, X } from 'lucide-react';
+import { ArrowLeft, Link2, Lock, Plus, Search, Shield, Upload, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { COMMUNITY_CATEGORIES, isSafeUrl } from '../lib/constants';
+import { emitPipEvent } from '../lib/pipEvents';
 import {
   createCommunity,
+  fetchCommunityById,
   subscribeCommunities,
   subscribeCommunityMembers,
   subscribeRecentPosts,
@@ -15,6 +17,7 @@ import type { Community, CommunityMember, Post } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { PostCard } from './PostCard';
 import { PostComposer } from './PostComposer';
+import { ShareGroupInviteModal } from './ShareGroupInviteModal';
 
 interface CommunitiesViewProps {
   selectedCommunityId: string | null;
@@ -50,12 +53,30 @@ export function CommunitiesView({
   const [commPosts, setCommPosts] = useState<Post[]>([]);
   const [members, setMembers] = useState<CommunityMember[]>([]);
   const [detailTab, setDetailTab] = useState<'feed' | 'members'>('feed');
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [fetchedCommunity, setFetchedCommunity] = useState<Community | null>(null);
 
   useEffect(() => {
     return subscribeCommunities(setCommunities);
   }, []);
 
-  const activeCommunity = communities.find((c) => c.id === selectedCommunityId) || null;
+  const listedCommunity = communities.find((c) => c.id === selectedCommunityId) || null;
+  const activeCommunity =
+    listedCommunity || (fetchedCommunity?.id === selectedCommunityId ? fetchedCommunity : null);
+
+  useEffect(() => {
+    if (!selectedCommunityId || listedCommunity) {
+      setFetchedCommunity(null);
+      return;
+    }
+    let active = true;
+    void fetchCommunityById(selectedCommunityId).then((comm) => {
+      if (active) setFetchedCommunity(comm);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedCommunityId, listedCommunity]);
 
   useEffect(() => {
     if (!selectedCommunityId) {
@@ -142,10 +163,15 @@ export function CommunitiesView({
           </div>
           <div className="p-5 sm:p-6 space-y-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white">
-                  {activeCommunity.name}
-                </h1>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white truncate">
+                    {activeCommunity.name}
+                  </h1>
+                  {activeCommunity.isPrivate && (
+                    <Lock className="w-4 h-4 text-slate-400 shrink-0" aria-label="Private community" />
+                  )}
+                </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
                   {activeCommunity.category}
                   {activeCommunity.college ? ` · ${activeCommunity.college}` : ''} ·{' '}
@@ -154,28 +180,47 @@ export function CommunitiesView({
                 </p>
               </div>
 
-              {!isOwner && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setActionError(null);
-                    try {
-                      await toggleCommunityMembership(activeCommunity.id, profile, isMember);
-                    } catch (err) {
-                      setActionError(
-                        err instanceof Error ? err.message : 'Unable to update membership.',
-                      );
-                    }
-                  }}
-                  className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                    isMember
-                      ? 'border border-slate-900/12 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      : 'campus-btn-primary'
-                  }`}
-                >
-                  {isMember ? 'Leave community' : 'Join community'}
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {(isMember || isOwner) && (
+                  <button
+                    type="button"
+                    onClick={() => setInviteModalOpen(true)}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#2553FF]/25 dark:border-[#6E92FF]/35 bg-[#EEF2FF]/75 dark:bg-[#1A2542]/70 text-[#2553FF] dark:text-[#8CA8FF] hover:bg-[#E1E8FF] dark:hover:bg-[#223056] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Invite link</span>
+                  </button>
+                )}
+
+                {!isOwner && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setActionError(null);
+                      try {
+                        await toggleCommunityMembership(activeCommunity.id, profile, isMember);
+                        if (!isMember) {
+                          emitPipEvent({
+                            type: 'group_joined',
+                            message: `Joined ${activeCommunity.name}!`,
+                          });
+                        }
+                      } catch (err) {
+                        setActionError(
+                          err instanceof Error ? err.message : 'Unable to update membership.',
+                        );
+                      }
+                    }}
+                    className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                      isMember
+                        ? 'border border-slate-900/12 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        : 'campus-btn-primary'
+                    }`}
+                  >
+                    {isMember ? 'Leave community' : 'Join community'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {actionError && <p className="text-xs text-rose-600">{actionError}</p>}
@@ -299,12 +344,28 @@ export function CommunitiesView({
               </div>
             ))}
             {myRole === 'owner' && members.length === 1 && (
-              <p className="p-4 text-xs text-slate-500">
-                Invite classmates from your campus to grow this community.
-              </p>
+              <div className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <span>Invite classmates from your campus to grow this community.</span>
+                <button
+                  type="button"
+                  onClick={() => setInviteModalOpen(true)}
+                  className="text-[#2553FF] dark:text-[#8CA8FF] font-semibold inline-flex items-center gap-1 hover:underline cursor-pointer"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Share invite link</span>
+                </button>
+              </div>
             )}
           </div>
         )}
+
+        <ShareGroupInviteModal
+          open={inviteModalOpen}
+          onClose={() => setInviteModalOpen(false)}
+          targetType="community"
+          targetId={activeCommunity.id}
+          groupName={activeCommunity.name}
+        />
       </div>
     );
   }

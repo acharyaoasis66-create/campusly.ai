@@ -409,9 +409,16 @@ function buildTargetUrl(row: Pick<NotificationRow, 'target_type' | 'target_id' |
   } else if (row.target_type === 'story' && row.target_id) {
     params.set('route', 'feed');
     params.set('story', row.target_id);
+  } else if (row.target_type === 'study' && row.target_id) {
+    params.set('route', 'study');
+    params.set('space', row.target_id);
   } else if (row.target_type === 'post' && row.target_id) {
     params.set('route', 'feed');
-    params.set('post', row.target_id);
+    const [postId, commentId] = row.target_id.split('::');
+    params.set('post', postId);
+    if (commentId) {
+      params.set('comment', commentId);
+    }
   } else {
     params.set('route', 'notifications');
   }
@@ -656,8 +663,12 @@ async function handlePushRequest(
     return jsonResponse({ skipped: true, reason: 'User disabled push' }, 200, corsHeaders);
   }
 
-  // Respect muted conversation setting for direct messages
-  if (record.type === 'message' && record.target_id) {
+  // Respect muted conversation setting for direct messages & conversation mentions
+  if (
+    (record.type === 'message' ||
+      (record.type === 'mention' && record.target_type === 'conversation')) &&
+    record.target_id
+  ) {
     const { data: convPref } = await adminClient
       .from('conversation_user_prefs')
       .select('is_muted')
@@ -689,9 +700,13 @@ async function handlePushRequest(
 
   const isMessage = record.type === 'message';
   const isCall = record.type === 'call';
+  const isConversationMention =
+    record.type === 'mention' && record.target_type === 'conversation';
   const eligible = (subs as PushSubRow[]).filter((sub) => {
     if (isMessage) return sub.notify_messages !== false;
-    if (isCall) return sub.notify_messages !== false || sub.notify_social !== false;
+    if (isCall || isConversationMention) {
+      return sub.notify_messages !== false || sub.notify_social !== false;
+    }
     return sub.notify_social !== false;
   });
 

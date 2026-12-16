@@ -6,6 +6,7 @@ import {
   isSupabaseConfigured,
   supabase,
 } from '../lib/supabase';
+import { getPendingInviteToken } from '../lib/groupInvites';
 import {
   mapPrivateSettings,
   mapProfile,
@@ -333,11 +334,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = displayName.trim().slice(0, 80);
 
+    const pendingInvite = getPendingInviteToken();
+    const redirectUrl =
+      typeof window !== 'undefined'
+        ? pendingInvite
+          ? `${window.location.origin}/?invite=${encodeURIComponent(pendingInvite)}`
+          : window.location.origin
+        : undefined;
+
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail,
       password,
       options: {
-        emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+        emailRedirectTo: redirectUrl,
         data: {
           display_name: cleanName,
           username: cleanUsername,
@@ -391,11 +400,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const resendVerificationEmail = async (email?: string) => {
     const targetEmail = (email || pendingConfirmationEmail || authUser?.email || '').trim();
     if (!targetEmail) throw new Error('No email address available to resend confirmation.');
+    const pendingInvite = getPendingInviteToken();
+    const redirectUrl =
+      typeof window !== 'undefined'
+        ? pendingInvite
+          ? `${window.location.origin}/?invite=${encodeURIComponent(pendingInvite)}`
+          : window.location.origin
+        : undefined;
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: targetEmail,
       options: {
-        emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+        emailRedirectTo: redirectUrl,
       },
     });
     if (error) {

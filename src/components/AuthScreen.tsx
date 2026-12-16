@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -12,16 +12,26 @@ import {
   EyeOff,
   Home,
   KeyRound,
+  Link2,
   Lock,
   MailCheck,
   MessageSquare,
   Moon,
   Smartphone,
   Sun,
+  Users,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { CAMPUS_IMAGES } from '../lib/constants';
+import {
+  captureInviteTokenFromUrl,
+  clearPendingInviteToken,
+  fetchGroupInvitePreview,
+} from '../lib/groupInvites';
+import type { GroupInvitePreview } from '../types/campusly';
+import { Avatar } from './Avatar';
 import { PipMascot } from './PipMascot';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -139,6 +149,35 @@ export function AuthScreen() {
   const [info, setInfo] = useState<string | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [invitePreview, setInvitePreview] = useState<GroupInvitePreview | null>(null);
+  const [inviteDismissed, setInviteDismissed] = useState(false);
+
+  useEffect(() => {
+    const token = captureInviteTokenFromUrl();
+    if (!token) return;
+    let active = true;
+    void fetchGroupInvitePreview(token)
+      .then((preview) => {
+        if (!active) return;
+        setInvitePreview(preview);
+        if (preview.valid) {
+          setMode('signup');
+          setScreen('auth');
+        }
+      })
+      .catch(() => {
+        // Keep token stored so post-login modal can retry or explain
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const dismissInviteBanner = () => {
+    clearPendingInviteToken();
+    setInviteDismissed(true);
+    setInvitePreview(null);
+  };
 
   const passwordRules = [
     { label: 'At least 8 characters', ok: password.length >= 8 },
@@ -406,6 +445,77 @@ export function AuthScreen() {
 
         <main className="flex-1 w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 py-10 sm:py-16 flex items-start justify-center animate-campus-fade">
           <div className="w-full max-w-[440px] space-y-6 sm:space-y-7">
+            {invitePreview && !inviteDismissed && (
+              <div className="rounded-2xl border border-[#2553FF]/25 dark:border-[#6E92FF]/30 bg-white dark:bg-[#121722] p-4 shadow-sm space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#8CA8FF] flex items-center justify-center shrink-0">
+                      {invitePreview.valid ? (
+                        invitePreview.targetType === 'group_chat' ? (
+                          <MessageSquare className="w-4 h-4" />
+                        ) : (
+                          <Users className="w-4 h-4" />
+                        )
+                      ) : (
+                        <Link2 className="w-4 h-4 text-amber-500" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#2553FF] dark:text-[#8CA8FF]">
+                        {invitePreview.valid
+                          ? invitePreview.targetType === 'group_chat'
+                            ? 'Group chat invite'
+                            : 'Community invite'
+                          : 'Invite link unavailable'}
+                      </p>
+                      <p className="font-display text-sm font-bold text-[#121417] dark:text-white truncate">
+                        {invitePreview.valid
+                          ? invitePreview.name || 'Campusly Group'
+                          : invitePreview.reason || 'This link has expired or been revoked.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={dismissInviteBanner}
+                    aria-label="Dismiss invitation"
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {invitePreview.valid && (
+                  <div className="flex items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-300">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {invitePreview.inviterName && (
+                        <>
+                          <Avatar
+                            src={invitePreview.inviterAvatarUrl}
+                            name={invitePreview.inviterName}
+                            size="xs"
+                          />
+                          <span className="truncate">
+                            Invited by <strong className="font-semibold">{invitePreview.inviterName}</strong>
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                      {invitePreview.memberCount || 1}{' '}
+                      {(invitePreview.memberCount || 1) === 1 ? 'member' : 'members'}
+                    </span>
+                  </div>
+                )}
+
+                {invitePreview.valid && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Sign up or log in below — you&apos;ll join automatically once inside.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="space-y-2.5">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 {mode === 'signin'

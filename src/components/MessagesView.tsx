@@ -12,6 +12,7 @@ import {
   ExternalLink,
   FileText,
   Image as ImageIcon,
+  Link2,
   Loader2,
   MessageSquarePlus,
   MoreHorizontal,
@@ -31,7 +32,9 @@ import {
 } from 'lucide-react';
 import { useAudioCall } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useMentionInput } from '../hooks/useMentionInput';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
+import type { MentionCandidate } from '../lib/mentions';
 import { supabase } from '../lib/supabase';
 import {
   deleteDirectMessage,
@@ -53,13 +56,17 @@ import type {
   Conversation,
   ConversationUserPref,
   DirectMessage,
+  MentionRef,
   TimestampValue,
   UserProfile,
 } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { CreateGroupModal, GroupAvatar, GroupInfoModal } from './GroupChatModals';
 import { ImageLightbox } from './ImageLightbox';
+import { MentionAutocomplete } from './MentionAutocomplete';
+import { MentionText } from './MentionText';
 import { NotesStrip } from './NotesStrip';
+import { ShareGroupInviteModal } from './ShareGroupInviteModal';
 
 interface MessagesViewProps {
   conversations: Conversation[];
@@ -165,36 +172,6 @@ function extractFirstSafeUrl(text: string): { url: string; host: string; path: s
   return null;
 }
 
-function renderMessageTextWithLinks(text: string, isMine: boolean): React.ReactNode {
-  const parts = text.split(URL_REGEX);
-  return parts.map((part, idx) => {
-    if (/^https?:\/\//i.test(part)) {
-      const cleaned = part.replace(/[),.!?;:]+$/, '');
-      const trailing = part.slice(cleaned.length);
-      if (isSafeUrl(cleaned)) {
-        return (
-          <React.Fragment key={`${idx}-${cleaned}`}>
-            <a
-              href={cleaned}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className={`underline underline-offset-2 break-all ${
-                isMine
-                  ? 'text-white/95 hover:text-white'
-                  : 'text-[#2553FF] dark:text-[#6E92FF] hover:opacity-80'
-              }`}
-            >
-              {cleaned}
-            </a>
-            {trailing}
-          </React.Fragment>
-        );
-      }
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
-}
 
 export function MessagesView({
   conversations,
@@ -202,7 +179,7 @@ export function MessagesView({
   onSelectConversation,
   onOpenProfile,
 }: MessagesViewProps) {
-  const { profile } = useAuth();
+  const { profile, privateSettings } = useAuth();
   const { startCall, activeCall } = useAudioCall();
   const [searchQuery, setSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups'>('all');
@@ -214,6 +191,7 @@ export function MessagesView({
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
+  const [groupInviteOpen, setGroupInviteOpen] = useState(false);
   const [directory, setDirectory] = useState<UserProfile[]>([]);
   const [directoryFilter, setDirectoryFilter] = useState('');
   const [chatError, setChatError] = useState<string | null>(null);
@@ -228,6 +206,7 @@ export function MessagesView({
 
   // Composer state
   const [draft, setDraft] = useState('');
+  const msgMention = useMentionInput({ value: draft, onChange: setDraft });
   const [pendingImageUrl, setPendingImageUrl] = useState('');
   const [pendingFile, setPendingFile] = useState<{
     url: string;
@@ -275,6 +254,21 @@ export function MessagesView({
     () => conversations.find((c) => c.id === activeConversationId) || null,
     [conversations, activeConversationId],
   );
+
+  const priorityMentionUsers = useMemo<MentionCandidate[]>(() => {
+    if (!activeConv || !profile) return [];
+    return activeConv.participantIds
+      .filter((id) => id !== profile.uid)
+      .map((id) => {
+        const p = activeConv.participantProfiles?.[id];
+        return {
+          uid: id,
+          username: p?.username || 'student',
+          displayName: p?.displayName || 'Student',
+          avatarUrl: p?.avatarUrl || '',
+        };
+      });
+  }, [activeConv, profile]);
 
   // Subscribe to pinned & muted preferences
   useEffect(() => {
@@ -692,6 +686,7 @@ export function MessagesView({
       imageUrl?: string;
       file?: { url: string; name: string; size: number; type: string } | null;
       reply?: { id: string; text: string; senderName: string } | null;
+      mentions?: MentionRef[];
     },
     isRetry = false,
   ) => {
@@ -709,6 +704,7 @@ export function MessagesView({
         replyToId: payload.reply?.id || null,
         replyToText: payload.reply?.text || '',
         replyToSenderName: payload.reply?.senderName || '',
+        mentions: payload.mentions || [],
         reactions: {},
         readBy: [profile.uid],
         createdAt: new Date().toISOString(),
@@ -737,6 +733,7 @@ export function MessagesView({
         fileSize: payload.file?.size || 0,
         fileType: payload.file?.type || '',
         replyTo: payload.reply || null,
+        mentions: payload.mentions || [],
       });
     } catch {
       setOptimisticQueue((prev) =>
@@ -763,8 +760,10 @@ export function MessagesView({
 
     const msgId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     const replySnapshot = replyTo;
+    const mentionSnapshot = [...msgMention.mentions];
 
     setDraft('');
+    msgMention.resetMentions();
     setPendingImageUrl('');
     setPendingFile(null);
     setReplyTo(null);
@@ -774,7 +773,7 @@ export function MessagesView({
 
     await dispatchMessage(
       msgId,
-      { text, imageUrl: img, file, reply: replySnapshot },
+      { text, imageUrl: img, file, reply: replySnapshot, mentions: mentionSnapshot },
       false,
     );
   };
@@ -1289,16 +1288,28 @@ export function MessagesView({
               {/* Group Info OR 1-to-1 Audio & Video Call, Pin & Mute Thread Controls */}
               <div className="relative flex items-center gap-1 shrink-0">
                 {isGroupConv ? (
-                  <button
-                    type="button"
-                    onClick={() => void openGroupInfoModal()}
-                    title="View group members & settings"
-                    aria-label="Group members and info"
-                    className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#F3F1EA] dark:bg-[#1A2233] hover:bg-[#E9E5DA] dark:hover:bg-[#232D43] text-[#121417] dark:text-white transition-colors cursor-pointer"
-                  >
-                    <Users className="w-4 h-4 text-[#F9632B]" />
-                    <span className="hidden sm:inline text-xs font-semibold">Members</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setGroupInviteOpen(true)}
+                      title="Share group invite link"
+                      aria-label="Share group invite link"
+                      className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#2553FF]/10 dark:bg-[#4B74FF]/15 hover:bg-[#2553FF]/18 dark:hover:bg-[#4B74FF]/25 text-[#2553FF] dark:text-[#6E92FF] transition-colors active:scale-95 cursor-pointer"
+                    >
+                      <Link2 className="w-4 h-4" />
+                      <span className="hidden sm:inline text-xs font-semibold">Invite</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openGroupInfoModal()}
+                      title="View group members & settings"
+                      aria-label="Group members and info"
+                      className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 bg-[#F3F1EA] dark:bg-[#1A2233] hover:bg-[#E9E5DA] dark:hover:bg-[#232D43] text-[#121417] dark:text-white transition-colors active:scale-95 cursor-pointer"
+                    >
+                      <Users className="w-4 h-4 text-[#F9632B]" />
+                      <span className="hidden sm:inline text-xs font-semibold">Members</span>
+                    </button>
+                  </>
                 ) : (
                   peerId && (
                     <>
@@ -1775,10 +1786,16 @@ export function MessagesView({
                                         </a>
                                       )}
 
-                                      {/* Message Text with Safe Links */}
+                                      {/* Message Text with Safe Links & @Mentions */}
                                       {msg.text && (
                                         <p className="whitespace-pre-wrap break-words leading-relaxed">
-                                          {renderMessageTextWithLinks(msg.text, isMine)}
+                                          <MentionText
+                                            text={msg.text}
+                                            mentions={msg.mentions}
+                                            onOpenProfile={onOpenProfile}
+                                            linkifyUrls
+                                            variant={isMine ? 'inverted' : 'default'}
+                                          />
                                         </p>
                                       )}
 
@@ -2180,23 +2197,46 @@ export function MessagesView({
                   </label>
                 </div>
 
-                <textarea
-                  ref={textareaRef}
-                  rows={1}
-                  value={draft}
-                  onChange={(e) => {
-                    setDraft(e.target.value);
-                    broadcastTyping(e.target.value.trim().length > 0);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void handleSend(e);
+                <div className="flex-1 min-w-0 relative">
+                  <textarea
+                    ref={(el) => {
+                      textareaRef.current = el;
+                      msgMention.inputRef.current = el;
+                    }}
+                    rows={1}
+                    value={draft}
+                    onChange={(e) => {
+                      msgMention.handleChange(e);
+                      broadcastTyping(e.target.value.trim().length > 0);
+                    }}
+                    onClick={msgMention.handleSelectOrClick}
+                    onKeyUp={msgMention.handleSelectOrClick}
+                    onKeyDown={(e) => {
+                      if (msgMention.handleKeyDown(e)) return;
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSend(e);
+                      }
+                    }}
+                    placeholder={
+                      isGroupConv
+                        ? 'Message the group... (type @ to mention)'
+                        : 'Write a message... (type @ to mention)'
                     }
-                  }}
-                  placeholder="Write a message..."
-                  className="flex-1 min-w-0 min-h-[42px] max-h-[116px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F7F6F2] dark:bg-[#0B0E14] text-[#121417] dark:text-white resize-none focus:outline-none focus:border-[#2553FF]"
-                />
+                    className="w-full min-h-[42px] max-h-[116px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F7F6F2] dark:bg-[#0B0E14] text-[#121417] dark:text-white resize-none focus:outline-none focus:border-[#2553FF]"
+                  />
+                  <MentionAutocomplete
+                    range={msgMention.range}
+                    currentUid={profile.uid}
+                    blockedIds={privateSettings?.blockedUserIds}
+                    priorityUsers={priorityMentionUsers}
+                    placement="top"
+                    selectedIndex={msgMention.selectedIndex}
+                    onSelectIndexChange={msgMention.setSelectedIndex}
+                    onCandidatesChange={msgMention.setCandidates}
+                    onSelect={msgMention.pickCandidate}
+                  />
+                </div>
 
                 <button
                   type="submit"
@@ -2352,16 +2392,25 @@ export function MessagesView({
 
       {/* Group Info & Members Modal */}
       {activeConv && isGroupConv && (
-        <GroupInfoModal
-          open={groupInfoOpen}
-          onClose={() => setGroupInfoOpen(false)}
-          conversation={activeConv}
-          profile={profile}
-          directory={directory}
-          onlineUserIds={onlineUserIds}
-          onOpenProfile={onOpenProfile}
-          onLeftGroup={() => onSelectConversation(null)}
-        />
+        <>
+          <GroupInfoModal
+            open={groupInfoOpen}
+            onClose={() => setGroupInfoOpen(false)}
+            conversation={activeConv}
+            profile={profile}
+            directory={directory}
+            onlineUserIds={onlineUserIds}
+            onOpenProfile={onOpenProfile}
+            onLeftGroup={() => onSelectConversation(null)}
+          />
+          <ShareGroupInviteModal
+            open={groupInviteOpen}
+            onClose={() => setGroupInviteOpen(false)}
+            targetType="group_chat"
+            targetId={activeConv.id}
+            groupName={activeConv.groupName || 'Group Chat'}
+          />
+        </>
       )}
     </div>
   );

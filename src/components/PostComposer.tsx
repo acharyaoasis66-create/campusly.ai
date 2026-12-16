@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { BarChart3, Image as ImageIcon, Link2, Plus, Send, Upload, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useMentionInput } from '../hooks/useMentionInput';
 import { isSafeUrl } from '../lib/constants';
 import { createPost, uploadMediaFile } from '../services/campuslyService';
 import type { FeedScope, Post, PostType } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { MentionAutocomplete } from './MentionAutocomplete';
 
 interface PostComposerProps {
   defaultScope?: FeedScope;
@@ -19,7 +21,7 @@ export function PostComposer({
   communityName = null,
   onPostCreated,
 }: PostComposerProps) {
-  const { profile } = useAuth();
+  const { profile, privateSettings } = useAuth();
   const [content, setContent] = useState('');
   const [feedScope, setFeedScope] = useState<FeedScope>(communityId ? 'community' : defaultScope);
   const [mode, setMode] = useState<PostType>('text');
@@ -31,6 +33,7 @@ export function PostComposer({
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mention = useMentionInput({ value: content, onChange: setContent });
 
   if (!profile) return null;
 
@@ -98,8 +101,10 @@ export function PostComposer({
         pollOptions: effectiveType === 'poll' ? pollOptions : [],
         communityId,
         communityName,
+        mentions: mention.mentions,
       });
       setContent('');
+      mention.resetMentions();
       setMode('text');
       setImageUrls([]);
       setLinkUrl('');
@@ -120,18 +125,35 @@ export function PostComposer({
     >
       <div className="flex items-start gap-3">
         <Avatar src={profile.avatarUrl} name={profile.displayName} size="md" />
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 relative">
           <textarea
+            ref={(el) => {
+              mention.inputRef.current = el;
+            }}
             rows={2}
             maxLength={2000}
             value={content}
-            onChange={(e) => setContent(e.target.value)}
+            onChange={mention.handleChange}
+            onClick={mention.handleSelectOrClick}
+            onKeyUp={mention.handleSelectOrClick}
+            onKeyDown={(e) => {
+              mention.handleKeyDown(e);
+            }}
             placeholder={
               communityName
-                ? `Share something with ${communityName}...`
-                : "What's happening on campus today?"
+                ? `Share something with ${communityName}... (type @ to mention)`
+                : "What's happening on campus today? (type @ to mention)"
             }
             className="w-full bg-transparent text-[15px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-relaxed"
+          />
+          <MentionAutocomplete
+            range={mention.range}
+            currentUid={profile.uid}
+            blockedIds={privateSettings?.blockedUserIds}
+            selectedIndex={mention.selectedIndex}
+            onSelectIndexChange={mention.setSelectedIndex}
+            onCandidatesChange={mention.setCandidates}
+            onSelect={mention.pickCandidate}
           />
         </div>
       </div>

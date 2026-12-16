@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Camera,
   Check,
+  Link2,
   Loader2,
   LogOut,
   Pencil,
@@ -20,6 +21,7 @@ import {
 } from '../services/campuslyService';
 import type { Conversation, ParticipantMiniProfile, UserProfile } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { ShareGroupInviteModal } from './ShareGroupInviteModal';
 
 interface GroupAvatarProps {
   groupName: string;
@@ -400,6 +402,7 @@ export function GroupInfoModal({
   const [addFilter, setAddFilter] = useState('');
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -584,6 +587,19 @@ export function GroupInfoModal({
 
         {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">{error}</p>}
 
+        {/* Shareable Invite Link CTA (Available to every group member) */}
+        <button
+          type="button"
+          onClick={() => setInviteOpen(true)}
+          className="w-full min-h-[44px] px-3.5 rounded-2xl border border-[#2553FF]/22 dark:border-[#6E92FF]/30 bg-[#EEF2FF]/70 dark:bg-[#1A2542]/65 hover:bg-[#E1E8FF] dark:hover:bg-[#23325A] text-[#2553FF] dark:text-[#8CA8FF] text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Link2 className="w-4 h-4" />
+            <span>Share group invite link</span>
+          </span>
+          <span className="text-[11px] font-medium opacity-80">Copy or share</span>
+        </button>
+
         {/* Add Members Toggle */}
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">
@@ -702,6 +718,13 @@ export function GroupInfoModal({
             <span>{leaving ? 'Leaving...' : 'Leave group'}</span>
           </button>
         </div>
+        <ShareGroupInviteModal
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          targetType="group_chat"
+          targetId={conversation.id}
+          groupName={conversation.groupName || 'Group Chat'}
+        />
       </div>
     </div>,
     document.body,

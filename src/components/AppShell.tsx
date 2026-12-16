@@ -23,6 +23,7 @@ import {
 import { AudioCallProvider } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { captureInviteTokenFromUrl, getPendingInviteToken } from '../lib/groupInvites';
 import {
   getBrowserNotificationPermission,
   getNotificationPreferences,
@@ -31,6 +32,7 @@ import {
   shouldNotifyForItem,
   syncAppBadgeAndTitle,
 } from '../lib/notifications';
+import { emitPipEvent } from '../lib/pipEvents';
 import {
   markConversationNotificationsRead,
   markNotificationRead,
@@ -46,6 +48,7 @@ import { CommunitiesView } from './CommunitiesView';
 import { EventsView } from './EventsView';
 import { ExploreView } from './ExploreView';
 import { FeedView } from './FeedView';
+import { GroupInviteAcceptModal } from './GroupInviteAcceptModal';
 import { MessagesView } from './MessagesView';
 import { NotificationsView } from './NotificationsView';
 import { OpportunitiesView } from './OpportunitiesView';
@@ -86,6 +89,12 @@ export function AppShell() {
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
+  const [highlightedPostId, setHighlightedPostId] = useState<string | null>(null);
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
+  const [pendingStudySpaceId, setPendingStudySpaceId] = useState<string | null>(null);
+  const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() =>
+    captureInviteTokenFromUrl() || getPendingInviteToken(),
+  );
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [quickComposeOpen, setQuickComposeOpen] = useState(false);
@@ -175,13 +184,21 @@ export function AppShell() {
     const applyDeepLinkFromUrl = (rawUrl: string) => {
       try {
         const parsed = new URL(rawUrl, window.location.origin);
+        const invite = parsed.searchParams.get('invite');
         const r = parsed.searchParams.get('route');
         const conv = parsed.searchParams.get('conversation');
         const uid = parsed.searchParams.get('uid');
         const comm = parsed.searchParams.get('community');
         const story = parsed.searchParams.get('story');
         const quest = parsed.searchParams.get('quest');
+        const post = parsed.searchParams.get('post');
+        const comment = parsed.searchParams.get('comment');
+        const space = parsed.searchParams.get('space');
 
+        if (invite) {
+          setPendingInviteToken(invite);
+          return;
+        }
         if (conv) {
           setActiveConversationId(conv);
           setRoute('messages');
@@ -194,6 +211,13 @@ export function AppShell() {
         } else if (quest) {
           setSelectedQuestId(quest);
           setRoute('quests');
+        } else if (space) {
+          setPendingStudySpaceId(space);
+          setRoute('study');
+        } else if (post) {
+          setHighlightedPostId(post);
+          setHighlightedCommentId(comment || null);
+          setRoute('feed');
         } else if (story) {
           setActiveStoryId(story);
           setRoute('feed');
@@ -258,6 +282,14 @@ export function AppShell() {
       } else if (data.targetType === 'quest' && data.targetId) {
         setSelectedQuestId(data.targetId);
         setRoute('quests');
+      } else if (data.targetType === 'study' && data.targetId) {
+        setPendingStudySpaceId(data.targetId);
+        setRoute('study');
+      } else if (data.targetType === 'post' && data.targetId) {
+        const [pId, cId] = data.targetId.split('::');
+        setHighlightedPostId(pId || null);
+        setHighlightedCommentId(cId || null);
+        setRoute('feed');
       } else if (data.targetType === 'story' && data.targetId) {
         setActiveStoryId(data.targetId);
         setRoute('feed');
@@ -347,6 +379,22 @@ export function AppShell() {
           if (prefs.soundEnabled) {
             playNotificationChime();
           }
+          if (latest.type === 'mention') {
+            emitPipEvent({
+              type: 'mention_received',
+              message: `${latest.actorName} mentioned you!`,
+            });
+          } else if (latest.type === 'message') {
+            emitPipEvent({
+              type: 'message_received',
+              message: `New message from ${latest.actorName}`,
+            });
+          } else {
+            emitPipEvent({
+              type: 'notification',
+              message: latest.title || `New update from ${latest.actorName}`,
+            });
+          }
           // OS notifications are delivered exclusively by the Service Worker push handler
           // via the Supabase webhook + send-push-notification Edge Function to prevent duplicates.
         }
@@ -413,8 +461,16 @@ export function AppShell() {
     } else if (item.targetType === 'quest') {
       setSelectedQuestId(item.targetId || null);
       setRoute('quests');
+    } else if (item.targetType === 'study') {
+      setPendingStudySpaceId(item.targetId || null);
+      setRoute('study');
     } else if (item.targetType === 'story') {
       setActiveStoryId(item.targetId);
+      setRoute('feed');
+    } else if (item.targetType === 'post' && item.targetId) {
+      const [postId, commentId] = item.targetId.split('::');
+      setHighlightedPostId(postId || null);
+      setHighlightedCommentId(commentId || null);
       setRoute('feed');
     } else {
       setRoute('feed');
@@ -599,64 +655,78 @@ export function AppShell() {
               : 'lg:col-span-9 xl:col-span-7'
           } ${isMobileChatOpen ? 'py-0 md:py-6 pb-0' : 'py-4 sm:py-6 pb-24 lg:pb-10'}`}
         >
-          {route === 'feed' && (
-            <FeedView
-              onOpenProfile={openProfile}
-              onOpenCommunity={openCommunity}
-              onOpenConversation={openChat}
-              initialStoryId={activeStoryId}
-              onInitialStoryHandled={() => setActiveStoryId(null)}
-            />
-          )}
-          {route === 'quests' && (
-            <QuestsView
-              initialQuestId={selectedQuestId}
-              onClearInitialQuest={() => setSelectedQuestId(null)}
-              onOpenProfile={openProfile}
-              onOpenFeed={() => setRoute('feed')}
-            />
-          )}
-          {route === 'explore' && (
-            <ExploreView
-              initialQuery={globalSearchQuery}
-              onOpenProfile={openProfile}
-              onOpenCommunity={openCommunity}
-              onNavigateTab={(t) => setRoute(t)}
-            />
-          )}
-          {route === 'messages' && (
-            <MessagesView
-              conversations={conversations}
-              activeConversationId={activeConversationId}
-              onSelectConversation={setActiveConversationId}
-              onOpenProfile={openProfile}
-            />
-          )}
-          {route === 'communities' && (
-            <CommunitiesView
-              selectedCommunityId={selectedCommunityId}
-              onSelectCommunity={setSelectedCommunityId}
-              onOpenProfile={openProfile}
-            />
-          )}
-          {route === 'study' && <StudyView />}
-          {route === 'opportunities' && <OpportunitiesView />}
-          {route === 'events' && <EventsView />}
-          {route === 'notifications' && (
-            <NotificationsView
-              notifications={notifications}
-              onNavigateTarget={handleNotificationTarget}
-            />
-          )}
-          {route === 'profile' && (
-            <ProfileView
-              targetUid={viewedProfileUid || profile.uid}
-              onOpenProfile={openProfile}
-              onOpenCommunity={openCommunity}
-              onStartChat={openChat}
-            />
-          )}
-          {route === 'settings' && <SettingsView />}
+          <div key={route} className="campus-view-enter">
+            {route === 'feed' && (
+              <FeedView
+                onOpenProfile={openProfile}
+                onOpenCommunity={openCommunity}
+                onOpenConversation={openChat}
+                initialStoryId={activeStoryId}
+                onInitialStoryHandled={() => setActiveStoryId(null)}
+                highlightedPostId={highlightedPostId}
+                highlightedCommentId={highlightedCommentId}
+                onClearHighlight={() => {
+                  setHighlightedPostId(null);
+                  setHighlightedCommentId(null);
+                }}
+              />
+            )}
+            {route === 'quests' && (
+              <QuestsView
+                initialQuestId={selectedQuestId}
+                onClearInitialQuest={() => setSelectedQuestId(null)}
+                onOpenProfile={openProfile}
+                onOpenFeed={() => setRoute('feed')}
+              />
+            )}
+            {route === 'explore' && (
+              <ExploreView
+                initialQuery={globalSearchQuery}
+                onOpenProfile={openProfile}
+                onOpenCommunity={openCommunity}
+                onNavigateTab={(t) => setRoute(t)}
+              />
+            )}
+            {route === 'messages' && (
+              <MessagesView
+                conversations={conversations}
+                activeConversationId={activeConversationId}
+                onSelectConversation={setActiveConversationId}
+                onOpenProfile={openProfile}
+              />
+            )}
+            {route === 'communities' && (
+              <CommunitiesView
+                selectedCommunityId={selectedCommunityId}
+                onSelectCommunity={setSelectedCommunityId}
+                onOpenProfile={openProfile}
+              />
+            )}
+            {route === 'study' && (
+              <StudyView
+                initialSpaceId={pendingStudySpaceId}
+                onClearInitialSpace={() => setPendingStudySpaceId(null)}
+                onOpenProfile={openProfile}
+              />
+            )}
+            {route === 'opportunities' && <OpportunitiesView />}
+            {route === 'events' && <EventsView />}
+            {route === 'notifications' && (
+              <NotificationsView
+                notifications={notifications}
+                onNavigateTarget={handleNotificationTarget}
+              />
+            )}
+            {route === 'profile' && (
+              <ProfileView
+                targetUid={viewedProfileUid || profile.uid}
+                onOpenProfile={openProfile}
+                onOpenCommunity={openCommunity}
+                onStartChat={openChat}
+              />
+            )}
+            {route === 'settings' && <SettingsView />}
+          </div>
         </main>
 
         {/* Desktop Right Context Rail */}
@@ -1061,7 +1131,28 @@ export function AppShell() {
         />
       )}
 
-      {/* Global Free WebRTC Audio Calling Overlay */}
+      {/* Shareable Group Invitation Acceptance Modal */}
+      <GroupInviteAcceptModal
+        token={pendingInviteToken}
+        onDismiss={() => setPendingInviteToken(null)}
+        onJoined={(res) => {
+          setPendingInviteToken(null);
+          showToast(
+            res.alreadyMember
+              ? `Opened ${res.name}`
+              : `Joined ${res.name}`,
+          );
+          if (res.targetType === 'community') {
+            setSelectedCommunityId(res.targetId);
+            setRoute('communities');
+          } else {
+            setActiveConversationId(res.targetId);
+            setRoute('messages');
+          }
+        }}
+      />
+
+      {/* Global Free WebRTC Audio & Video Calling Overlay */}
       <AudioCallOverlay />
     </div>
     </AudioCallProvider>

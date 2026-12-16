@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellRing, CheckCheck, ExternalLink, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { AtSign, Bell, BellRing, CheckCheck, ExternalLink, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { formatRelativeTime } from '../lib/constants';
 import {
@@ -212,7 +212,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
             Notifications
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Live updates for followers, reactions, stories, quests, comments, and direct messages.
+            Live updates for @mentions, followers, reactions, stories, quests, comments, and messages.
           </p>
         </div>
 
@@ -401,7 +401,17 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 !n.isRead ? 'bg-[#EEF2FF]/60 dark:bg-[#1A2542]/45' : ''
               }`}
             >
-              <Avatar src={n.actorAvatarUrl} name={n.actorName} size="md" />
+              <div className="relative shrink-0">
+                <Avatar src={n.actorAvatarUrl} name={n.actorName} size="md" />
+                {n.type === 'mention' && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#2553FF] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#121722]"
+                  >
+                    <AtSign className="w-3 h-3" />
+                  </span>
+                )}
+              </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-[#121417] dark:text-slate-100 truncate">

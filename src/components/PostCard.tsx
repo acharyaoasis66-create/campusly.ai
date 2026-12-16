@@ -14,7 +14,9 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useMentionInput } from '../hooks/useMentionInput';
 import { EMPTY_REACTIONS, formatRelativeTime, isSafeUrl, REACTIONS } from '../lib/constants';
+import { emitPipEvent } from '../lib/pipEvents';
 import {
   addComment,
   castPollVote,
@@ -34,16 +36,27 @@ import {
 import type { CommentItem, Post, ReactionCounts, ReactionType } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { ImageLightbox } from './ImageLightbox';
+import { MentionAutocomplete } from './MentionAutocomplete';
+import { MentionText } from './MentionText';
 
 interface PostCardProps {
   post: Post;
   onOpenProfile: (uid: string) => void;
   onOpenCommunity?: (communityId: string) => void;
   onDeleted?: (postId: string) => void;
+  isHighlighted?: boolean;
+  highlightedCommentId?: string | null;
 }
 
-export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: PostCardProps) {
-  const { profile, bookmarkedPostIds, optimisticToggleBookmark } = useAuth();
+export function PostCard({
+  post,
+  onOpenProfile,
+  onOpenCommunity,
+  onDeleted,
+  isHighlighted = false,
+  highlightedCommentId = null,
+}: PostCardProps) {
+  const { profile, privateSettings, bookmarkedPostIds, optimisticToggleBookmark } = useAuth();
   const [counts, setCounts] = useState<ReactionCounts>(post.reactionCounts || EMPTY_REACTIONS);
   const [userReaction, setUserReaction] = useState<ReactionType | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -52,7 +65,7 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
   const [pollTotalVotes, setPollTotalVotes] = useState(post.pollTotalVotes || 0);
   const [votedOptionId, setVotedOptionId] = useState<string | null>(null);
 
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(Boolean(highlightedCommentId));
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [commentInput, setCommentInput] = useState('');
   const [replyTo, setReplyTo] = useState<CommentItem | null>(null);
@@ -70,13 +83,35 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
   const [actionError, setActionError] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
   const [heartBurstIdx, setHeartBurstIdx] = useState<number | null>(null);
+  const [reactPopTick, setReactPopTick] = useState(0);
   const [likedCommentIds, setLikedCommentIds] = useState<Set<string>>(new Set());
   const commentLikeLocksRef = useRef<Set<string>>(new Set());
   const lastImageTapRef = useRef<{ idx: number; time: number }>({ idx: -1, time: 0 });
   const longPressTimerRef = useRef<number | null>(null);
 
+  const commentMention = useMentionInput({ value: commentInput, onChange: setCommentInput });
+  const editPostMention = useMentionInput({
+    value: editContent,
+    onChange: setEditContent,
+    initialMentions: post.mentions || [],
+  });
+
   const isAuthor = profile?.uid === post.authorId;
   const isBookmarked = bookmarkedPostIds.has(post.id);
+
+  useEffect(() => {
+    if (highlightedCommentId) {
+      setCommentsOpen(true);
+    }
+  }, [highlightedCommentId]);
+
+  useEffect(() => {
+    if (!highlightedCommentId || !commentsOpen) return;
+    const el = document.getElementById(`comment-${highlightedCommentId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [highlightedCommentId, commentsOpen, comments]);
 
   useEffect(() => {
     setCounts(post.reactionCounts || EMPTY_REACTIONS);
@@ -190,9 +225,13 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
       nextCounts[nextReaction] = (nextCounts[nextReaction] || 0) + 1;
     }
 
-    // Immediate optimistic update
+    // Immediate optimistic update + pop animation
     setUserReaction(nextReaction);
     setCounts(nextCounts);
+    if (nextReaction) {
+      setReactPopTick((t) => t + 1);
+      emitPipEvent({ type: 'reaction_sent' });
+    }
 
     try {
       await togglePostReaction({
@@ -245,9 +284,30 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
     if (!profile || !commentInput.trim()) return;
     const text = commentInput.trim();
     const targetParent = replyTo;
+    const pickedMentions = [...commentMention.mentions];
+    const tempId = `temp_${Date.now()}`;
+    const optimisticComment: CommentItem = {
+      id: tempId,
+      authorId: profile.uid,
+      authorUsername: profile.username,
+      authorDisplayName: profile.displayName,
+      authorAvatarUrl: profile.avatarUrl || '',
+      parentId: targetParent ? targetParent.id : null,
+      depth: targetParent ? Math.min(2, targetParent.depth + 1) : 0,
+      content: text,
+      mentions: pickedMentions,
+      likesCount: 0,
+      isEdited: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
     setActionError(null);
     setCommentInput('');
+    commentMention.resetMentions();
     setReplyTo(null);
+    setComments((prev) => [...prev, optimisticComment]);
+
     try {
       await addComment({
         post,
@@ -256,8 +316,10 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
         parentId: targetParent ? targetParent.id : null,
         parentAuthorId: targetParent ? targetParent.authorId : null,
         depth: targetParent ? Math.min(2, targetParent.depth + 1) : 0,
+        mentions: pickedMentions,
       });
     } catch (err) {
+      setComments((prev) => prev.filter((c) => c.id !== tempId));
       setCommentInput(text);
       setActionError(err instanceof Error ? err.message : 'Unable to post comment.');
     }
@@ -267,7 +329,10 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
     if (!editContent.trim()) return;
     setActionError(null);
     try {
-      await updatePostContent(post.id, { content: editContent });
+      await updatePostContent(post.id, {
+        content: editContent,
+        mentions: editPostMention.mentions,
+      });
       setIsEditingPost(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to save post edits.');
@@ -341,7 +406,14 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
   }, {});
 
   return (
-    <article className="campus-card rounded-3xl p-4 sm:p-5 space-y-3.5">
+    <article
+      id={`post-${post.id}`}
+      className={`campus-card rounded-3xl p-4 sm:p-5 space-y-3.5 transition-shadow ${
+        isHighlighted
+          ? 'ring-2 ring-[#2553FF] dark:ring-[#6E92FF] shadow-lg'
+          : ''
+      }`}
+    >
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -449,25 +521,42 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
 
       {/* Body */}
       {isEditingPost ? (
-        <div className="space-y-2">
+        <div className="space-y-2 relative">
           <textarea
+            ref={(el) => {
+              editPostMention.inputRef.current = el;
+            }}
             rows={3}
             value={editContent}
-            onChange={(e) => setEditContent(e.target.value)}
+            onChange={editPostMention.handleChange}
+            onClick={editPostMention.handleSelectOrClick}
+            onKeyUp={editPostMention.handleSelectOrClick}
+            onKeyDown={(e) => {
+              editPostMention.handleKeyDown(e);
+            }}
             className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+          />
+          <MentionAutocomplete
+            range={editPostMention.range}
+            currentUid={profile?.uid}
+            blockedIds={privateSettings?.blockedUserIds}
+            selectedIndex={editPostMention.selectedIndex}
+            onSelectIndexChange={editPostMention.setSelectedIndex}
+            onCandidatesChange={editPostMention.setCandidates}
+            onSelect={editPostMention.pickCandidate}
           />
           <div className="flex items-center gap-2 justify-end">
             <button
               type="button"
               onClick={() => setIsEditingPost(false)}
-              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleSaveEdit}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-700 text-white"
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg campus-btn-primary cursor-pointer"
             >
               Save
             </button>
@@ -475,7 +564,11 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
         </div>
       ) : (
         <p className="text-[15px] text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed break-words">
-          {post.content}
+          <MentionText
+            text={post.content}
+            mentions={post.mentions}
+            onOpenProfile={onOpenProfile}
+          />
         </p>
       )}
 
@@ -673,7 +766,12 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
             }`}
           >
             {activeReactionMeta ? (
-              <span className="text-base leading-none">{activeReactionMeta.emoji}</span>
+              <span
+                key={`react-${reactPopTick}`}
+                className="text-base leading-none campus-react-pop"
+              >
+                {activeReactionMeta.emoji}
+              </span>
             ) : (
               <SmilePlus className="w-4 h-4" />
             )}
@@ -750,21 +848,43 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
           <form onSubmit={handleSubmitComment} className="flex items-center gap-2">
             <Avatar src={profile?.avatarUrl} name={profile?.displayName || 'Me'} size="xs" />
-            <div className="flex-1 flex items-center gap-2">
-              <input
-                type="text"
-                value={commentInput}
-                onChange={(e) => setCommentInput(e.target.value)}
-                placeholder={
-                  replyTo ? `Replying to @${replyTo.authorUsername}...` : 'Write a comment...'
-                }
-                className="flex-1 min-h-[38px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
-              />
+            <div className="flex-1 flex items-center gap-2 relative">
+              <div className="flex-1 relative min-w-0">
+                <input
+                  ref={(el) => {
+                    commentMention.inputRef.current = el;
+                  }}
+                  type="text"
+                  value={commentInput}
+                  onChange={commentMention.handleChange}
+                  onClick={commentMention.handleSelectOrClick}
+                  onKeyUp={commentMention.handleSelectOrClick}
+                  onKeyDown={(e) => {
+                    commentMention.handleKeyDown(e);
+                  }}
+                  placeholder={
+                    replyTo
+                      ? `Replying to @${replyTo.authorUsername}... (type @ to mention)`
+                      : 'Write a comment... (type @ to mention)'
+                  }
+                  className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14] focus:outline-none focus:border-[#2553FF]"
+                />
+                <MentionAutocomplete
+                  range={commentMention.range}
+                  currentUid={profile?.uid}
+                  blockedIds={privateSettings?.blockedUserIds}
+                  placement="top"
+                  selectedIndex={commentMention.selectedIndex}
+                  onSelectIndexChange={commentMention.setSelectedIndex}
+                  onCandidatesChange={commentMention.setCandidates}
+                  onSelect={commentMention.pickCandidate}
+                />
+              </div>
               {replyTo && (
                 <button
                   type="button"
                   onClick={() => setReplyTo(null)}
-                  className="text-xs text-slate-400 hover:text-slate-600"
+                  className="text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -772,7 +892,7 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
               <button
                 type="submit"
                 disabled={!commentInput.trim()}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold disabled:opacity-50"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
                 Reply
               </button>
@@ -793,6 +913,7 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
                       comment={c}
                       postId={post.id}
                       currentUid={profile?.uid}
+                      isHighlighted={highlightedCommentId === c.id}
                       isLiked={likedCommentIds.has(c.id)}
                       onToggleLike={() => handleToggleCommentLike(c)}
                       editingId={editingCommentId}
@@ -818,6 +939,7 @@ export function PostCard({ post, onOpenProfile, onOpenCommunity, onDeleted }: Po
                             comment={r}
                             postId={post.id}
                             currentUid={profile?.uid}
+                            isHighlighted={highlightedCommentId === r.id}
                             isLiked={likedCommentIds.has(r.id)}
                             onToggleLike={() => handleToggleCommentLike(r)}
                             editingId={editingCommentId}
@@ -918,6 +1040,7 @@ function CommentRow({
   comment,
   postId,
   currentUid,
+  isHighlighted,
   isLiked,
   onToggleLike,
   editingId,
@@ -932,6 +1055,7 @@ function CommentRow({
   comment: CommentItem;
   postId: string;
   currentUid?: string;
+  isHighlighted?: boolean;
   isLiked: boolean;
   onToggleLike: () => void;
   editingId: string | null;
@@ -947,12 +1071,18 @@ function CommentRow({
   const isEditing = editingId === comment.id;
 
   return (
-    <div className="flex items-start gap-2.5 text-xs">
+    <div id={`comment-${comment.id}`} className="flex items-start gap-2.5 text-xs">
       <button type="button" onClick={() => onOpenProfile(comment.authorId)} className="shrink-0">
         <Avatar src={comment.authorAvatarUrl} name={comment.authorDisplayName} size="xs" />
       </button>
       <div className="flex-1 min-w-0">
-        <div className="bg-slate-50 dark:bg-[#0B0E14] rounded-xl px-3 py-2">
+        <div
+          className={`rounded-xl px-3 py-2 transition-colors ${
+            isHighlighted
+              ? 'bg-[#EEF2FF] dark:bg-[#1B2746] ring-1 ring-[#2553FF]/45'
+              : 'bg-slate-50 dark:bg-[#0B0E14]'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -975,16 +1105,22 @@ function CommentRow({
               <button
                 type="button"
                 onClick={() => onSaveEdit(comment.id)}
-                className="px-2 py-1 rounded bg-blue-700 text-white"
+                className="px-2 py-1 rounded bg-blue-700 text-white cursor-pointer"
               >
                 Save
               </button>
-              <button type="button" onClick={onCancelEdit} className="px-2 py-1 text-slate-500">
+              <button type="button" onClick={onCancelEdit} className="px-2 py-1 text-slate-500 cursor-pointer">
                 Cancel
               </button>
             </div>
           ) : (
-            <p className="text-slate-700 dark:text-slate-300 mt-0.5 break-words">{comment.content}</p>
+            <p className="text-slate-700 dark:text-slate-300 mt-0.5 break-words">
+              <MentionText
+                text={comment.content}
+                mentions={comment.mentions}
+                onOpenProfile={onOpenProfile}
+              />
+            </p>
           )}
         </div>
 

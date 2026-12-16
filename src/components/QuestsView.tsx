@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
+import { emitPipEvent } from '../lib/pipEvents';
 import {
   fetchAllProfiles,
   uploadAttachmentFile,
@@ -585,12 +586,22 @@ export function QuestsView({
         setStageInputs((prev) => ({ ...prev, [stageId]: '' }));
         await loadAllQuestData();
         if (res.questCompleted) {
+          emitPipEvent({
+            type: 'quest_complete',
+            title: quest.title,
+            message: `Quest crushed! +${res.xpAwarded || quest.xpReward} XP!`,
+          });
           showToast(
             'ok',
             `Quest completed! Earned +${res.xpAwarded || quest.xpReward} XP${
               quest.badgeLabel ? ` & ${quest.badgeLabel} badge` : ''
             }.`,
           );
+        } else {
+          emitPipEvent({
+            type: 'milestone',
+            message: 'Stage unlocked! Keep going!',
+          });
         }
       }
     } catch (err) {
@@ -627,6 +638,10 @@ export function QuestsView({
         fileName: subFileName.trim(),
       });
       await loadAllQuestData();
+      emitPipEvent({
+        type: 'milestone',
+        message: 'Quest submitted! Nice work!',
+      });
       showToast('ok', 'Submission sent for review. You will be notified once reviewed.');
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Unable to submit quest work.');

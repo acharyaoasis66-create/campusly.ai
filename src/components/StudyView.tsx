@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useMentionInput } from '../hooks/useMentionInput';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import {
   acceptStudyAnswer,
@@ -34,11 +35,23 @@ import type {
   StudyRoomMessage,
   StudySpace,
 } from '../types/campusly';
+import { MentionAutocomplete } from './MentionAutocomplete';
+import { MentionText } from './MentionText';
 
-export function StudyView() {
-  const { profile } = useAuth();
+interface StudyViewProps {
+  initialSpaceId?: string | null;
+  onClearInitialSpace?: () => void;
+  onOpenProfile?: (uid: string) => void;
+}
+
+export function StudyView({
+  initialSpaceId = null,
+  onClearInitialSpace,
+  onOpenProfile,
+}: StudyViewProps = {}) {
+  const { profile, privateSettings } = useAuth();
   const [spaces, setSpaces] = useState<StudySpace[]>([]);
-  const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(null);
+  const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(initialSpaceId);
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -75,9 +88,18 @@ export function StudyView() {
 
   // Discussion room input
   const [roomDraft, setRoomDraft] = useState('');
+  const roomMention = useMentionInput({ value: roomDraft, onChange: setRoomDraft });
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [spaceFormError, setSpaceFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSpaceId) {
+      setSelectedSpaceId(initialSpaceId);
+      setSpaceTab('room');
+      onClearInitialSpace?.();
+    }
+  }, [initialSpaceId, onClearInitialSpace]);
 
   useEffect(() => {
     return subscribeStudySpaces(setSpaces);
@@ -424,7 +446,7 @@ export function StudyView() {
                         </div>
                       </div>
                       <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
-                        {ans.body}
+                        <MentionText text={ans.body} onOpenProfile={onOpenProfile} />
                       </p>
                     </div>
                   ))}
@@ -590,14 +612,24 @@ export function StudyView() {
                 roomMessages.map((m) => (
                   <div key={m.id} className="space-y-0.5">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => onOpenProfile?.(m.authorId)}
+                        className="font-semibold text-slate-900 dark:text-slate-100 hover:underline cursor-pointer"
+                      >
                         {m.authorName}
-                      </span>
+                      </button>
                       <span className="text-[11px] text-slate-400">
                         {formatRelativeTime(m.createdAt)}
                       </span>
                     </div>
-                    <p className="text-sm text-slate-700 dark:text-slate-300">{m.text}</p>
+                    <p className="text-sm text-slate-700 dark:text-slate-300">
+                      <MentionText
+                        text={m.text}
+                        mentions={m.mentions}
+                        onOpenProfile={onOpenProfile}
+                      />
+                    </p>
                   </div>
                 ))
               )}
@@ -607,10 +639,15 @@ export function StudyView() {
                 e.preventDefault();
                 if (!roomDraft.trim()) return;
                 const text = roomDraft.trim();
+                const pickedMentions = [...roomMention.mentions];
                 setRoomDraft('');
+                roomMention.resetMentions();
                 setActionError(null);
                 try {
-                  await sendStudyRoomMessage(activeSpace.id, profile, text);
+                  await sendStudyRoomMessage(activeSpace.id, profile, text, {
+                    mentions: pickedMentions,
+                    spaceTitle: activeSpace.title,
+                  });
                 } catch (err) {
                   setRoomDraft(text);
                   setActionError(
@@ -618,18 +655,38 @@ export function StudyView() {
                   );
                 }
               }}
-              className="p-3 border-t border-[#ECEAE3] dark:border-[#1E2433] flex items-center gap-2"
+              className="p-3 border-t border-[#ECEAE3] dark:border-[#1E2433] flex items-center gap-2 relative"
             >
-              <input
-                value={roomDraft}
-                onChange={(e) => setRoomDraft(e.target.value)}
-                placeholder="Message the study room..."
-                className="flex-1 min-h-[42px] px-3.5 py-2 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
-              />
+              <div className="flex-1 relative min-w-0">
+                <input
+                  ref={(el) => {
+                    roomMention.inputRef.current = el;
+                  }}
+                  value={roomDraft}
+                  onChange={roomMention.handleChange}
+                  onClick={roomMention.handleSelectOrClick}
+                  onKeyUp={roomMention.handleSelectOrClick}
+                  onKeyDown={(e) => {
+                    roomMention.handleKeyDown(e);
+                  }}
+                  placeholder="Message the study room... (type @ to mention)"
+                  className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                />
+                <MentionAutocomplete
+                  range={roomMention.range}
+                  currentUid={profile.uid}
+                  blockedIds={privateSettings?.blockedUserIds}
+                  placement="top"
+                  selectedIndex={roomMention.selectedIndex}
+                  onSelectIndexChange={roomMention.setSelectedIndex}
+                  onCandidatesChange={roomMention.setCandidates}
+                  onSelect={roomMention.pickCandidate}
+                />
+              </div>
               <button
                 type="submit"
                 disabled={!roomDraft.trim()}
-                className="campus-btn-primary min-h-[42px] px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
+                className="campus-btn-primary min-h-[42px] px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
               >
                 <Send className="w-4 h-4" />
                 <span>Send</span>

@@ -253,6 +253,83 @@
   animation: heart-burst 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes campus-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes campus-modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes campus-react-pop {
+  0% {
+    transform: scale(0.82);
+  }
+  45% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes campus-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.campus-view-enter {
+  animation: campus-view-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.campus-modal-enter {
+  animation: campus-modal-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.campus-react-pop {
+  animation: campus-react-pop 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.campus-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(232, 227, 217, 0.72) 25%,
+    rgba(246, 244, 238, 0.96) 50%,
+    rgba(232, 227, 217, 0.72) 75%
+  );
+  background-size: 200% 100%;
+  animation: campus-shimmer 1.55s ease-in-out infinite;
+}
+
+.dark .campus-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(27, 35, 52, 0.78) 25%,
+    rgba(39, 50, 74, 0.92) 50%,
+    rgba(27, 35, 52, 0.78) 75%
+  );
+  background-size: 200% 100%;
+  animation: campus-shimmer 1.55s ease-in-out infinite;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

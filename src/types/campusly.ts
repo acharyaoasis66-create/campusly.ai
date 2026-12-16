@@ -20,6 +20,12 @@ export interface ReactionCounts {
   celebrate: number;
 }
 
+export interface MentionRef {
+  userId: string;
+  username: string;
+  displayName: string;
+}
+
 export interface UserProfile {
   uid: string;
   username: string;
@@ -77,6 +83,7 @@ export interface Post {
   pollTotalVotes: number;
   reactionCounts: ReactionCounts;
   commentsCount: number;
+  mentions?: MentionRef[];
   isEdited: boolean;
   createdAt: TimestampValue;
   updatedAt: TimestampValue;
@@ -91,6 +98,7 @@ export interface CommentItem {
   parentId: string | null;
   depth: number;
   content: string;
+  mentions?: MentionRef[];
   likesCount: number;
   isEdited: boolean;
   createdAt: TimestampValue;
@@ -131,6 +139,7 @@ export interface DirectMessage {
   replyToId?: string | null;
   replyToText?: string;
   replyToSenderName?: string;
+  mentions?: MentionRef[];
   reactions?: Record<string, string>;
   isEdited?: boolean;
   isDeleted?: boolean;
@@ -211,7 +220,8 @@ export type NotificationType =
   | 'event'
   | 'quest'
   | 'quest_invite'
-  | 'call';
+  | 'call'
+  | 'mention';
 
 export interface NotificationItem {
   id: string;
@@ -301,7 +311,47 @@ export interface StudyRoomMessage {
   authorId: string;
   authorName: string;
   text: string;
+  mentions?: MentionRef[];
   createdAt: TimestampValue;
+}
+
+export type GroupInviteTargetType = 'community' | 'group_chat';
+
+export interface GroupInviteRecord {
+  id: string;
+  token: string;
+  targetType: GroupInviteTargetType;
+  targetId: string;
+  createdBy: string;
+  expiresAt: TimestampValue;
+  usesCount: number;
+  createdAt: TimestampValue;
+}
+
+export interface GroupInvitePreview {
+  valid: boolean;
+  reason?: string;
+  targetType?: GroupInviteTargetType;
+  targetId?: string | null;
+  name?: string;
+  description?: string;
+  category?: string;
+  college?: string;
+  coverUrl?: string;
+  memberCount?: number;
+  isPrivate?: boolean;
+  inviterName?: string;
+  inviterAvatarUrl?: string;
+  alreadyMember?: boolean;
+  expiresAt?: TimestampValue;
+}
+
+export interface GroupInviteAcceptResult {
+  joined: boolean;
+  alreadyMember: boolean;
+  targetType: GroupInviteTargetType;
+  targetId: string;
+  name: string;
 }
 
 export type OpportunityCategory =
