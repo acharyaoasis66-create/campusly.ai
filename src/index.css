@@ -466,6 +466,40 @@
   animation: campus-react-pop 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+@keyframes campus-reaction-bar-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes campus-reaction-emoji-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.5);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.campus-reaction-bar-enter {
+  animation: campus-reaction-bar-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.campus-reaction-emoji-pop {
+  animation: campus-reaction-emoji-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
 .campus-skeleton {
   background: linear-gradient(
     90deg,

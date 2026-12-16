@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { useBackButtonClose } from '../lib/backNavigation';
 
 interface ImageLightboxProps {
   images: string[];
@@ -22,6 +23,7 @@ export function ImageLightbox({
   onClose,
 }: ImageLightboxProps) {
   const safeImages = images.filter(Boolean);
+  useBackButtonClose(safeImages.length > 0, onClose);
   const [index, setIndex] = useState(
     Math.min(Math.max(0, initialIndex), Math.max(0, safeImages.length - 1)),
   );

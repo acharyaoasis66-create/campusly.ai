@@ -22,6 +22,7 @@ import {
   Phone,
   Pin,
   PinOff,
+  Plus,
   RotateCcw,
   Search,
   Send,
@@ -34,6 +35,7 @@ import {
 import { useAudioCall } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useMentionInput } from '../hooks/useMentionInput';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import { hapticTap } from '../lib/haptics';
 import type { MentionCandidate } from '../lib/mentions';
@@ -67,6 +69,13 @@ import { CreateGroupModal, GroupAvatar, GroupInfoModal } from './GroupChatModals
 import { ImageLightbox } from './ImageLightbox';
 import { MentionAutocomplete } from './MentionAutocomplete';
 import { MentionText } from './MentionText';
+import {
+  MESSENGER_QUICK_REACTIONS,
+  MessageLongPressOverlay,
+  MessageReactionsSheet,
+  MoreReactionsPicker,
+  type ReactorProfileInfo,
+} from './MessageReactionUI';
 import { NotesStrip } from './NotesStrip';
 import { ShareGroupInviteModal } from './ShareGroupInviteModal';
 
@@ -77,23 +86,22 @@ interface MessagesViewProps {
   onOpenProfile: (uid: string) => void;
 }
 
-const QUICK_REACTIONS = ['❤️', '😂', '🔥', '👍', '😮', '🙌'];
 const COMPOSER_EMOJIS = [
   '😊',
   '😂',
+  '😢',
+  '😭',
   '🔥',
   '❤️',
   '🙌',
   '👏',
   '🎉',
-  '📚',
+  '🥺',
   '☕️',
   '💻',
   '✨',
   '🤝',
   '👀',
-  '🫡',
-  '🚀',
   '💯',
 ];
 
@@ -194,6 +202,11 @@ export function MessagesView({
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [groupInfoOpen, setGroupInfoOpen] = useState(false);
   const [groupInviteOpen, setGroupInviteOpen] = useState(false);
+
+  useBackButtonClose(newChatOpen, () => setNewChatOpen(false));
+  useBackButtonClose(createGroupOpen, () => setCreateGroupOpen(false));
+  useBackButtonClose(groupInfoOpen, () => setGroupInfoOpen(false));
+  useBackButtonClose(groupInviteOpen, () => setGroupInviteOpen(false));
   const [directory, setDirectory] = useState<UserProfile[]>([]);
   const [directoryFilter, setDirectoryFilter] = useState('');
   const [chatError, setChatError] = useState<string | null>(null);
@@ -223,8 +236,12 @@ export function MessagesView({
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
 
-  // Per-message interactions & Instagram-style right-swipe-to-reply state
+  // Per-message interactions, Facebook Messenger reactions & Instagram-style right-swipe-to-reply
   const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
+  const [longPressMsgId, setLongPressMsgId] = useState<string | null>(null);
+  const [moreReactionsMsgId, setMoreReactionsMsgId] = useState<string | null>(null);
+  const [reactionDetailsMsgId, setReactionDetailsMsgId] = useState<string | null>(null);
+  const [hoveredReactionLabel, setHoveredReactionLabel] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
@@ -251,6 +268,8 @@ export function MessagesView({
     offset: number;
   } | null>(null);
   const justSwipedRef = useRef(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const justLongPressedRef = useRef(false);
   const highlightTimerRef = useRef<number | null>(null);
   const lastBubbleTapRef = useRef<{ msgId: string; at: number } | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
@@ -376,6 +395,9 @@ export function MessagesView({
     setReplyTo(null);
     setEditingMsgId(null);
     setActiveActionMsgId(null);
+    setLongPressMsgId(null);
+    setMoreReactionsMsgId(null);
+    setReactionDetailsMsgId(null);
     setEmojiOpen(false);
     setHeaderMenuOpen(false);
     setMediaError(null);
@@ -519,6 +541,33 @@ export function MessagesView({
     }, 1400);
   };
 
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearLongPressTimer();
+      if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
+
+  const triggerLongPressOverlay = (msgId: string) => {
+    swipeGestureRef.current = null;
+    setSwipeState(null);
+    setActiveActionMsgId(null);
+    justLongPressedRef.current = true;
+    hapticTap('medium');
+    setLongPressMsgId(msgId);
+    window.setTimeout(() => {
+      justLongPressedRef.current = false;
+    }, 420);
+  };
+
   const handleMessageTouchStart = (e: React.TouchEvent, msg: DirectMessage) => {
     if (msg.isDeleted || msg.pending || editingMsgId === msg.id) return;
     const touch = e.touches[0];
@@ -531,6 +580,11 @@ export function MessagesView({
       triggeredHaptic: false,
       offset: 0,
     };
+    clearLongPressTimer();
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      triggerLongPressOverlay(msg.id);
+    }, 380);
   };
 
   const handleMessageTouchMove = (e: React.TouchEvent, msg: DirectMessage) => {
@@ -541,6 +595,11 @@ export function MessagesView({
 
     const dx = touch.clientX - gesture.startX;
     const dy = touch.clientY - gesture.startY;
+
+    // Any intentional movement cancels long-press so scroll & swipe-to-reply stay effortless
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+      clearLongPressTimer();
+    }
 
     if (!gesture.locked) {
       if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
@@ -578,6 +637,7 @@ export function MessagesView({
   };
 
   const handleMessageTouchEnd = (msg: DirectMessage, senderDisplayName: string) => {
+    clearLongPressTimer();
     const gesture = swipeGestureRef.current;
     swipeGestureRef.current = null;
     if (!gesture || gesture.msgId !== msg.id) return;
@@ -594,6 +654,18 @@ export function MessagesView({
     if (shouldReply) {
       triggerReplyForMessage(msg, senderDisplayName);
     }
+  };
+
+  const handleMessageMouseDown = (e: React.MouseEvent, msg: DirectMessage) => {
+    if (e.button !== 0) return;
+    if (msg.isDeleted || msg.pending || editingMsgId === msg.id) return;
+    clearLongPressTimer();
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      const selection = window.getSelection()?.toString();
+      if (selection && selection.trim().length > 0) return;
+      triggerLongPressOverlay(msg.id);
+    }, 450);
   };
 
   if (!profile) return null;
@@ -813,15 +885,60 @@ export function MessagesView({
     }
   };
 
+  const resolveReactorProfile = (uid: string): ReactorProfileInfo => {
+    if (uid === profile.uid) {
+      return {
+        uid: profile.uid,
+        displayName: profile.displayName || 'You',
+        username: profile.username || 'you',
+        avatarUrl: profile.avatarUrl || '',
+      };
+    }
+    const fromConv = activeConv?.participantProfiles?.[uid];
+    if (fromConv) {
+      return {
+        uid,
+        displayName: fromConv.displayName || 'Student',
+        username: fromConv.username || 'student',
+        avatarUrl: fromConv.avatarUrl || '',
+      };
+    }
+    const fromDir = directory.find((u) => u.uid === uid);
+    if (fromDir) {
+      return {
+        uid,
+        displayName: fromDir.displayName || 'Student',
+        username: fromDir.username || 'student',
+        avatarUrl: fromDir.avatarUrl || '',
+      };
+    }
+    return {
+      uid,
+      displayName: 'Student',
+      username: 'student',
+      avatarUrl: '',
+    };
+  };
+
+  const longPressMessage = longPressMsgId
+    ? mergedMessages.find((m) => m.id === longPressMsgId) || null
+    : null;
+  const moreReactionsMessage = moreReactionsMsgId
+    ? mergedMessages.find((m) => m.id === moreReactionsMsgId) || null
+    : null;
+  const reactionDetailsMessage = reactionDetailsMsgId
+    ? mergedMessages.find((m) => m.id === reactionDetailsMsgId) || null
+    : null;
+
   const handleMessageBubbleTap = (msg: DirectMessage, e: React.MouseEvent) => {
-    if (justSwipedRef.current) return;
+    if (justSwipedRef.current || justLongPressedRef.current) return;
     if (msg.isDeleted || msg.pending) return;
     e.stopPropagation();
 
     const now = Date.now();
     const prev = lastBubbleTapRef.current;
     if (prev && prev.msgId === msg.id && now - prev.at < 280) {
-      // Double-tap to quickly heart a message (Instagram / iMessage feel)
+      // Double-tap to quickly heart a message (Messenger / Instagram feel)
       lastBubbleTapRef.current = null;
       if (singleTapTimerRef.current) {
         window.clearTimeout(singleTapTimerRef.current);
@@ -834,9 +951,10 @@ export function MessagesView({
     lastBubbleTapRef.current = { msgId: msg.id, at: now };
     if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
     singleTapTimerRef.current = window.setTimeout(() => {
-      setActiveActionMsgId((prevId) => (prevId === msg.id ? null : msg.id));
+      // Dismiss any open desktop inline reaction bar on bubble tap
+      setActiveActionMsgId(null);
       singleTapTimerRef.current = null;
-    }, 220);
+    }, 240);
   };
 
   const handleThreadScroll = () => {
@@ -1652,6 +1770,12 @@ export function MessagesView({
                       if (uid === profile.uid) acc[emoji].mine = true;
                       return acc;
                     }, {});
+                    const totalReactionCount = reactionEntries.length;
+                    const topReactionEmojis = Object.entries(groupedReactions)
+                      .sort((a, b) => b[1].count - a[1].count)
+                      .slice(0, 3)
+                      .map(([emoji]) => emoji);
+                    const myReactionEmoji = msg.reactions?.[profile.uid];
 
                     const linkPreview =
                       !msg.isDeleted && msg.text ? extractFirstSafeUrl(msg.text) : null;
@@ -1678,12 +1802,15 @@ export function MessagesView({
                           onTouchStart={(e) => handleMessageTouchStart(e, msg)}
                           onTouchMove={(e) => handleMessageTouchMove(e, msg)}
                           onTouchEnd={() => handleMessageTouchEnd(msg, senderName)}
-                          onTouchCancel={() => setSwipeState(null)}
+                          onTouchCancel={() => {
+                            clearLongPressTimer();
+                            setSwipeState(null);
+                          }}
                           className={`group relative flex flex-col rounded-2xl transition-colors ${
                             isMine ? 'items-end' : 'items-start'
                           } ${samePrevSender ? 'mt-0.5' : 'mt-3'} ${
-                            isHighlighted ? 'bg-[#FF5A36]/12 py-1 -mx-1.5 px-1.5' : ''
-                          }`}
+                            totalReactionCount > 0 ? 'mb-1.5' : ''
+                          } ${isHighlighted ? 'bg-[#FF5A36]/12 py-1 -mx-1.5 px-1.5' : ''}`}
                         >
                           {/* Instagram-Style Right-Swipe Reply Indicator */}
                           {activeSwipeOffset > 4 && (
@@ -1792,7 +1919,18 @@ export function MessagesView({
                               ) : (
                                 <div
                                   onClick={(e) => handleMessageBubbleTap(msg, e)}
-                                  className={`px-3.5 py-2.5 text-[14.5px] sm:text-sm space-y-2 break-words transition-all select-text ${bubbleRadii} ${
+                                  onMouseDown={(e) => handleMessageMouseDown(e, msg)}
+                                  onMouseUp={clearLongPressTimer}
+                                  onMouseLeave={clearLongPressTimer}
+                                  onContextMenu={(e) => {
+                                    if (msg.isDeleted || msg.pending || editingMsgId === msg.id) return;
+                                    const selectedText = window.getSelection()?.toString();
+                                    if (selectedText && selectedText.trim().length > 0) return;
+                                    e.preventDefault();
+                                    clearLongPressTimer();
+                                    triggerLongPressOverlay(msg.id);
+                                  }}
+                                  className={`px-3.5 py-2.5 text-[14.5px] sm:text-sm space-y-2 break-words transition-all select-none sm:select-text nav-no-callout ${bubbleRadii} ${
                                     msg.isDeleted
                                       ? 'bg-transparent border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 italic'
                                       : isMine
@@ -1939,58 +2077,56 @@ export function MessagesView({
                                 </div>
                               )}
 
-                              {/* Reaction Chips */}
-                              {!msg.isDeleted && Object.keys(groupedReactions).length > 0 && (
+                              {/* Facebook Messenger Unified Reaction Badge Pill (click to see who reacted) */}
+                              {!msg.isDeleted && totalReactionCount > 0 && (
                                 <div
-                                  className={`flex flex-wrap gap-1 -mt-1.5 px-1 z-10 ${
+                                  className={`flex -mt-2 px-1.5 z-10 ${
                                     isMine ? 'justify-end' : 'justify-start'
                                   }`}
                                 >
-                                  {Object.entries(groupedReactions).map(([emoji, info]) => (
-                                    <button
-                                      key={emoji}
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleReact(msg, emoji);
-                                      }}
-                                      className={`px-2 py-0.5 rounded-full text-xs border shadow-xs flex items-center gap-0.5 cursor-pointer transition-transform active:scale-95 ${
-                                        info.mine
-                                          ? 'bg-[#1A63F5]/10 dark:bg-blue-500/20 border-[#1A63F5]/40 text-[#1A63F5] dark:text-blue-300'
-                                          : 'bg-white dark:bg-[#182134] border-slate-900/10 dark:border-white/12 text-slate-700 dark:text-slate-200'
-                                      }`}
-                                    >
-                                      <span>{emoji}</span>
-                                      {info.count > 1 && (
-                                        <span className="text-[10px] font-semibold tabular-nums">
-                                          {info.count}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      hapticTap('light');
+                                      setActiveActionMsgId(null);
+                                      setReactionDetailsMsgId(msg.id);
+                                    }}
+                                    aria-label={`View ${totalReactionCount} reaction${totalReactionCount === 1 ? '' : 's'}`}
+                                    title="View reactions"
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[13px] leading-none shadow-sm ring-2 ring-[#F4F6FA] dark:ring-[#090D16] transition-transform hover:scale-105 active:scale-95 cursor-pointer ${
+                                      myReactionEmoji
+                                        ? 'bg-white dark:bg-[#1C273D] border border-[#1A63F5]/35 text-slate-800 dark:text-white'
+                                        : 'bg-white dark:bg-[#182134] border border-slate-900/10 dark:border-white/12 text-slate-700 dark:text-slate-200'
+                                    }`}
+                                  >
+                                    <span className="inline-flex items-center -space-x-0.5">
+                                      {topReactionEmojis.map((emoji) => (
+                                        <span key={emoji} className="leading-none">
+                                          {emoji}
                                         </span>
-                                      )}
-                                    </button>
-                                  ))}
+                                      ))}
+                                    </span>
+                                    {totalReactionCount > 1 && (
+                                      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums pl-0.5">
+                                        {totalReactionCount}
+                                      </span>
+                                    )}
+                                  </button>
                                 </div>
                               )}
                             </div>
 
-                            {/* Quick Hover / Tap Action Bar */}
+                            {/* Desktop Hover Action Bar (React, Reply, Edit, Delete) */}
                             {!msg.isDeleted && !msg.pending && editingMsgId !== msg.id && (
                               <div
                                 onClick={(e) => e.stopPropagation()}
-                                className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
+                                className={`hidden sm:flex items-center gap-0.5 shrink-0 transition-opacity ${
                                   showActions
                                     ? 'opacity-100'
-                                    : 'opacity-0 pointer-events-none sm:group-hover:opacity-100 sm:group-hover:pointer-events-auto'
+                                    : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
                                 }`}
                               >
-                                <button
-                                  type="button"
-                                  onClick={() => triggerReplyForMessage(msg, senderName)}
-                                  aria-label="Reply to message"
-                                  title="Reply"
-                                  className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#1A63F5] cursor-pointer shadow-xs"
-                                >
-                                  <CornerUpLeft className="w-3.5 h-3.5" />
-                                </button>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -2000,9 +2136,18 @@ export function MessagesView({
                                   }
                                   aria-label="React to message"
                                   title="React"
-                                  className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#FF5A36] cursor-pointer shadow-xs"
+                                  className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#1A63F5] cursor-pointer shadow-xs"
                                 >
                                   <Smile className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => triggerReplyForMessage(msg, senderName)}
+                                  aria-label="Reply to message"
+                                  title="Reply"
+                                  className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-[#1A63F5] cursor-pointer shadow-xs"
+                                >
+                                  <CornerUpLeft className="w-3.5 h-3.5" />
                                 </button>
                                 {isMine && msg.text && (
                                   <button
@@ -2024,7 +2169,7 @@ export function MessagesView({
                                     type="button"
                                     onClick={() => void handleDeleteMessage(msg.id)}
                                     aria-label="Delete message"
-                                    title="Delete"
+                                    title="Unsend"
                                     className="w-7 h-7 rounded-full bg-white dark:bg-[#171F31] border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-500 hover:text-rose-600 cursor-pointer shadow-xs"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -2034,24 +2179,57 @@ export function MessagesView({
                             )}
                           </div>
 
-                          {/* Floating Reaction Tray when tapped */}
+                          {/* Facebook Messenger Floating Quick-Reaction Pill (Desktop Smile Click) */}
                           {showActions && !msg.isDeleted && (
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className={`mt-1.5 flex items-center gap-1 px-2 py-1 rounded-full bg-white dark:bg-[#182132] border border-slate-900/10 dark:border-white/12 shadow-lg ${
-                                isMine ? 'mr-1' : 'ml-9'
-                              }`}
+                              className={`relative mt-1.5 z-20 ${isMine ? 'mr-1' : 'ml-9'}`}
                             >
-                              {QUICK_REACTIONS.map((emoji) => (
+                              {hoveredReactionLabel && (
+                                <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-950/90 text-white text-[10.5px] font-semibold whitespace-nowrap shadow-md">
+                                  {hoveredReactionLabel}
+                                </div>
+                              )}
+                              <div className="flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1A2234] border border-slate-900/10 dark:border-white/14 shadow-xl campus-reaction-bar-enter">
+                                {MESSENGER_QUICK_REACTIONS.map((item, rIdx) => {
+                                  const selected = myReactionEmoji === item.emoji;
+                                  return (
+                                    <button
+                                      key={item.emoji}
+                                      type="button"
+                                      style={{ animationDelay: `${rIdx * 24}ms` }}
+                                      onMouseEnter={() => setHoveredReactionLabel(item.label)}
+                                      onMouseLeave={() => setHoveredReactionLabel(null)}
+                                      onClick={() => {
+                                        setHoveredReactionLabel(null);
+                                        void handleReact(msg, item.emoji);
+                                      }}
+                                      aria-label={item.label}
+                                      className={`w-9 h-9 rounded-full text-[21px] leading-none flex items-center justify-center transition-transform duration-150 hover:scale-[1.3] hover:-translate-y-1 active:scale-95 cursor-pointer campus-reaction-emoji-pop ${
+                                        selected
+                                          ? 'bg-[#1A63F5]/14 dark:bg-blue-500/25 ring-2 ring-[#1A63F5]/50'
+                                          : ''
+                                      }`}
+                                    >
+                                      {item.emoji}
+                                    </button>
+                                  );
+                                })}
                                 <button
-                                  key={emoji}
                                   type="button"
-                                  onClick={() => void handleReact(msg, emoji)}
-                                  className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-base flex items-center justify-center transition-transform hover:scale-125 active:scale-95 cursor-pointer"
+                                  onMouseEnter={() => setHoveredReactionLabel('More reactions')}
+                                  onMouseLeave={() => setHoveredReactionLabel(null)}
+                                  onClick={() => {
+                                    setHoveredReactionLabel(null);
+                                    setActiveActionMsgId(null);
+                                    setMoreReactionsMsgId(msg.id);
+                                  }}
+                                  aria-label="More reactions"
+                                  className="w-8 h-8 ml-0.5 rounded-full bg-slate-100 dark:bg-white/[0.1] hover:bg-slate-200 dark:hover:bg-white/[0.18] text-slate-600 dark:text-slate-200 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 cursor-pointer"
                                 >
-                                  {emoji}
+                                  <Plus className="w-4 h-4 stroke-[2.3]" />
                                 </button>
-                              ))}
+                              </div>
                             </div>
                           )}
 
@@ -2519,6 +2697,66 @@ export function MessagesView({
         directory={directory}
         onlineUserIds={onlineUserIds}
         onCreated={(convId) => onSelectConversation(convId)}
+      />
+
+      {/* Facebook Messenger Long-Press Reactions & Actions Focus Overlay */}
+      <MessageLongPressOverlay
+        message={longPressMessage}
+        senderName={
+          longPressMessage ? resolveReactorProfile(longPressMessage.senderId).displayName : ''
+        }
+        isMine={Boolean(longPressMessage && longPressMessage.senderId === profile.uid)}
+        currentUserReaction={longPressMessage?.reactions?.[profile.uid]}
+        onReact={(emoji) => {
+          if (longPressMessage) void handleReact(longPressMessage, emoji);
+        }}
+        onOpenMoreReactions={() => {
+          if (!longPressMessage) return;
+          const targetId = longPressMessage.id;
+          setLongPressMsgId(null);
+          setMoreReactionsMsgId(targetId);
+        }}
+        onReply={() => {
+          if (!longPressMessage) return;
+          triggerReplyForMessage(
+            longPressMessage,
+            resolveReactorProfile(longPressMessage.senderId).displayName,
+          );
+        }}
+        onCopy={() => {
+          if (longPressMessage?.text && navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(longPressMessage.text).catch(() => {});
+          }
+        }}
+        onEdit={() => {
+          if (!longPressMessage) return;
+          setEditingMsgId(longPressMessage.id);
+          setEditingText(longPressMessage.text);
+        }}
+        onDelete={() => {
+          if (longPressMessage) void handleDeleteMessage(longPressMessage.id);
+        }}
+        onClose={() => setLongPressMsgId(null)}
+      />
+
+      {/* Facebook Messenger "+" More Reactions Searchable Picker */}
+      <MoreReactionsPicker
+        open={Boolean(moreReactionsMessage)}
+        currentUserReaction={moreReactionsMessage?.reactions?.[profile.uid]}
+        onSelectEmoji={(emoji) => {
+          if (moreReactionsMessage) void handleReact(moreReactionsMessage, emoji);
+        }}
+        onClose={() => setMoreReactionsMsgId(null)}
+      />
+
+      {/* Facebook Messenger Click-on-Reactions Viewer Sheet ("Who Reacted") */}
+      <MessageReactionsSheet
+        message={reactionDetailsMessage}
+        currentUid={profile.uid}
+        resolveProfile={resolveReactorProfile}
+        onRemoveOwnReaction={(msg, emoji) => void handleReact(msg, emoji)}
+        onOpenProfile={onOpenProfile}
+        onClose={() => setReactionDetailsMsgId(null)}
       />
 
       {/* Group Info & Members Modal */}

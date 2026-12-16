@@ -23,6 +23,7 @@ import {
 import { AudioCallProvider } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { consumeTopBackCloseHandler, useBackButtonClose } from '../lib/backNavigation';
 import { captureInviteTokenFromUrl, getPendingInviteToken } from '../lib/groupInvites';
 import { hapticTap } from '../lib/haptics';
 import {
@@ -127,6 +128,37 @@ function RouteSkeleton() {
   );
 }
 
+interface CampusHistorySnapshot {
+  __campusly: true;
+  index: number;
+  route: AppRoute;
+  activeConversationId: string | null;
+  viewedProfileUid: string;
+  selectedCommunityId: string | null;
+  selectedQuestId: string | null;
+  pendingStudySpaceId: string | null;
+}
+
+function isCampusSnapshot(state: unknown): state is CampusHistorySnapshot {
+  return Boolean(
+    state &&
+      typeof state === 'object' &&
+      (state as { __campusly?: unknown }).__campusly === true &&
+      typeof (state as { route?: unknown }).route === 'string',
+  );
+}
+
+function isSameSnapshot(a: CampusHistorySnapshot, b: CampusHistorySnapshot): boolean {
+  return (
+    a.route === b.route &&
+    a.activeConversationId === b.activeConversationId &&
+    a.viewedProfileUid === b.viewedProfileUid &&
+    a.selectedCommunityId === b.selectedCommunityId &&
+    a.selectedQuestId === b.selectedQuestId &&
+    a.pendingStudySpaceId === b.pendingStudySpaceId
+  );
+}
+
 export function AppShell() {
   const { profile, updatePrivateSettings } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
@@ -165,11 +197,225 @@ export function AppShell() {
   const routeRef = useRef<AppRoute>(route);
   const activeConversationIdRef = useRef<string | null>(activeConversationId);
   const scrollPositionsRef = useRef<Partial<Record<AppRoute, number>>>({});
+  const currentSnapshotRef = useRef<CampusHistorySnapshot>({
+    __campusly: true,
+    index: 1,
+    route: 'feed',
+    activeConversationId: null,
+    viewedProfileUid: profile?.uid || '',
+    selectedCommunityId: null,
+    selectedQuestId: null,
+    pendingStudySpaceId: null,
+  });
+  const historyStackRef = useRef<CampusHistorySnapshot[]>([currentSnapshotRef.current]);
+  const exitConfirmUntilRef = useRef<number>(0);
+  const initialHrefRef = useRef<string>(
+    typeof window !== 'undefined' && window.location.search ? window.location.href : '',
+  );
 
   useEffect(() => {
     routeRef.current = route;
     activeConversationIdRef.current = activeConversationId;
   }, [route, activeConversationId]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2600);
+  }, []);
+
+  // Register shell-level overlays so hardware/gesture Back closes them instead of leaving the page
+  useBackButtonClose(mobileMoreOpen, () => setMobileMoreOpen(false));
+  useBackButtonClose(quickComposeOpen, () => setQuickComposeOpen(false));
+  useBackButtonClose(commandOpen, () => setCommandOpen(false));
+  useBackButtonClose(Boolean(pendingInviteToken), () => setPendingInviteToken(null));
+
+  const applySnapshotToState = useCallback(
+    (snap: CampusHistorySnapshot, options?: { resetScroll?: boolean; immediate?: boolean }) => {
+      const prevRoute = routeRef.current;
+      scrollPositionsRef.current[prevRoute] = window.scrollY;
+      setMobileMoreOpen(false);
+      prefetchRoute(snap.route);
+
+      const apply = () => {
+        setRoute(snap.route);
+        setActiveConversationId(snap.activeConversationId);
+        if (snap.viewedProfileUid) setViewedProfileUid(snap.viewedProfileUid);
+        setSelectedCommunityId(snap.selectedCommunityId);
+        setSelectedQuestId(snap.selectedQuestId);
+        setPendingStudySpaceId(snap.pendingStudySpaceId);
+      };
+
+      if (options?.immediate) {
+        apply();
+      } else {
+        startTransition(apply);
+      }
+
+      const targetY = options?.resetScroll ? 0 : (scrollPositionsRef.current[snap.route] ?? 0);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      });
+    },
+    [],
+  );
+
+  const commitNavigation = useCallback(
+    (
+      patch: Partial<Omit<CampusHistorySnapshot, '__campusly' | 'index'>>,
+      options?: { resetScroll?: boolean; replace?: boolean; silentHaptic?: boolean; immediate?: boolean },
+    ) => {
+      const prev = currentSnapshotRef.current;
+      setMobileMoreOpen(false);
+      if (!options?.silentHaptic) hapticTap('light');
+
+      const next: CampusHistorySnapshot = {
+        __campusly: true,
+        index: options?.replace ? prev.index : prev.index + 1,
+        route: patch.route ?? prev.route,
+        activeConversationId:
+          patch.activeConversationId !== undefined
+            ? patch.activeConversationId
+            : prev.activeConversationId,
+        viewedProfileUid:
+          patch.viewedProfileUid !== undefined ? patch.viewedProfileUid : prev.viewedProfileUid,
+        selectedCommunityId:
+          patch.selectedCommunityId !== undefined
+            ? patch.selectedCommunityId
+            : prev.selectedCommunityId,
+        selectedQuestId:
+          patch.selectedQuestId !== undefined ? patch.selectedQuestId : prev.selectedQuestId,
+        pendingStudySpaceId:
+          patch.pendingStudySpaceId !== undefined
+            ? patch.pendingStudySpaceId
+            : prev.pendingStudySpaceId,
+      };
+
+      if (isSameSnapshot(prev, next)) {
+        if (!options?.resetScroll) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+
+      currentSnapshotRef.current = next;
+      if (options?.replace) {
+        historyStackRef.current[Math.max(0, historyStackRef.current.length - 1)] = next;
+        try {
+          window.history.replaceState(next, '');
+        } catch {
+          // Ignore History API restriction
+        }
+      } else {
+        historyStackRef.current = [...historyStackRef.current, next].slice(-50);
+        try {
+          window.history.pushState(next, '');
+        } catch {
+          // Ignore History API restriction
+        }
+      }
+
+      applySnapshotToState(next, {
+        resetScroll: options?.resetScroll,
+        immediate: options?.immediate,
+      });
+    },
+    [applySnapshotToState],
+  );
+
+  // Initialize mobile-friendly root history guard & listen to hardware/gesture Back (popstate)
+  useEffect(() => {
+    const existing = window.history.state;
+    if (isCampusSnapshot(existing)) {
+      currentSnapshotRef.current = existing;
+      historyStackRef.current = [existing];
+      applySnapshotToState(existing, { immediate: true });
+    } else {
+      const rootSnap: CampusHistorySnapshot = {
+        ...currentSnapshotRef.current,
+        index: 1,
+      };
+      currentSnapshotRef.current = rootSnap;
+      historyStackRef.current = [rootSnap];
+      try {
+        // Entry 0 acts as an exit sentinel so pressing Back on Feed never kills the app abruptly
+        window.history.replaceState({ __campuslySentinel: true }, '', window.location.pathname);
+        window.history.pushState(rootSnap, '', window.location.pathname);
+      } catch {
+        // Ignore History API restriction
+      }
+    }
+
+    const onPopState = (event: PopStateEvent) => {
+      // 1. If any modal, bottom sheet, reaction tray, or image lightbox is open, close it and stay put
+      if (consumeTopBackCloseHandler()) {
+        hapticTap('light');
+        try {
+          window.history.pushState(currentSnapshotRef.current, '');
+        } catch {
+          // Ignore History API restriction
+        }
+        return;
+      }
+
+      const incoming = event.state;
+
+      // 2. Hit the root sentinel (user pressed Back from the root Feed screen)
+      if (!isCampusSnapshot(incoming)) {
+        if (currentSnapshotRef.current.route !== 'feed') {
+          const feedSnap: CampusHistorySnapshot = {
+            ...currentSnapshotRef.current,
+            index: 1,
+            route: 'feed',
+            activeConversationId: null,
+          };
+          currentSnapshotRef.current = feedSnap;
+          historyStackRef.current = [feedSnap];
+          try {
+            window.history.pushState(feedSnap, '');
+          } catch {
+            // Ignore History API restriction
+          }
+          applySnapshotToState(feedSnap, { immediate: true });
+          return;
+        }
+
+        const now = Date.now();
+        if (now < exitConfirmUntilRef.current) {
+          // Confirmed second Back press within 2.2s — allow natural app/browser exit
+          exitConfirmUntilRef.current = 0;
+          window.history.back();
+          return;
+        }
+
+        exitConfirmUntilRef.current = now + 2200;
+        hapticTap('light');
+        showToast('Press back again to exit');
+        try {
+          window.history.pushState(currentSnapshotRef.current, '');
+        } catch {
+          // Ignore History API restriction
+        }
+        return;
+      }
+
+      // 3. Normal in-app Back/Forward navigation to a previous Campusly screen
+      exitConfirmUntilRef.current = 0;
+      currentSnapshotRef.current = incoming;
+      const existingIdx = historyStackRef.current.findIndex((s) => s.index === incoming.index);
+      if (existingIdx !== -1) {
+        historyStackRef.current = historyStackRef.current.slice(0, existingIdx + 1);
+      } else {
+        historyStackRef.current = [...historyStackRef.current, incoming].slice(-50);
+      }
+      hapticTap('light');
+      applySnapshotToState(incoming, { immediate: true });
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [applySnapshotToState, showToast]);
 
   // Warm up the most common secondary tabs when the main thread is idle
   useEffect(() => {
@@ -186,27 +432,48 @@ export function AppShell() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const navigateTo = useCallback((nextRoute: AppRoute, options?: { resetScroll?: boolean }) => {
-    const current = routeRef.current;
-    setMobileMoreOpen(false);
-    hapticTap('light');
+  const navigateTo = useCallback(
+    (nextRoute: AppRoute, options?: { resetScroll?: boolean }) => {
+      commitNavigation({ route: nextRoute }, options);
+    },
+    [commitNavigation],
+  );
 
-    if (current === nextRoute && !options?.resetScroll) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
+  const handleSelectConversation = useCallback(
+    (nextId: string | null) => {
+      if (nextId === null) {
+        const stack = historyStackRef.current;
+        const prev = stack.length >= 2 ? stack[stack.length - 2] : null;
+        if (prev && prev.route === 'messages' && prev.activeConversationId === null) {
+          window.history.back();
+          return;
+        }
+      }
+      commitNavigation(
+        { route: 'messages', activeConversationId: nextId },
+        { resetScroll: true, immediate: true },
+      );
+    },
+    [commitNavigation],
+  );
 
-    scrollPositionsRef.current[current] = window.scrollY;
-    prefetchRoute(nextRoute);
-    startTransition(() => {
-      setRoute(nextRoute);
-    });
-
-    const targetY = options?.resetScroll ? 0 : (scrollPositionsRef.current[nextRoute] ?? 0);
-    window.requestAnimationFrame(() => {
-      window.scrollTo({ top: targetY, behavior: 'auto' });
-    });
-  }, []);
+  const handleSelectCommunity = useCallback(
+    (nextId: string | null) => {
+      if (nextId === null) {
+        const stack = historyStackRef.current;
+        const prev = stack.length >= 2 ? stack[stack.length - 2] : null;
+        if (prev && prev.route === 'communities' && prev.selectedCommunityId === null) {
+          window.history.back();
+          return;
+        }
+      }
+      commitNavigation(
+        { route: 'communities', selectedCommunityId: nextId },
+        { resetScroll: true, immediate: true },
+      );
+    },
+    [commitNavigation],
+  );
 
   // Immediately clear unread message notifications for whichever conversation is open
   useEffect(() => {
@@ -226,13 +493,6 @@ export function AppShell() {
     );
     void markConversationNotificationsRead(activeConversationId, profile.uid);
   }, [profile, route, activeConversationId]);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    window.setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 2600);
-  };
 
   // Global Cmd+K / Ctrl+K shortcut for Quick Jump Command Palette & preview alert listener
   useEffect(() => {
@@ -293,27 +553,44 @@ export function AppShell() {
           return;
         }
         if (conv) {
-          setActiveConversationId(conv);
-          setRoute('messages');
+          // Seed Messages inbox beneath a deep-linked chat so Back goes Chat -> Inbox -> Feed
+          if (currentSnapshotRef.current.route !== 'messages') {
+            commitNavigation(
+              { route: 'messages', activeConversationId: null },
+              { silentHaptic: true, immediate: true },
+            );
+          }
+          commitNavigation(
+            { route: 'messages', activeConversationId: conv },
+            { resetScroll: true, silentHaptic: true, immediate: true },
+          );
         } else if (uid) {
-          setViewedProfileUid(uid);
-          setRoute('profile');
+          commitNavigation(
+            { route: 'profile', viewedProfileUid: uid },
+            { resetScroll: true, silentHaptic: true, immediate: true },
+          );
         } else if (comm) {
-          setSelectedCommunityId(comm);
-          setRoute('communities');
+          commitNavigation(
+            { route: 'communities', selectedCommunityId: comm },
+            { resetScroll: true, silentHaptic: true, immediate: true },
+          );
         } else if (quest) {
-          setSelectedQuestId(quest);
-          setRoute('quests');
+          commitNavigation(
+            { route: 'quests', selectedQuestId: quest },
+            { resetScroll: true, silentHaptic: true, immediate: true },
+          );
         } else if (space) {
-          setPendingStudySpaceId(space);
-          setRoute('study');
+          commitNavigation(
+            { route: 'study', pendingStudySpaceId: space },
+            { resetScroll: true, silentHaptic: true, immediate: true },
+          );
         } else if (post) {
           setHighlightedPostId(post);
           setHighlightedCommentId(comment || null);
-          setRoute('feed');
+          commitNavigation({ route: 'feed' }, { silentHaptic: true, immediate: true });
         } else if (story) {
           setActiveStoryId(story);
-          setRoute('feed');
+          commitNavigation({ route: 'feed' }, { silentHaptic: true, immediate: true });
         } else if (
           r &&
           [
@@ -330,16 +607,17 @@ export function AppShell() {
             'settings',
           ].includes(r)
         ) {
-          setRoute(r as AppRoute);
+          commitNavigation({ route: r as AppRoute }, { silentHaptic: true, immediate: true });
         }
       } catch {
         // Ignore malformed URL
       }
     };
 
-    if (window.location.search) {
-      applyDeepLinkFromUrl(window.location.href);
-      window.history.replaceState({}, '', window.location.pathname);
+    if (initialHrefRef.current) {
+      const pendingHref = initialHrefRef.current;
+      initialHrefRef.current = '';
+      applyDeepLinkFromUrl(pendingHref);
     }
 
     const onSwMessage = (event: MessageEvent) => {
@@ -364,30 +642,46 @@ export function AppShell() {
       if (data.url) {
         applyDeepLinkFromUrl(data.url);
       } else if (data.targetType === 'conversation' && data.targetId) {
-        setActiveConversationId(data.targetId);
-        setRoute('messages');
+        if (currentSnapshotRef.current.route !== 'messages') {
+          commitNavigation(
+            { route: 'messages', activeConversationId: null },
+            { silentHaptic: true, immediate: true },
+          );
+        }
+        commitNavigation(
+          { route: 'messages', activeConversationId: data.targetId },
+          { resetScroll: true, silentHaptic: true, immediate: true },
+        );
       } else if (data.targetType === 'profile' && data.targetId) {
-        setViewedProfileUid(data.targetId);
-        setRoute('profile');
+        commitNavigation(
+          { route: 'profile', viewedProfileUid: data.targetId },
+          { resetScroll: true, silentHaptic: true, immediate: true },
+        );
       } else if (data.targetType === 'community' && data.targetId) {
-        setSelectedCommunityId(data.targetId);
-        setRoute('communities');
+        commitNavigation(
+          { route: 'communities', selectedCommunityId: data.targetId },
+          { resetScroll: true, silentHaptic: true, immediate: true },
+        );
       } else if (data.targetType === 'quest' && data.targetId) {
-        setSelectedQuestId(data.targetId);
-        setRoute('quests');
+        commitNavigation(
+          { route: 'quests', selectedQuestId: data.targetId },
+          { resetScroll: true, silentHaptic: true, immediate: true },
+        );
       } else if (data.targetType === 'study' && data.targetId) {
-        setPendingStudySpaceId(data.targetId);
-        setRoute('study');
+        commitNavigation(
+          { route: 'study', pendingStudySpaceId: data.targetId },
+          { resetScroll: true, silentHaptic: true, immediate: true },
+        );
       } else if (data.targetType === 'post' && data.targetId) {
         const [pId, cId] = data.targetId.split('::');
         setHighlightedPostId(pId || null);
         setHighlightedCommentId(cId || null);
-        setRoute('feed');
+        commitNavigation({ route: 'feed' }, { silentHaptic: true, immediate: true });
       } else if (data.targetType === 'story' && data.targetId) {
         setActiveStoryId(data.targetId);
-        setRoute('feed');
+        commitNavigation({ route: 'feed' }, { silentHaptic: true, immediate: true });
       } else {
-        setRoute('notifications');
+        commitNavigation({ route: 'notifications' }, { silentHaptic: true, immediate: true });
       }
     };
 
@@ -396,7 +690,7 @@ export function AppShell() {
       return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
     }
     return undefined;
-  }, []);
+  }, [commitNavigation]);
 
   useEffect(() => {
     if (!profile) return;
@@ -522,18 +816,21 @@ export function AppShell() {
   if (!profile) return null;
 
   const openProfile = (uid: string) => {
-    setViewedProfileUid(uid);
-    navigateTo('profile', { resetScroll: true });
+    commitNavigation({ route: 'profile', viewedProfileUid: uid }, { resetScroll: true });
   };
 
   const openCommunity = (communityId: string) => {
-    setSelectedCommunityId(communityId);
-    navigateTo('communities', { resetScroll: true });
+    commitNavigation(
+      { route: 'communities', selectedCommunityId: communityId },
+      { resetScroll: true },
+    );
   };
 
   const openChat = (convId: string) => {
-    setActiveConversationId(convId);
-    navigateTo('messages', { resetScroll: true });
+    commitNavigation(
+      { route: 'messages', activeConversationId: convId },
+      { resetScroll: true, immediate: true },
+    );
   };
 
   const handleGlobalSearchSubmit = (e: React.FormEvent) => {
@@ -549,21 +846,22 @@ export function AppShell() {
     } else if (item.targetType === 'community') {
       openCommunity(item.targetId);
     } else if (item.targetType === 'quest') {
-      setSelectedQuestId(item.targetId || null);
-      setRoute('quests');
+      commitNavigation({ route: 'quests', selectedQuestId: item.targetId || null }, { resetScroll: true });
     } else if (item.targetType === 'study') {
-      setPendingStudySpaceId(item.targetId || null);
-      setRoute('study');
+      commitNavigation(
+        { route: 'study', pendingStudySpaceId: item.targetId || null },
+        { resetScroll: true },
+      );
     } else if (item.targetType === 'story') {
       setActiveStoryId(item.targetId);
-      setRoute('feed');
+      navigateTo('feed');
     } else if (item.targetType === 'post' && item.targetId) {
       const [postId, commentId] = item.targetId.split('::');
       setHighlightedPostId(postId || null);
       setHighlightedCommentId(commentId || null);
-      setRoute('feed');
+      navigateTo('feed');
     } else {
-      setRoute('feed');
+      navigateTo('feed');
     }
   };
 
@@ -740,9 +1038,15 @@ export function AppShell() {
                           onMouseEnter={() => prefetchRoute(id)}
                           onFocus={() => prefetchRoute(id)}
                           onClick={() => {
-                            if (id === 'profile') setViewedProfileUid(profile.uid);
-                            if (id === 'communities') setSelectedCommunityId(null);
-                            navigateTo(id);
+                            if (id === 'profile') {
+                              openProfile(profile.uid);
+                            } else if (id === 'communities') {
+                              commitNavigation({ route: 'communities', selectedCommunityId: null });
+                            } else if (id === 'messages') {
+                              commitNavigation({ route: 'messages', activeConversationId: null });
+                            } else {
+                              navigateTo(id);
+                            }
                           }}
                           className={`group w-full min-h-[38px] px-2 py-1.5 rounded-xl text-[13px] flex items-center justify-between gap-2 transition-all duration-150 whitespace-nowrap cursor-pointer ${
                             active
@@ -847,14 +1151,14 @@ export function AppShell() {
                 <MessagesView
                   conversations={conversations}
                   activeConversationId={activeConversationId}
-                  onSelectConversation={setActiveConversationId}
+                  onSelectConversation={handleSelectConversation}
                   onOpenProfile={openProfile}
                 />
               )}
               {route === 'communities' && (
                 <CommunitiesView
                   selectedCommunityId={selectedCommunityId}
-                  onSelectCommunity={setSelectedCommunityId}
+                  onSelectCommunity={handleSelectCommunity}
                   onOpenProfile={openProfile}
                 />
               )}
@@ -1007,7 +1311,7 @@ export function AppShell() {
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setRoute('events')}
+                  onClick={() => navigateTo('events')}
                   className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                 >
                   See all
@@ -1016,7 +1320,7 @@ export function AppShell() {
               {upcomingEvents.length === 0 ? (
                 <button
                   type="button"
-                  onClick={() => setRoute('events')}
+                  onClick={() => navigateTo('events')}
                   className="w-full p-3.5 rounded-2xl border border-dashed border-slate-900/12 dark:border-white/12 text-left hover:border-indigo-500/40 transition-colors cursor-pointer"
                 >
                   <p className="text-xs font-semibold text-[#0F172A] dark:text-white">
@@ -1039,7 +1343,7 @@ export function AppShell() {
                       <button
                         key={evt.id}
                         type="button"
-                        onClick={() => setRoute('events')}
+                        onClick={() => navigateTo('events')}
                         className="w-full p-2 -mx-2 rounded-2xl hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.05] text-left flex items-center gap-3 group transition-colors cursor-pointer"
                       >
                         <div className="w-11 h-11 rounded-xl overflow-hidden border border-slate-900/[0.08] dark:border-white/[0.09] bg-white dark:bg-[#171F30] flex flex-col shrink-0 shadow-xs">
@@ -1127,7 +1431,7 @@ export function AppShell() {
             <button
               type="button"
               onTouchStart={() => prefetchRoute('messages')}
-              onClick={() => navigateTo('messages')}
+              onClick={() => commitNavigation({ route: 'messages', activeConversationId: null })}
               className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 route === 'messages'
                   ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
@@ -1207,9 +1511,13 @@ export function AppShell() {
                   type="button"
                   onTouchStart={() => prefetchRoute(id)}
                   onClick={() => {
-                    if (id === 'profile') setViewedProfileUid(profile.uid);
-                    if (id === 'communities') setSelectedCommunityId(null);
-                    navigateTo(id);
+                    if (id === 'profile') {
+                      openProfile(profile.uid);
+                    } else if (id === 'communities') {
+                      commitNavigation({ route: 'communities', selectedCommunityId: null });
+                    } else {
+                      navigateTo(id);
+                    }
                   }}
                   className="min-h-[54px] px-3 py-2.5 rounded-2xl border border-slate-900/[0.07] dark:border-white/[0.08] bg-[#F6F8FC] dark:bg-[#171E30] text-xs font-semibold flex items-center gap-3 active:scale-[0.97] transition-transform cursor-pointer"
                 >
@@ -1288,9 +1596,13 @@ export function AppShell() {
             resolvedTheme={resolvedTheme}
             onToggleTheme={handleToggleTheme}
             onNavigate={(next) => {
-              if (next === 'profile') setViewedProfileUid(profile.uid);
-              if (next === 'communities') setSelectedCommunityId(null);
-              navigateTo(next);
+              if (next === 'profile') {
+                openProfile(profile.uid);
+              } else if (next === 'communities') {
+                commitNavigation({ route: 'communities', selectedCommunityId: null });
+              } else {
+                navigateTo(next);
+              }
             }}
             onOpenProfile={openProfile}
             onOpenCommunity={openCommunity}
@@ -1315,7 +1627,7 @@ export function AppShell() {
                   if (!liveAlert.isRead) void markNotificationRead(liveAlert.id).catch(() => {});
                   handleNotificationTarget(liveAlert);
                 } else {
-                  setRoute('notifications');
+                  navigateTo('notifications');
                 }
                 setLiveAlert(null);
               }}
@@ -1380,11 +1692,9 @@ export function AppShell() {
                   : `Joined ${res.name}`,
               );
               if (res.targetType === 'community') {
-                setSelectedCommunityId(res.targetId);
-                navigateTo('communities', { resetScroll: true });
+                openCommunity(res.targetId);
               } else {
-                setActiveConversationId(res.targetId);
-                navigateTo('messages', { resetScroll: true });
+                openChat(res.targetId);
               }
             }}
           />
