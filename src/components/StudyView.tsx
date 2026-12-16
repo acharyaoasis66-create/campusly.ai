@@ -44,6 +44,22 @@ interface StudyViewProps {
   onOpenProfile?: (uid: string) => void;
 }
 
+const SUBJECT_ACCENTS = [
+  'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400',
+  'bg-violet-500/12 text-violet-600 dark:text-violet-400',
+  'bg-[#FF5C35]/12 text-[#FF5C35] dark:text-[#FF7A56]',
+  'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
+  'bg-sky-500/12 text-sky-600 dark:text-sky-400',
+] as const;
+
+function getSubjectAccent(subject: string): string {
+  let hash = 0;
+  for (let i = 0; i < subject.length; i += 1) {
+    hash = (hash * 31 + subject.charCodeAt(i)) >>> 0;
+  }
+  return SUBJECT_ACCENTS[hash % SUBJECT_ACCENTS.length];
+}
+
 export function StudyView({
   initialSpaceId = null,
   onClearInitialSpace,
@@ -164,28 +180,28 @@ export function StudyView({
           <span>All study spaces</span>
         </button>
 
-        <div className="campus-card rounded-3xl p-5 sm:p-6 space-y-3.5">
+        <div className="campus-card rounded-[26px] p-5 sm:p-6 space-y-3.5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <p className="text-xs font-mono font-semibold text-[#2553FF] dark:text-[#6E92FF]">
+              <p className="text-xs font-mono font-semibold text-indigo-600 dark:text-indigo-400">
                 {activeSpace.courseCode ? `${activeSpace.courseCode} · ` : ''}
                 {activeSpace.subject}
               </p>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white tracking-tight mt-0.5">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-white tracking-tight mt-0.5">
                 {activeSpace.title}
               </h1>
             </div>
           </div>
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{activeSpace.description}</p>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EAE7DF] dark:bg-[#121722] rounded-2xl w-fit">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF1F7] dark:bg-[#0B0F1A] rounded-2xl w-fit border border-slate-900/[0.05] dark:border-white/[0.07]">
             <button
               type="button"
               onClick={() => setSpaceTab('resources')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                 spaceTab === 'resources'
-                  ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
@@ -194,10 +210,10 @@ export function StudyView({
             <button
               type="button"
               onClick={() => setSpaceTab('qa')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                 spaceTab === 'qa'
-                  ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               <HelpCircle className="w-3.5 h-3.5" />
@@ -206,10 +222,10 @@ export function StudyView({
             <button
               type="button"
               onClick={() => setSpaceTab('room')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                 spaceTab === 'room'
-                  ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />
@@ -712,17 +728,17 @@ export function StudyView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white tracking-tight">
+          <h1 className="font-display text-2xl sm:text-[30px] font-bold text-[#0F172A] dark:text-white tracking-tight leading-tight">
             Study Spaces
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Subject rooms for notes, peer Q&A, and live study sessions—without formal LMS clutter.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="campus-btn-primary min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+          className="campus-btn-primary min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>New study space</span>
@@ -730,20 +746,20 @@ export function StudyView({
       </div>
 
       <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by subject, course code (e.g. CS 261), or topic..."
-          className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm rounded-2xl border border-[#E5E3DC] dark:border-[#1E2433] bg-white dark:bg-[#121722] focus:border-[#2553FF] outline-none transition-colors"
+          className="w-full min-h-[46px] pl-11 pr-4 py-2 text-sm rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 backdrop-blur-md shadow-xs focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
         />
       </div>
 
       {filteredSpaces.length === 0 ? (
-        <div className="campus-card rounded-3xl p-10 text-center space-y-2">
-          <BookOpen className="w-6 h-6 text-slate-400 mx-auto" />
-          <p className="text-sm font-semibold text-[#121417] dark:text-white">No study spaces yet</p>
+        <div className="campus-card rounded-[26px] p-10 text-center space-y-2">
+          <BookOpen className="w-6 h-6 text-indigo-400 mx-auto" />
+          <p className="font-display text-base font-bold text-[#0F172A] dark:text-white">No study spaces yet</p>
           <p className="text-xs text-slate-500">
             Create a space for your next midterm, lab, or study group.
           </p>
@@ -755,13 +771,18 @@ export function StudyView({
               key={s.id}
               type="button"
               onClick={() => setSelectedSpaceId(s.id)}
-              className="campus-card-interactive rounded-3xl p-5 text-left space-y-2"
+              className="campus-card campus-card-interactive rounded-[26px] p-5 text-left space-y-2.5 cursor-pointer"
             >
-              <p className="text-xs font-mono font-semibold text-[#2553FF] dark:text-[#6E92FF]">
-                {s.courseCode ? `${s.courseCode} · ` : ''}
-                {s.subject}
-              </p>
-              <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
+              <div className="flex items-center gap-2.5">
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${getSubjectAccent(s.subject)}`}>
+                  <BookOpen className="w-4 h-4" />
+                </div>
+                <p className="text-xs font-mono font-semibold text-indigo-600 dark:text-indigo-400 truncate">
+                  {s.courseCode ? `${s.courseCode} · ` : ''}
+                  {s.subject}
+                </p>
+              </div>
+              <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white">
                 {s.title}
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">

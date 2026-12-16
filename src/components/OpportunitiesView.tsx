@@ -103,17 +103,17 @@ export function OpportunitiesView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white tracking-tight">
+          <h1 className="font-display text-2xl sm:text-[30px] font-bold text-[#0F172A] dark:text-white tracking-tight leading-tight">
             Opportunities
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Internships, hackathons, scholarships, workshops, and student programs.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="campus-btn-primary min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+          className="campus-btn-primary min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Share opportunity</span>
@@ -121,14 +121,14 @@ export function OpportunitiesView() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center p-1 bg-[#EAE7DF] dark:bg-[#121722] rounded-2xl">
+        <div className="flex items-center p-1 bg-[#EEF1F7] dark:bg-[#101522] rounded-2xl border border-slate-900/[0.05] dark:border-white/[0.07]">
           <button
             type="button"
             onClick={() => setTrackerTab('browse')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               trackerTab === 'browse'
-                ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
             All Listings
@@ -136,10 +136,10 @@ export function OpportunitiesView() {
           <button
             type="button"
             onClick={() => setTrackerTab('tracker')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums transition-all ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums transition-all cursor-pointer ${
               trackerTab === 'tracker'
-                ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
             My Tracker ({Object.keys(savedMap).length})
@@ -153,7 +153,7 @@ export function OpportunitiesView() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search role, org, or location..."
-            className="w-full min-h-[40px] pl-10 pr-3 py-1.5 text-xs rounded-2xl border border-[#E5E3DC] dark:border-[#1E2433] bg-white dark:bg-[#121722] focus:border-[#2553FF] outline-none transition-colors"
+            className="w-full min-h-[42px] pl-10 pr-3 py-1.5 text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
           />
         </div>
       </div>
@@ -162,10 +162,10 @@ export function OpportunitiesView() {
         <button
           type="button"
           onClick={() => setCategoryFilter('all')}
-          className={`min-h-[34px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+          className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
             categoryFilter === 'all'
-              ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417]'
-              : 'bg-white dark:bg-[#121722] text-slate-600 dark:text-slate-400 border border-[#E5E3DC] dark:border-[#1E2433] hover:border-slate-300 dark:hover:border-slate-700'
+              ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
+              : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
           }`}
         >
           All
@@ -175,10 +175,10 @@ export function OpportunitiesView() {
             key={c.value}
             type="button"
             onClick={() => setCategoryFilter(c.value)}
-            className={`min-h-[34px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               categoryFilter === c.value
-                ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417]'
-                : 'bg-white dark:bg-[#121722] text-slate-600 dark:text-slate-400 border border-[#E5E3DC] dark:border-[#1E2433] hover:border-slate-300 dark:hover:border-slate-700'
+                ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
+                : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
             {c.label}
@@ -189,9 +189,9 @@ export function OpportunitiesView() {
       {actionError && <p className="text-xs text-rose-600">{actionError}</p>}
 
       {filtered.length === 0 ? (
-        <div className="campus-card rounded-3xl p-10 text-center space-y-2">
-          <Briefcase className="w-6 h-6 text-slate-400 mx-auto" />
-          <p className="text-sm font-semibold text-[#121417] dark:text-white">
+        <div className="campus-card rounded-[26px] p-10 text-center space-y-2">
+          <Briefcase className="w-6 h-6 text-indigo-400 mx-auto" />
+          <p className="font-display text-base font-bold text-[#0F172A] dark:text-white">
             {trackerTab === 'tracker' ? 'No saved or applied opportunities yet' : 'No listings found'}
           </p>
           <p className="text-xs text-slate-500">
@@ -205,21 +205,21 @@ export function OpportunitiesView() {
             return (
               <div
                 key={opp.id}
-                className="campus-card rounded-3xl p-5 sm:p-6 space-y-3"
+                className="campus-card campus-card-interactive rounded-[26px] p-5 sm:p-6 space-y-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      <span className="capitalize font-semibold text-[#2553FF] dark:text-[#6E92FF]">
+                      <span className="capitalize font-semibold text-indigo-600 dark:text-indigo-400">
                         {opp.category.replace('_', ' ')}
                       </span>{' '}
                       · {opp.organization} · {opp.location}
                       {opp.isRemote ? ' (Remote)' : ''} ·{' '}
-                      <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                         Student Posted
                       </span>
                     </p>
-                    <h3 className="font-display text-lg font-bold text-[#121417] dark:text-white mt-0.5">
+                    <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
                       {opp.title}
                     </h3>
                   </div>
@@ -239,7 +239,7 @@ export function OpportunitiesView() {
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[#ECEAE3] dark:border-[#1E2433]">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
@@ -257,10 +257,10 @@ export function OpportunitiesView() {
                           );
                         }
                       }}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
                         saved
-                          ? 'border-[#2553FF] text-[#2553FF] dark:text-[#6E92FF] bg-[#EEF2FF] dark:bg-[#1A2542]'
-                          : 'border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          ? 'border-indigo-500/60 text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15'
+                          : 'border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5'
                       }`}
                     >
                       <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-current' : ''}`} />
@@ -279,12 +279,12 @@ export function OpportunitiesView() {
                           );
                         }
                       }}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
                         saved?.status === 'applied' ||
                         saved?.status === 'interviewing' ||
                         saved?.status === 'accepted'
                           ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40'
-                          : 'border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                          : 'border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5'
                       }`}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
@@ -318,7 +318,7 @@ export function OpportunitiesView() {
                           }
                         }}
                         aria-label="Application status"
-                        className="min-h-[36px] px-2.5 py-1 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                        className="min-h-[36px] px-2.5 py-1 text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#0B0F1A]"
                       >
                         <option value="saved">Saved</option>
                         <option value="applied">Applied</option>
@@ -333,7 +333,7 @@ export function OpportunitiesView() {
                       href={opp.applyUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                      className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity"
                     >
                       <span>Apply link</span>
                       <ExternalLink className="w-3.5 h-3.5" />

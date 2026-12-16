@@ -25,6 +25,26 @@ interface CommunitiesViewProps {
   onOpenProfile: (uid: string) => void;
 }
 
+function getCommunityBannerGradient(category: string): string {
+  const key = category.toLowerCase();
+  if (key.includes('tech') || key.includes('cod') || key.includes('ai')) {
+    return 'from-indigo-600 via-violet-600 to-slate-950';
+  }
+  if (key.includes('art') || key.includes('music') || key.includes('design') || key.includes('photo')) {
+    return 'from-rose-500 via-orange-500 to-amber-600';
+  }
+  if (key.includes('gam') || key.includes('esport')) {
+    return 'from-fuchsia-600 via-purple-600 to-indigo-950';
+  }
+  if (key.includes('sport') || key.includes('fit') || key.includes('health')) {
+    return 'from-emerald-500 via-teal-600 to-slate-900';
+  }
+  if (key.includes('career') || key.includes('place') || key.includes('startup') || key.includes('biz')) {
+    return 'from-sky-500 via-indigo-600 to-slate-950';
+  }
+  return 'from-indigo-600 via-purple-600 to-[#FF5C35]';
+}
+
 export function CommunitiesView({
   selectedCommunityId,
   onSelectCommunity,
@@ -143,8 +163,8 @@ export function CommunitiesView({
           <span>All communities</span>
         </button>
 
-        <div className="campus-card rounded-3xl overflow-hidden">
-          <div className="relative h-40 sm:h-48 w-full bg-gradient-to-br from-[#2553FF] via-[#1C3FB8] to-[#0E162B] overflow-hidden">
+        <div className="campus-card rounded-[28px] overflow-hidden">
+          <div className={`relative h-40 sm:h-48 w-full bg-gradient-to-br ${getCommunityBannerGradient(activeCommunity.category)} overflow-hidden`}>
             {isSafeUrl(activeCommunity.coverUrl) ? (
               <img
                 src={activeCommunity.coverUrl}
@@ -153,19 +173,19 @@ export function CommunitiesView({
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-end p-5 sm:p-6 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.22),transparent_55%)]">
-                <span className="text-xs font-semibold tracking-wide uppercase text-white/80">
+              <div className="w-full h-full flex items-end p-5 sm:p-6 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.28),transparent_55%)]">
+                <span className="text-xs font-semibold tracking-wider uppercase text-white/90">
                   {activeCommunity.category}
                 </span>
               </div>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent pointer-events-none" />
           </div>
           <div className="p-5 sm:p-6 space-y-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white truncate">
+                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-white truncate">
                     {activeCommunity.name}
                   </h1>
                   {activeCommunity.isPrivate && (
@@ -185,7 +205,7 @@ export function CommunitiesView({
                   <button
                     type="button"
                     onClick={() => setInviteModalOpen(true)}
-                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#2553FF]/25 dark:border-[#6E92FF]/35 bg-[#EEF2FF]/75 dark:bg-[#1A2542]/70 text-[#2553FF] dark:text-[#8CA8FF] hover:bg-[#E1E8FF] dark:hover:bg-[#223056] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-indigo-500/25 dark:border-indigo-400/30 bg-indigo-50/80 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100/80 dark:hover:bg-indigo-500/25 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Link2 className="w-3.5 h-3.5" />
                     <span>Invite link</span>
@@ -213,7 +233,7 @@ export function CommunitiesView({
                     }}
                     className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                       isMember
-                        ? 'border border-slate-900/12 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        ? 'border border-slate-900/12 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-white/5'
                         : 'campus-btn-primary'
                     }`}
                   >
@@ -229,13 +249,13 @@ export function CommunitiesView({
               {activeCommunity.description}
             </p>
 
-            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-[#0B0E14] rounded-xl w-fit">
+            <div className="flex items-center gap-1 p-1 bg-[#EEF1F7] dark:bg-[#0B0F1A] rounded-2xl w-fit">
               <button
                 type="button"
                 onClick={() => setDetailTab('feed')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                   detailTab === 'feed'
-                    ? 'bg-white dark:bg-[#1B2230] text-slate-900 dark:text-white shadow-sm'
+                    ? 'bg-white dark:bg-[#192136] text-[#0F172A] dark:text-white shadow-sm'
                     : 'text-slate-500'
                 }`}
               >
@@ -244,9 +264,9 @@ export function CommunitiesView({
               <button
                 type="button"
                 onClick={() => setDetailTab('members')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold tabular-nums ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums transition-all cursor-pointer ${
                   detailTab === 'members'
-                    ? 'bg-white dark:bg-[#1B2230] text-slate-900 dark:text-white shadow-sm'
+                    ? 'bg-white dark:bg-[#192136] text-[#0F172A] dark:text-white shadow-sm'
                     : 'text-slate-500'
                 }`}
               >
@@ -385,7 +405,7 @@ export function CommunitiesView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white">
+          <h1 className="font-display text-2xl sm:text-[30px] font-bold tracking-tight text-[#0F172A] dark:text-white leading-tight">
             Communities
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -395,7 +415,7 @@ export function CommunitiesView({
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="min-h-[40px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5"
+          className="min-h-[42px] px-4 py-2 rounded-2xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>Create community</span>
@@ -403,13 +423,13 @@ export function CommunitiesView({
       </div>
 
       <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search communities by topic or college..."
-          className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121722] focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF]"
+          className="w-full min-h-[46px] pl-11 pr-4 py-2 text-sm rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 backdrop-blur-md shadow-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/35 focus:border-indigo-500 transition-all"
         />
       </div>
 
@@ -419,10 +439,10 @@ export function CommunitiesView({
             key={cat}
             type="button"
             onClick={() => setCategoryFilter(cat)}
-            className={`min-h-[34px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               categoryFilter === cat
-                ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417]'
-                : 'bg-white dark:bg-[#121722] text-slate-600 dark:text-slate-400 border border-slate-900/[0.08] dark:border-white/[0.08] hover:text-[#121417] dark:hover:text-white'
+                ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
+                : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
             {cat}
@@ -431,9 +451,9 @@ export function CommunitiesView({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="campus-card rounded-3xl p-10 text-center space-y-2">
-          <Users className="w-6 h-6 text-slate-400 mx-auto" />
-          <p className="text-sm font-semibold">No communities found</p>
+        <div className="campus-card rounded-[26px] p-10 text-center space-y-2">
+          <Users className="w-6 h-6 text-indigo-400 mx-auto" />
+          <p className="font-display text-base font-bold text-[#0F172A] dark:text-white">No communities found</p>
           <p className="text-xs text-slate-500">
             Create the first student community for your interest or university!
           </p>
@@ -445,29 +465,29 @@ export function CommunitiesView({
               key={c.id}
               type="button"
               onClick={() => onSelectCommunity(c.id)}
-              className="group campus-card campus-card-interactive rounded-3xl overflow-hidden text-left flex flex-col"
+              className="group campus-card campus-card-interactive rounded-[26px] overflow-hidden text-left flex flex-col cursor-pointer"
             >
-              <div className="relative aspect-[16/9] w-full bg-gradient-to-br from-[#2553FF] via-[#1C3FB8] to-[#0E162B] overflow-hidden">
+              <div className={`relative aspect-[16/9] w-full bg-gradient-to-br ${getCommunityBannerGradient(c.category)} overflow-hidden`}>
                 {isSafeUrl(c.coverUrl) ? (
                   <img
                     src={c.coverUrl}
                     alt={c.name}
                     referrerPolicy="no-referrer"
                     loading="lazy"
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ease-out"
+                    className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300 ease-out"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-end justify-between p-4 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.2),transparent_60%)]">
-                    <span className="text-[11px] font-semibold tracking-wide uppercase text-white/85">
+                  <div className="w-full h-full flex items-end justify-between p-4 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.26),transparent_60%)]">
+                    <span className="text-[11px] font-semibold tracking-wider uppercase text-white/90">
                       {c.category}
                     </span>
-                    <Users className="w-5 h-5 text-white/60" />
+                    <Users className="w-5 h-5 text-white/75" />
                   </div>
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent pointer-events-none" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none" />
               </div>
               <div className="p-4.5 space-y-1.5 flex-1">
-                <h3 className="font-display text-base font-bold text-[#121417] dark:text-white truncate">
+                <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white truncate">
                   {c.name}
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
@@ -618,14 +638,14 @@ export function CommunitiesView({
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700"
+                className="px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creating}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-700 text-white disabled:opacity-50"
+                className="px-4 py-2 text-xs font-semibold rounded-xl campus-btn-primary disabled:opacity-50 cursor-pointer"
               >
                 {creating ? 'Creating...' : 'Create'}
               </button>

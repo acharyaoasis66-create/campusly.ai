@@ -1,9 +1,9 @@
 import type { OpportunityCategory, ReactionCounts, ReactionType, TimestampValue } from '../types/campusly';
 
 export const CAMPUS_IMAGES = {
-  heroQuad: '/src/assets/images/campusly_hero_quad_1796661392624.jpg',
+  heroQuad: '/src/assets/images/campus_commons_hero_1797426380395.jpg',
   designClub: '/src/assets/images/campus_design_club_1796661394285.jpg',
-  coffeeStudy: '/src/assets/images/campus_coffee_study_1796662826163.jpg',
+  coffeeStudy: '/src/assets/images/campus_night_study_1797426380557.jpg',
 } as const;
 
 export const REACTIONS: Array<{

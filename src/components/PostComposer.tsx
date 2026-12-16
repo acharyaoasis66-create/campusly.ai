@@ -121,7 +121,7 @@ export function PostComposer({
   return (
     <form
       onSubmit={handleSubmit}
-      className="campus-card rounded-3xl p-4 sm:p-5 space-y-3.5"
+      className="campus-card rounded-[26px] p-4 sm:p-5 space-y-3.5 focus-within:border-indigo-500/40 focus-within:ring-2 focus-within:ring-indigo-500/15 transition-all"
     >
       <div className="flex items-start gap-3">
         <Avatar src={profile.avatarUrl} name={profile.displayName} size="md" />
@@ -264,14 +264,14 @@ export function PostComposer({
       {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setMode((m) => (m === 'image' ? 'text' : 'image'))}
-            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
               mode === 'image'
-                ? 'bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#7B9BFF]'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'bg-indigo-50/80 dark:bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/20'
             }`}
           >
             <ImageIcon className="w-4 h-4" />
@@ -280,10 +280,10 @@ export function PostComposer({
           <button
             type="button"
             onClick={() => setMode((m) => (m === 'link' ? 'text' : 'link'))}
-            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
               mode === 'link'
-                ? 'bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#7B9BFF]'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
+                ? 'bg-sky-600 text-white shadow-xs'
+                : 'bg-sky-50/80 dark:bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20'
             }`}
           >
             <Link2 className="w-4 h-4" />
@@ -292,10 +292,10 @@ export function PostComposer({
           <button
             type="button"
             onClick={() => setMode((m) => (m === 'poll' ? 'text' : 'poll'))}
-            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
               mode === 'poll'
-                ? 'bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#7B9BFF]'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
+                ? 'bg-[#FF5C35] text-white shadow-xs'
+                : 'bg-[#FFF2ED] dark:bg-[#FF5C35]/15 text-[#D9431F] dark:text-[#FF8A6B] hover:bg-[#FFE4DA] dark:hover:bg-[#FF5C35]/22'
             }`}
           >
             <BarChart3 className="w-4 h-4" />
@@ -309,7 +309,7 @@ export function PostComposer({
               value={feedScope}
               onChange={(e) => setFeedScope(e.target.value as FeedScope)}
               aria-label="Post audience"
-              className="min-h-[36px] px-3 py-1 text-xs font-semibold rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#0A0D13] text-slate-700 dark:text-slate-300"
+              className="min-h-[38px] px-3 py-1 text-xs font-semibold rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#171E30] text-slate-700 dark:text-slate-200 cursor-pointer"
             >
               <option value="public">Everyone</option>
               <option value="campus">My Campus</option>
@@ -319,7 +319,7 @@ export function PostComposer({
           <button
             type="submit"
             disabled={!content.trim() || submitting}
-            className="min-h-[38px] px-4 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="min-h-[38px] px-4 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
             <span>{submitting ? 'Posting...' : 'Post'}</span>

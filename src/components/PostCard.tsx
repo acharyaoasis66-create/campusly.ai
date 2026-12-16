@@ -408,9 +408,9 @@ export function PostCard({
   return (
     <article
       id={`post-${post.id}`}
-      className={`campus-card rounded-3xl p-4 sm:p-5 space-y-3.5 transition-shadow ${
+      className={`campus-card rounded-[26px] p-4 sm:p-5 space-y-3.5 transition-all ${
         isHighlighted
-          ? 'ring-2 ring-[#2553FF] dark:ring-[#6E92FF] shadow-lg'
+          ? 'ring-2 ring-indigo-500/60 dark:ring-indigo-400/60 shadow-lg shadow-indigo-500/10'
           : ''
       }`}
     >
@@ -420,7 +420,7 @@ export function PostCard({
           <button
             type="button"
             onClick={() => onOpenProfile(post.authorId)}
-            className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <Avatar src={post.authorAvatarUrl} name={post.authorDisplayName} size="md" />
           </button>
@@ -451,7 +451,7 @@ export function PostCard({
                   <button
                     type="button"
                     onClick={() => onOpenCommunity?.(post.communityId!)}
-                    className="font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline"
+                    className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                   >
                     {post.communityName}
                   </button>
@@ -478,7 +478,7 @@ export function PostCard({
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 mt-1 w-44 bg-white dark:bg-[#1B2230] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-20 text-xs">
+            <div className="absolute right-0 mt-1.5 w-44 bg-white dark:bg-[#161D2F] border border-slate-900/[0.08] dark:border-white/[0.1] rounded-2xl shadow-xl py-1.5 z-20 text-xs">
               {isAuthor && (
                 <>
                   <button
@@ -641,15 +641,15 @@ export function PostCard({
           href={post.linkUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0E14] hover:border-blue-500 transition-colors"
+          className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-900/[0.07] dark:border-white/[0.08] bg-[#F5F7FB] dark:bg-[#0C101B] hover:border-indigo-400/60 dark:hover:border-indigo-400/50 transition-colors"
         >
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+            <p className="text-sm font-semibold text-[#0F172A] dark:text-slate-100 truncate">
               {post.linkTitle || post.linkUrl}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{post.linkUrl}</p>
           </div>
-          <ExternalLink className="w-4 h-4 text-slate-400 shrink-0" />
+          <ExternalLink className="w-4 h-4 text-indigo-500 shrink-0" />
         </a>
       )}
 
@@ -666,29 +666,29 @@ export function PostCard({
                 type="button"
                 disabled={Boolean(votedOptionId)}
                 onClick={() => handleVote(opt.id)}
-                className={`relative w-full text-left px-4 py-2.5 rounded-2xl border overflow-hidden transition-all ${
+                className={`relative w-full text-left px-4 py-2.5 rounded-2xl border overflow-hidden transition-all cursor-pointer disabled:cursor-default ${
                   isChosen
-                    ? 'border-[#2553FF] dark:border-[#6E92FF]'
-                    : 'border-slate-900/10 dark:border-white/10 hover:border-slate-900/25 dark:hover:border-white/25'
+                    ? 'border-indigo-500/70 dark:border-indigo-400/70 bg-indigo-50/30 dark:bg-indigo-500/[0.06]'
+                    : 'border-slate-900/[0.08] dark:border-white/[0.09] hover:border-indigo-400/45 dark:hover:border-indigo-400/40'
                 }`}
               >
                 {votedOptionId && (
                   <div
                     className={`absolute inset-y-0 left-0 transition-all duration-300 ${
                       isChosen
-                        ? 'bg-[#2553FF]/14 dark:bg-[#4B74FF]/22'
-                        : 'bg-slate-900/[0.05] dark:bg-white/[0.07]'
+                        ? 'bg-gradient-to-r from-indigo-500/18 to-violet-500/12 dark:from-indigo-500/30 dark:to-violet-500/20'
+                        : 'bg-slate-900/[0.045] dark:bg-white/[0.06]'
                     }`}
                     style={{ width: `${pct}%` }}
                   />
                 )}
                 <div className="relative flex items-center justify-between gap-2 text-sm">
-                  <span className="font-semibold text-[#121417] dark:text-slate-100 flex items-center gap-1.5">
-                    {isChosen && <Check className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF]" />}
+                  <span className="font-semibold text-[#0F172A] dark:text-slate-100 flex items-center gap-1.5">
+                    {isChosen && <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
                     {opt.text}
                   </span>
                   {votedOptionId && (
-                    <span className="text-xs font-mono font-medium tabular-nums text-slate-600 dark:text-slate-300">
+                    <span className="text-xs font-mono font-semibold tabular-nums text-slate-600 dark:text-slate-300">
                       {pct}%
                     </span>
                   )}
@@ -788,7 +788,7 @@ export function PostCard({
           </button>
 
           {pickerOpen && (
-            <div className="absolute bottom-full left-0 mb-2 flex items-center gap-1 p-1.5 rounded-2xl bg-white dark:bg-[#192130] border border-slate-900/12 dark:border-white/12 shadow-2xl z-30">
+            <div className="absolute bottom-full left-0 mb-2 flex items-center gap-1 p-1.5 rounded-2xl bg-white/95 dark:bg-[#161D2F]/95 backdrop-blur-xl border border-slate-900/10 dark:border-white/12 shadow-2xl z-30">
               {REACTIONS.map((r) => (
                 <button
                   key={r.type}
@@ -796,7 +796,7 @@ export function PostCard({
                   title={r.label}
                   onClick={() => handleReact(r.type)}
                   className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg hover:scale-125 active:scale-95 transition-transform cursor-pointer ${
-                    userReaction === r.type ? 'bg-[#EEF2FF] dark:bg-[#1A2542]' : ''
+                    userReaction === r.type ? 'bg-indigo-50 dark:bg-indigo-500/20' : ''
                   }`}
                 >
                   {r.emoji}
@@ -809,7 +809,7 @@ export function PostCard({
         <button
           type="button"
           onClick={() => setCommentsOpen((o) => !o)}
-          className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+          className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
         >
           <MessageCircle className="w-4 h-4" />
           <span className="tabular-nums">{post.commentsCount || 0}</span>
@@ -821,8 +821,8 @@ export function PostCard({
           aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark post'}
           className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
             isBookmarked
-              ? 'text-[#2553FF] dark:text-[#6E92FF] bg-[#EEF2FF] dark:bg-[#1A2542]'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
+              ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]'
           }`}
         >
           <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />

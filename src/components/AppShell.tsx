@@ -43,6 +43,7 @@ import {
 import type { AppRoute, CampusEvent, Conversation, NotificationItem } from '../types/campusly';
 import { AudioCallOverlay } from './AudioCallOverlay';
 import { Avatar } from './Avatar';
+import { BrandMark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
 import { CommunitiesView } from './CommunitiesView';
 import { EventsView } from './EventsView';
@@ -59,18 +60,6 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { QuestsView } from './QuestsView';
 import { SettingsView } from './SettingsView';
 import { StudyView } from './StudyView';
-
-function EditorialWordmark({ size = 'md' }: { size?: 'sm' | 'md' }) {
-  return (
-    <span
-      className={`font-display font-bold tracking-[-0.04em] text-[#121417] dark:text-white whitespace-nowrap ${
-        size === 'sm' ? 'text-[22px]' : 'text-[25px]'
-      }`}
-    >
-      campusly<span className="text-[#2553FF] dark:text-[#6E92FF]">.</span>
-    </span>
-  );
-}
 
 export function AppShell() {
   const { profile, updatePrivateSettings } = useAuth();
@@ -477,63 +466,76 @@ export function AppShell() {
     }
   };
 
-  const navItems: Array<{
+  type NavItemDef = {
     id: AppRoute;
     label: string;
     Icon: React.ComponentType<{ className?: string }>;
     badge?: number;
-  }> = [
-    { id: 'feed', label: 'Feed', Icon: Home },
-    { id: 'quests', label: 'Quests', Icon: Flame },
-    { id: 'explore', label: 'Explore', Icon: Compass },
-    { id: 'messages', label: 'Messages', Icon: MessageSquare, badge: unreadMessagesCount },
-    { id: 'communities', label: 'Communities', Icon: Users },
-    { id: 'study', label: 'Study', Icon: BookOpen },
-    { id: 'opportunities', label: 'Opportunities', Icon: Briefcase },
-    { id: 'events', label: 'Events', Icon: Calendar },
+    accentTone?: 'indigo' | 'coral' | 'violet' | 'emerald';
+  };
+
+  const navGroups: Array<{ label: string; items: NavItemDef[] }> = [
     {
-      id: 'notifications',
-      label: 'Notifications',
-      Icon: Bell,
-      badge: unreadNotificationsCount,
+      label: 'Discover',
+      items: [
+        { id: 'feed', label: 'Feed', Icon: Home, accentTone: 'indigo' },
+        { id: 'explore', label: 'Explore', Icon: Compass, accentTone: 'violet' },
+        { id: 'messages', label: 'Messages', Icon: MessageSquare, badge: unreadMessagesCount, accentTone: 'indigo' },
+        { id: 'notifications', label: 'Alerts', Icon: Bell, badge: unreadNotificationsCount, accentTone: 'coral' },
+      ],
     },
-    { id: 'profile', label: 'Profile', Icon: User },
-    { id: 'settings', label: 'Settings', Icon: Settings },
+    {
+      label: 'Campus Life',
+      items: [
+        { id: 'communities', label: 'Communities', Icon: Users, accentTone: 'violet' },
+        { id: 'study', label: 'Study Rooms', Icon: BookOpen, accentTone: 'indigo' },
+        { id: 'quests', label: 'Quests', Icon: Flame, accentTone: 'coral' },
+        { id: 'events', label: 'Events', Icon: Calendar, accentTone: 'emerald' },
+        { id: 'opportunities', label: 'Opportunities', Icon: Briefcase, accentTone: 'emerald' },
+      ],
+    },
+    {
+      label: 'You',
+      items: [
+        { id: 'profile', label: 'Profile', Icon: User, accentTone: 'indigo' },
+        { id: 'settings', label: 'Settings', Icon: Settings, accentTone: 'indigo' },
+      ],
+    },
   ];
 
   const isMobileChatOpen = route === 'messages' && Boolean(activeConversationId);
 
   return (
     <AudioCallProvider>
-    <div className="min-h-screen bg-[#F6F5F0] dark:bg-[#0A0D13] text-[#121417] dark:text-[#F2F4F8]">
-      {/* Compact Mobile Top Bar (52px, stays within 15% sticky budget with bottom bar) */}
-      <header className="lg:hidden sticky top-0 z-30 h-[52px] px-4 bg-[#F6F5F0]/90 dark:bg-[#0A0D13]/90 backdrop-blur-md border-b border-slate-900/[0.08] dark:border-white/[0.08] flex items-center justify-between gap-4">
+    <div className="min-h-screen campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB]">
+      {/* Compact Native-Feel Mobile Top Bar (52px, stays within 15% sticky budget with bottom bar) */}
+      <header className="lg:hidden sticky top-0 z-30 h-[52px] px-4 bg-white/82 dark:bg-[#0D121E]/84 backdrop-blur-xl border-b border-slate-900/[0.06] dark:border-white/[0.07] flex items-center justify-between gap-4">
         <button
           type="button"
           onClick={() => setRoute('feed')}
-          className="min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
+          className="min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0 active:scale-[0.98] transition-transform cursor-pointer"
         >
-          <EditorialWordmark size="sm" />
+          <BrandMark size="sm" />
         </button>
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setCommandOpen(true)}
             aria-label="Quick search and jump"
-            className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/5 active:scale-95 transition-transform cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
           >
-            <Search className="w-5 h-5" />
+            <Search className="w-[19px] h-[19px]" />
           </button>
           <button
             type="button"
             onClick={() => setRoute('notifications')}
             aria-label="Notifications"
-            className="relative min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/5 active:scale-95 transition-transform cursor-pointer"
+            className="relative min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
           >
-            <Bell className="w-5 h-5" />
+            <Bell className="w-[19px] h-[19px]" />
             {unreadNotificationsCount > 0 && (
-              <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#F9632B] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5C35] text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-sm shadow-[#FF5C35]/40">
                 {unreadNotificationsCount}
               </span>
             )}
@@ -542,108 +544,138 @@ export function AppShell() {
             type="button"
             onClick={() => openProfile(profile.uid)}
             aria-label="Open profile"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
           >
-            <Avatar src={profile.avatarUrl} name={profile.displayName} size="xs" />
+            <Avatar src={profile.avatarUrl} name={profile.displayName} size="xs" className="ring-2 ring-indigo-500/20" />
           </button>
         </div>
       </header>
 
       {/* Main Responsive Container */}
       <div
-        className={`max-w-[1380px] mx-auto lg:grid lg:grid-cols-12 lg:gap-8 ${
-          isMobileChatOpen ? 'px-0 md:px-6' : 'px-3 sm:px-6'
+        className={`max-w-[1440px] mx-auto lg:grid lg:grid-cols-12 lg:gap-6 xl:gap-7 ${
+          isMobileChatOpen ? 'px-0 md:px-6' : 'px-3.5 sm:px-6'
         }`}
       >
-        {/* Desktop Left Navigation Rail */}
-        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col justify-between gap-4 sticky top-0 h-screen overflow-y-auto no-scrollbar py-5">
-          <div className="space-y-5">
-            <div className="px-2 flex items-center justify-between gap-2">
+        {/* Desktop Floating Frosted App Rail */}
+        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col py-4 sticky top-0 h-screen">
+          <div className="campus-glass rounded-[26px] p-3.5 flex flex-col justify-between gap-3 h-full overflow-y-auto no-scrollbar">
+            <div className="space-y-4">
+              {/* Brand & Theme Switch */}
+              <div className="px-1.5 pt-0.5 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRoute('feed')}
+                  className="inline-flex items-center whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
+                >
+                  <BrandMark size="md" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleTheme}
+                  aria-label="Toggle light or dark theme"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white bg-slate-900/[0.04] dark:bg-white/[0.06] hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] transition-colors cursor-pointer"
+                >
+                  {resolvedTheme === 'dark' ? (
+                    <Sun className="w-4 h-4 text-amber-400" />
+                  ) : (
+                    <Moon className="w-4 h-4 text-indigo-600" />
+                  )}
+                </button>
+              </div>
+
+              {/* Primary Compose CTA */}
               <button
                 type="button"
-                onClick={() => setRoute('feed')}
-                className="inline-flex items-center whitespace-nowrap cursor-pointer"
+                onClick={() => setQuickComposeOpen(true)}
+                className="w-full min-h-[42px] px-4 py-2 rounded-2xl campus-btn-primary text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
-                <EditorialWordmark />
+                <PenSquare className="w-4 h-4" />
+                <span>Create post</span>
               </button>
-              <button
-                type="button"
-                onClick={handleToggleTheme}
-                aria-label="Toggle light or dark theme"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-              >
-                {resolvedTheme === 'dark' ? (
-                  <Sun className="w-4 h-4 text-amber-400" />
-                ) : (
-                  <Moon className="w-4 h-4" />
-                )}
-              </button>
+
+              {/* Grouped Navigation */}
+              <nav className="space-y-3.5" aria-label="Primary navigation">
+                {navGroups.map((group) => (
+                  <div key={group.label} className="space-y-0.5">
+                    <p className="px-2.5 pb-1 text-[11px] font-semibold text-slate-400 dark:text-slate-500 select-none">
+                      {group.label}
+                    </p>
+                    {group.items.map(({ id, label, Icon, badge, accentTone }) => {
+                      const active =
+                        route === id && (id !== 'profile' || viewedProfileUid === profile.uid);
+                      const activeIconBg =
+                        accentTone === 'coral'
+                          ? 'bg-[#FF5C35] text-white shadow-sm shadow-[#FF5C35]/35'
+                          : accentTone === 'violet'
+                            ? 'bg-violet-600 text-white shadow-sm shadow-violet-500/35'
+                            : accentTone === 'emerald'
+                              ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/35'
+                              : 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/35';
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            if (id === 'profile') setViewedProfileUid(profile.uid);
+                            if (id === 'communities') setSelectedCommunityId(null);
+                            setRoute(id);
+                          }}
+                          className={`group w-full min-h-[38px] px-2 py-1.5 rounded-xl text-[13px] flex items-center justify-between gap-2 transition-all duration-150 whitespace-nowrap cursor-pointer ${
+                            active
+                              ? 'bg-indigo-500/[0.09] dark:bg-indigo-400/[0.15] text-[#0F172A] dark:text-white font-semibold'
+                              : 'text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-900/[0.045] dark:hover:bg-white/[0.055] hover:text-[#0F172A] dark:hover:text-white'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`w-7 h-7 rounded-[9px] flex items-center justify-center shrink-0 transition-all duration-150 ${
+                                active
+                                  ? activeIconBg
+                                  : 'bg-slate-900/[0.045] dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 group-hover:text-[#0F172A] dark:group-hover:text-white'
+                              }`}
+                            >
+                              <Icon className="w-[15px] h-[15px]" />
+                            </span>
+                            <span className="truncate">{label}</span>
+                          </span>
+                          {badge !== undefined && badge > 0 && (
+                            <span
+                              className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums ${
+                                active
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'bg-[#FF5C35] text-white shadow-xs shadow-[#FF5C35]/30'
+                              }`}
+                            >
+                              {badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </nav>
             </div>
 
-            <nav className="space-y-0.5">
-              {navItems.map(({ id, label, Icon, badge }) => {
-                const active =
-                  route === id && (id !== 'profile' || viewedProfileUid === profile.uid);
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => {
-                      if (id === 'profile') setViewedProfileUid(profile.uid);
-                      if (id === 'communities') setSelectedCommunityId(null);
-                      setRoute(id);
-                    }}
-                    className={`w-full min-h-[40px] px-3.5 py-2 rounded-xl text-[13.5px] flex items-center justify-between gap-2 transition-all duration-150 whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417] font-semibold shadow-sm'
-                        : 'text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-900/[0.055] dark:hover:bg-white/[0.06] hover:text-[#121417] dark:hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon className="w-[17px] h-[17px] shrink-0" />
-                      <span>{label}</span>
-                    </span>
-                    {badge !== undefined && badge > 0 && (
-                      <span
-                        className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums ${
-                          active ? 'bg-[#2553FF] text-white' : 'bg-[#F9632B] text-white'
-                        }`}
-                      >
-                        {badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <button
-              type="button"
-              onClick={() => setQuickComposeOpen(true)}
-              className="w-full min-h-[42px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <PenSquare className="w-4 h-4" />
-              <span>New post</span>
-            </button>
-          </div>
-
-          <div className="space-y-2.5">
-            <PWAInstallButton variant="rail" />
-            <button
-              type="button"
-              onClick={() => openProfile(profile.uid)}
-              className="w-full p-2.5 rounded-2xl campus-card flex items-center gap-2.5 text-left hover:border-[#2553FF]/35 dark:hover:border-[#4B74FF]/40 transition-colors cursor-pointer"
-            >
-              <Avatar src={profile.avatarUrl} name={profile.displayName} size="sm" />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-[#121417] dark:text-white truncate">
-                  {profile.displayName}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  @{profile.username}
-                </p>
-              </div>
-            </button>
+            <div className="space-y-2 pt-2 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
+              <PWAInstallButton variant="rail" />
+              <button
+                type="button"
+                onClick={() => openProfile(profile.uid)}
+                className="w-full p-2 rounded-2xl bg-slate-900/[0.035] dark:bg-white/[0.045] hover:bg-indigo-500/[0.08] dark:hover:bg-indigo-400/[0.12] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+              >
+                <Avatar src={profile.avatarUrl} name={profile.displayName} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
+                    {profile.displayName}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    @{profile.username}
+                  </p>
+                </div>
+              </button>
+            </div>
           </div>
         </aside>
 
@@ -731,48 +763,142 @@ export function AppShell() {
 
         {/* Desktop Right Context Rail */}
         {route !== 'messages' && (
-          <aside className="hidden xl:block xl:col-span-3 py-6 space-y-5 sticky top-0 h-screen overflow-y-auto">
-            <div className="space-y-2">
-              <form onSubmit={handleGlobalSearchSubmit} className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={globalSearchQuery}
-                  onChange={(e) => setGlobalSearchQuery(e.target.value)}
-                  placeholder="Search Campusly..."
-                  className="w-full min-h-[42px] pl-10 pr-14 py-2 text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121722] focus:outline-none focus:ring-2 focus:ring-[#2553FF]/35 focus:border-[#2553FF] transition-colors"
-                />
+          <aside className="hidden xl:block xl:col-span-3 py-4 space-y-4 sticky top-0 h-screen overflow-y-auto no-scrollbar">
+            {/* Search & Quick Jump */}
+            <form onSubmit={handleGlobalSearchSubmit} className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={globalSearchQuery}
+                onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                placeholder="Search people, rooms, clubs..."
+                className="w-full min-h-[44px] pl-10 pr-14 py-2 text-xs rounded-2xl campus-glass text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35 focus:border-indigo-500 transition-all"
+              />
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                aria-label="Open Quick Jump"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-slate-900/[0.06] dark:bg-white/[0.08] text-[10px] font-mono text-slate-500 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors cursor-pointer"
+              >
+                ⌘K
+              </button>
+            </form>
+
+            {/* Colorful 2x2 Campus Spaces Launcher */}
+            <div className="campus-glass rounded-[24px] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-[15px] font-bold text-[#0F172A] dark:text-white">
+                  Jump into Campus
+                </h2>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setCommandOpen(true)}
-                  aria-label="Open Quick Jump"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md border border-slate-900/10 dark:border-white/10 text-[10px] font-mono text-slate-500 dark:text-slate-400 hover:text-[#2553FF] cursor-pointer"
+                  onClick={() => setRoute('quests')}
+                  className="group p-3 rounded-2xl bg-[#FFF3EE] dark:bg-[#2A1713] border border-[#FF5C35]/15 hover:border-[#FF5C35]/40 text-left space-y-2 transition-all hover:-translate-y-0.5 cursor-pointer"
                 >
-                  ⌘K
+                  <div className="flex items-center justify-between">
+                    <span className="w-8 h-8 rounded-xl bg-[#FF5C35] text-white flex items-center justify-center shadow-sm shadow-[#FF5C35]/35">
+                      <Flame className="w-4 h-4" />
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#FF5C35]/70 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#0F172A] dark:text-white">Quests</p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                      XP & mysteries
+                    </p>
+                  </div>
                 </button>
-              </form>
+
+                <button
+                  type="button"
+                  onClick={() => setRoute('study')}
+                  className="group p-3 rounded-2xl bg-[#EEF2FF] dark:bg-[#171C33] border border-indigo-500/15 hover:border-indigo-500/40 text-left space-y-2 transition-all hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-500/35">
+                      <BookOpen className="w-4 h-4" />
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-indigo-500/70 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#0F172A] dark:text-white">Study</p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                      Rooms & Q&A
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRoute('communities')}
+                  className="group p-3 rounded-2xl bg-[#F5F0FF] dark:bg-[#201833] border border-violet-500/15 hover:border-violet-500/40 text-left space-y-2 transition-all hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-8 h-8 rounded-xl bg-violet-600 text-white flex items-center justify-center shadow-sm shadow-violet-500/35">
+                      <Users className="w-4 h-4" />
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-violet-500/70 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#0F172A] dark:text-white">Clubs</p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                      Student groups
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRoute('opportunities')}
+                  className="group p-3 rounded-2xl bg-[#ECFDF5] dark:bg-[#102721] border border-emerald-500/15 hover:border-emerald-500/40 text-left space-y-2 transition-all hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/35">
+                      <Briefcase className="w-4 h-4" />
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-emerald-600/70 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#0F172A] dark:text-white">Careers</p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                      Internships
+                    </p>
+                  </div>
+                </button>
+              </div>
             </div>
 
             {/* Upcoming Campus Events Widget */}
-            <div className="campus-card rounded-2xl p-4.5 space-y-3.5">
+            <div className="campus-glass rounded-[24px] p-4 space-y-3.5">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-[15px] font-bold text-[#121417] dark:text-white">
+                <h2 className="font-display text-[15px] font-bold text-[#0F172A] dark:text-white">
                   Upcoming Events
                 </h2>
                 <button
                   type="button"
                   onClick={() => setRoute('events')}
-                  className="text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                 >
-                  View all
+                  See all
                 </button>
               </div>
               {upcomingEvents.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  No events scheduled yet. Host a study jam or club meetup!
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setRoute('events')}
+                  className="w-full p-3.5 rounded-2xl border border-dashed border-slate-900/12 dark:border-white/12 text-left hover:border-indigo-500/40 transition-colors cursor-pointer"
+                >
+                  <p className="text-xs font-semibold text-[#0F172A] dark:text-white">
+                    Host a campus meetup
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    Schedule a study jam, hackathon, or club night with live RSVPs.
+                  </p>
+                </button>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {upcomingEvents.slice(0, 3).map((evt) => {
                     const dt = new Date(evt.startsAt);
                     const hasDate = !Number.isNaN(dt.getTime());
@@ -785,21 +911,21 @@ export function AppShell() {
                         key={evt.id}
                         type="button"
                         onClick={() => setRoute('events')}
-                        className="w-full text-left flex items-center gap-3 group cursor-pointer"
+                        className="w-full p-2 -mx-2 rounded-2xl hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.05] text-left flex items-center gap-3 group transition-colors cursor-pointer"
                       >
-                        <div className="w-10 h-10 rounded-xl bg-[#F4F2EC] dark:bg-[#192130] border border-slate-900/[0.06] dark:border-white/[0.06] flex flex-col items-center justify-center shrink-0">
-                          <span className="text-[9px] font-bold uppercase tracking-wider text-[#2553FF] dark:text-[#6E92FF] leading-none">
+                        <div className="w-11 h-11 rounded-xl overflow-hidden border border-slate-900/[0.08] dark:border-white/[0.09] bg-white dark:bg-[#171F30] flex flex-col shrink-0 shadow-xs">
+                          <span className="text-[9px] font-bold uppercase tracking-wider bg-indigo-600 text-white text-center py-0.5 leading-none">
                             {month}
                           </span>
-                          <span className="font-display text-sm font-bold text-[#121417] dark:text-white leading-tight tabular-nums">
+                          <span className="flex-1 flex items-center justify-center font-display text-sm font-bold text-[#0F172A] dark:text-white tabular-nums">
                             {day}
                           </span>
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-[#121417] dark:text-slate-100 truncate group-hover:text-[#2553FF] dark:group-hover:text-[#6E92FF] transition-colors">
+                          <p className="text-xs font-semibold text-[#0F172A] dark:text-slate-100 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                             {evt.title}
                           </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums mt-0.5">
                             {evt.location} · {evt.rsvpCount} going
                           </p>
                         </div>
@@ -809,54 +935,13 @@ export function AppShell() {
                 </div>
               )}
             </div>
-
-            {/* Student Ecosystem Quick Shortcuts */}
-            <div className="campus-card rounded-2xl p-4.5 space-y-2.5">
-              <h2 className="font-display text-[15px] font-bold text-[#121417] dark:text-white">
-                Campus Spaces
-              </h2>
-              <div className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.06] text-xs">
-                <button
-                  type="button"
-                  onClick={() => setRoute('quests')}
-                  className="w-full py-2.5 text-left text-[#F9632B] hover:opacity-80 flex items-center justify-between transition-colors font-semibold cursor-pointer"
-                >
-                  <span>Campusly Quests & Mysteries</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRoute('study')}
-                  className="w-full py-2.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium cursor-pointer"
-                >
-                  <span>Study Spaces & Q&A</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRoute('opportunities')}
-                  className="w-full py-2.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium cursor-pointer"
-                >
-                  <span>Internships & Hackathons</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRoute('communities')}
-                  className="w-full pt-2.5 pb-0.5 text-left text-slate-700 dark:text-slate-300 hover:text-[#2553FF] dark:hover:text-[#6E92FF] flex items-center justify-between transition-colors font-medium cursor-pointer"
-                >
-                  <span>Student Communities</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
-                </button>
-              </div>
-            </div>
           </aside>
         )}
       </div>
 
-      {/* Mobile Thumb-Zone Bottom Tab Bar with Integrated Quick Compose Trigger */}
+      {/* Mobile Native Frosted Bottom Tab Bar */}
       {!isMobileChatOpen && (
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/92 dark:bg-[#121722]/92 backdrop-blur-md border-t border-slate-900/[0.08] dark:border-white/[0.08] pb-safe">
+        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/88 dark:bg-[#0E1422]/88 backdrop-blur-xl border-t border-slate-900/[0.07] dark:border-white/[0.08] pb-safe">
           <div className="grid grid-cols-5 h-[58px] items-center">
             <button
               type="button"
@@ -866,7 +951,7 @@ export function AppShell() {
               }}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 route === 'feed'
-                  ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
+                  ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
@@ -882,7 +967,7 @@ export function AppShell() {
               }}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 route === 'explore'
-                  ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
+                  ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
@@ -890,7 +975,7 @@ export function AppShell() {
               <span>Explore</span>
             </button>
 
-            {/* Center One-Tap Compose Action */}
+            {/* Center Sculpted Gradient Compose Button */}
             <div className="flex items-center justify-center">
               <button
                 type="button"
@@ -899,9 +984,9 @@ export function AppShell() {
                   setQuickComposeOpen(true);
                 }}
                 aria-label="Create new post"
-                className="w-11 h-11 rounded-2xl campus-btn-primary flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+                className="w-11 h-11 rounded-2xl campus-brand-gradient text-white shadow-lg shadow-indigo-500/35 flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
               >
-                <Plus className="w-5 h-5" />
+                <Plus className="w-5 h-5 stroke-[2.5]" />
               </button>
             </div>
 
@@ -913,14 +998,14 @@ export function AppShell() {
               }}
               className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 route === 'messages'
-                  ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
+                  ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
               <MessageSquare className="w-[21px] h-[21px]" />
               <span>Chat</span>
               {unreadMessagesCount > 0 && (
-                <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#F9632B] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5C35] text-white text-[9px] font-bold flex items-center justify-center tabular-nums shadow-xs">
                   {unreadMessagesCount}
                 </span>
               )}
@@ -931,7 +1016,7 @@ export function AppShell() {
               onClick={() => setMobileMoreOpen((o) => !o)}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
                 mobileMoreOpen
-                  ? 'text-[#2553FF] dark:text-[#6E92FF] font-semibold'
+                  ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
                   : 'text-slate-500 dark:text-slate-400 font-medium'
               }`}
             >
@@ -942,19 +1027,19 @@ export function AppShell() {
         </nav>
       )}
 
-      {/* Mobile More Bottom Sheet */}
+      {/* Mobile App-Launcher More Bottom Sheet */}
       {mobileMoreOpen && (
         <div
           onClick={() => setMobileMoreOpen(false)}
-          className="lg:hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-sm flex items-end"
+          className="lg:hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-[#121722] rounded-t-3xl px-5 pt-3 pb-8 space-y-4 border-t border-slate-900/10 dark:border-white/10 shadow-2xl animate-sheet-up"
+            className="w-full bg-white dark:bg-[#101522] rounded-t-[28px] px-5 pt-3 pb-8 space-y-4 border-t border-slate-900/10 dark:border-white/10 shadow-2xl animate-sheet-up"
           >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
             <div className="flex items-center justify-between">
-              <EditorialWordmark size="sm" />
+              <BrandMark size="sm" />
               <button
                 type="button"
                 onClick={() => setMobileMoreOpen(false)}
@@ -967,16 +1052,16 @@ export function AppShell() {
             <div className="grid grid-cols-2 gap-2.5">
               {(
                 [
-                  { id: 'quests', label: 'Campus Quests', Icon: Flame },
-                  { id: 'communities', label: 'Communities', Icon: Users },
-                  { id: 'study', label: 'Study Spaces', Icon: BookOpen },
-                  { id: 'opportunities', label: 'Opportunities', Icon: Briefcase },
-                  { id: 'events', label: 'Campus Events', Icon: Calendar },
-                  { id: 'notifications', label: 'Notifications', Icon: Bell },
-                  { id: 'profile', label: 'My Profile', Icon: User },
-                  { id: 'settings', label: 'Settings', Icon: Settings },
+                  { id: 'quests', label: 'Quests', Icon: Flame, bg: 'bg-[#FF5C35] text-white' },
+                  { id: 'communities', label: 'Communities', Icon: Users, bg: 'bg-violet-600 text-white' },
+                  { id: 'study', label: 'Study Rooms', Icon: BookOpen, bg: 'bg-indigo-600 text-white' },
+                  { id: 'opportunities', label: 'Opportunities', Icon: Briefcase, bg: 'bg-emerald-600 text-white' },
+                  { id: 'events', label: 'Campus Events', Icon: Calendar, bg: 'bg-sky-600 text-white' },
+                  { id: 'notifications', label: 'Notifications', Icon: Bell, bg: 'bg-amber-500 text-white' },
+                  { id: 'profile', label: 'My Profile', Icon: User, bg: 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900' },
+                  { id: 'settings', label: 'Settings', Icon: Settings, bg: 'bg-slate-500 text-white' },
                 ] as const
-              ).map(({ id, label, Icon }) => (
+              ).map(({ id, label, Icon, bg }) => (
                 <button
                   key={id}
                   type="button"
@@ -986,10 +1071,12 @@ export function AppShell() {
                     setRoute(id);
                     setMobileMoreOpen(false);
                   }}
-                  className="min-h-[48px] px-3.5 py-3 rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] text-xs font-semibold flex items-center gap-2.5 active:scale-[0.98] transition-transform cursor-pointer"
+                  className="min-h-[54px] px-3 py-2.5 rounded-2xl border border-slate-900/[0.07] dark:border-white/[0.08] bg-[#F6F8FC] dark:bg-[#171E30] text-xs font-semibold flex items-center gap-3 active:scale-[0.97] transition-transform cursor-pointer"
                 >
-                  <Icon className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF] shrink-0" />
-                  <span className="truncate">{label}</span>
+                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${bg}`}>
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  <span className="truncate text-[#0F172A] dark:text-white">{label}</span>
                 </button>
               ))}
             </div>
@@ -998,7 +1085,7 @@ export function AppShell() {
               <button
                 type="button"
                 onClick={handleToggleTheme}
-                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer"
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer"
               >
                 {resolvedTheme === 'dark' ? (
                   <>
@@ -1025,11 +1112,11 @@ export function AppShell() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-xl bg-[#F6F5F0] dark:bg-[#0D121C] rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 border border-slate-900/10 dark:border-white/10 shadow-2xl space-y-3 max-h-[90vh] overflow-y-auto animate-sheet-up pb-7 sm:pb-5"
+            className="w-full sm:max-w-xl bg-[#F5F7FB] dark:bg-[#0D121E] rounded-t-[28px] sm:rounded-[28px] p-4 sm:p-5 border border-slate-900/10 dark:border-white/10 shadow-2xl space-y-3 max-h-[90vh] overflow-y-auto campus-modal-enter pb-7 sm:pb-5"
           >
             <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
             <div className="flex items-center justify-between px-1">
-              <h2 className="font-display text-base font-bold text-[#121417] dark:text-white">
+              <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-white">
                 Share with Campusly
               </h2>
               <button

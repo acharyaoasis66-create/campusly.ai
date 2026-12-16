@@ -1830,13 +1830,13 @@ export function QuestsView({
       )}
 
       {/* Editorial Header + Personal XP Progress */}
-      <section className="campus-card rounded-3xl p-5 sm:p-6 space-y-5">
+      <section className="campus-card rounded-[26px] p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F9632B]">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#FF5C35]">
               Campusly Quests
             </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+            <h1 className="font-display text-2xl sm:text-[30px] font-bold text-[#0F172A] dark:text-white tracking-tight leading-tight">
               Challenges worth your evening
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-400">
@@ -1846,18 +1846,18 @@ export function QuestsView({
           </div>
 
           {/* Student XP Strip */}
-          <div className="sm:min-w-[230px] rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121D] border border-slate-900/8 dark:border-white/8 p-3.5 space-y-2">
+          <div className="sm:min-w-[235px] rounded-2xl bg-[#F5F7FB] dark:bg-[#0B0F1A] border border-slate-900/[0.06] dark:border-white/[0.08] p-3.5 space-y-2">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="font-display text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+              <span className="font-display text-sm font-bold text-[#0F172A] dark:text-white tabular-nums">
                 Level {xpProgress.level}
               </span>
-              <span className="font-mono text-xs font-bold text-[#F9632B] tabular-nums">
+              <span className="font-mono text-xs font-bold text-[#FF5C35] tabular-nums">
                 {stats?.totalXp || 0} XP
               </span>
             </div>
-            <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
               <div
-                className="h-full bg-[#F9632B] transition-all duration-300"
+                className="h-full campus-brand-gradient transition-all duration-300"
                 style={{ width: `${xpProgress.percent}%` }}
               />
             </div>
@@ -1869,7 +1869,7 @@ export function QuestsView({
         </div>
 
         {/* Top Navigation Tabs */}
-        <div className="flex items-center gap-1 p-1 bg-[#EAE7DF] dark:bg-[#0E131F] rounded-2xl overflow-x-auto no-scrollbar border border-slate-900/[0.05] dark:border-white/[0.06]">
+        <div className="flex items-center gap-1 p-1 bg-[#EEF1F7] dark:bg-[#0B0F1A] rounded-2xl overflow-x-auto no-scrollbar border border-slate-900/[0.05] dark:border-white/[0.07]">
           {(
             [
               { id: 'discover', label: 'Discover' },
@@ -1892,10 +1892,10 @@ export function QuestsView({
               key={tab.id}
               type="button"
               onClick={() => setMainTab(tab.id)}
-              className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
+              className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 mainTab === tab.id
-                  ? 'bg-white dark:bg-[#192132] text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               {tab.label}

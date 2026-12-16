@@ -151,10 +151,10 @@ export function StoriesBar({
 
   return (
     <>
-      <section aria-label="Campus stories" className="campus-card rounded-3xl p-3.5 sm:p-4">
+      <section aria-label="Campus stories" className="campus-card rounded-[26px] p-4">
         <div className="flex items-start gap-3.5 overflow-x-auto no-scrollbar pb-0.5">
           {/* Current User's Story Tile + Add Button */}
-          <div className="flex flex-col items-center gap-1.5 shrink-0 w-[68px]">
+          <div className="flex flex-col items-center gap-1.5 shrink-0 w-[72px]">
             <div className="relative">
               <button
                 type="button"
@@ -162,13 +162,13 @@ export function StoriesBar({
                   if (myGroup) openGroup(profile.uid);
                   else setComposerOpen(true);
                 }}
-                className={`p-[2.5px] rounded-full transition-transform active:scale-95 cursor-pointer ${
+                className={`p-[3px] rounded-full transition-transform hover:scale-[1.04] active:scale-95 cursor-pointer ${
                   myGroup
-                    ? 'bg-gradient-to-tr from-[#F9632B] via-[#FF8547] to-[#2553FF]'
-                    : 'border-2 border-dashed border-slate-300 dark:border-slate-700'
+                    ? 'campus-brand-gradient shadow-sm shadow-indigo-500/25'
+                    : 'border-2 border-dashed border-indigo-300 dark:border-indigo-500/40'
                 }`}
               >
-                <div className="p-[2px] rounded-full bg-white dark:bg-[#121722]">
+                <div className="p-[2.5px] rounded-full bg-white dark:bg-[#101522]">
                   <Avatar src={profile.avatarUrl} name={profile.displayName} size="lg" />
                 </div>
               </button>
@@ -176,12 +176,12 @@ export function StoriesBar({
                 type="button"
                 onClick={() => setComposerOpen(true)}
                 aria-label="Add a new story"
-                className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#F9632B] hover:bg-[#e5551f] text-white ring-2 ring-white dark:ring-[#121722] flex items-center justify-center shadow-sm transition-transform active:scale-90 cursor-pointer"
+                className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full campus-btn-warm text-white ring-2 ring-white dark:ring-[#101522] flex items-center justify-center shadow-sm transition-transform active:scale-90 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
               </button>
             </div>
-            <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate w-full text-center">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate w-full text-center">
               {myGroup ? 'Your story' : 'Add story'}
             </span>
           </div>
@@ -192,23 +192,23 @@ export function StoriesBar({
               key={group.authorId}
               type="button"
               onClick={() => openGroup(group.authorId)}
-              className="flex flex-col items-center gap-1.5 shrink-0 w-[68px] group cursor-pointer"
+              className="flex flex-col items-center gap-1.5 shrink-0 w-[72px] group cursor-pointer"
             >
               <div
-                className={`p-[2.5px] rounded-full transition-transform group-hover:scale-[1.03] active:scale-95 ${
+                className={`p-[3px] rounded-full transition-transform group-hover:scale-[1.05] active:scale-95 ${
                   group.hasUnviewed
-                    ? 'bg-gradient-to-tr from-[#F9632B] via-[#FF7A45] to-[#2553FF]'
-                    : 'bg-slate-300/80 dark:bg-slate-700'
+                    ? 'campus-brand-gradient shadow-sm shadow-indigo-500/25'
+                    : 'bg-slate-200 dark:bg-slate-700/80'
                 }`}
               >
-                <div className="p-[2px] rounded-full bg-white dark:bg-[#121722]">
+                <div className="p-[2.5px] rounded-full bg-white dark:bg-[#101522]">
                   <Avatar src={group.authorAvatarUrl} name={group.authorDisplayName} size="lg" />
                 </div>
               </div>
               <span
                 className={`text-[11px] truncate w-full text-center ${
                   group.hasUnviewed
-                    ? 'font-semibold text-[#121417] dark:text-white'
+                    ? 'font-semibold text-[#0F172A] dark:text-white'
                     : 'font-medium text-slate-500 dark:text-slate-400'
                 }`}
               >
@@ -221,13 +221,13 @@ export function StoriesBar({
             <button
               type="button"
               onClick={() => setComposerOpen(true)}
-              className="flex-1 min-w-[180px] self-center px-3.5 py-2.5 rounded-2xl border border-dashed border-slate-900/12 dark:border-white/12 bg-[#F7F6F2] dark:bg-[#0D111A] text-left hover:border-[#F9632B]/50 transition-colors cursor-pointer"
+              className="flex-1 min-w-[190px] self-center px-4 py-3 rounded-2xl border border-dashed border-indigo-500/25 dark:border-indigo-400/25 bg-indigo-50/50 dark:bg-indigo-500/[0.08] text-left hover:border-indigo-500/50 transition-colors cursor-pointer"
             >
-              <p className="text-xs font-semibold text-[#121417] dark:text-white">
-                Share a 24h campus story
+              <p className="text-xs font-bold text-[#0F172A] dark:text-white">
+                Drop a 24h campus story
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Post a quick photo or short video clip from around campus.
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                Share a photo or short clip from lectures, coffee runs, or club nights.
               </p>
             </button>
           )}

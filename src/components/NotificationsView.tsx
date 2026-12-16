@@ -208,23 +208,23 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
     <div className="space-y-4 animate-campus-fade">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#121417] dark:text-white tracking-tight">
+          <h1 className="font-display text-2xl sm:text-[30px] font-bold text-[#0F172A] dark:text-white tracking-tight leading-tight">
             Notifications
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Live updates for @mentions, followers, reactions, stories, quests, comments, and messages.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center p-1 bg-[#EAE7DF] dark:bg-[#121722] rounded-2xl">
+          <div className="flex items-center p-1 bg-[#EEF1F7] dark:bg-[#101522] rounded-2xl border border-slate-900/[0.05] dark:border-white/[0.07]">
             <button
               type="button"
               onClick={() => setFilter('all')}
               className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
                 filter === 'all'
-                  ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               All
@@ -234,8 +234,8 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
               onClick={() => setFilter('unread')}
               className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-xl tabular-nums transition-all cursor-pointer ${
                 filter === 'unread'
-                  ? 'bg-white dark:bg-[#1E2636] text-[#121417] dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
               Unread ({unreadIds.length})
@@ -246,9 +246,9 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
             <button
               type="button"
               onClick={() => markAllNotificationsRead(unreadIds)}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-white dark:bg-[#121722] hover:bg-slate-50 dark:hover:bg-slate-800/60 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522] hover:bg-slate-50 dark:hover:bg-white/5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <CheckCheck className="w-3.5 h-3.5" />
+              <CheckCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>Mark all read</span>
             </button>
           )}
@@ -256,19 +256,19 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
       </div>
 
       {/* Background Web Push Status & Controls Card */}
-      <div className="campus-card rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="campus-card rounded-[26px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
           <div
             className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
               isFullySynced
                 ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                : 'bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF]'
+                : 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-400'
             }`}
           >
             {isFullySynced ? <ShieldCheck className="w-5 h-5" /> : <BellRing className="w-4 h-4" />}
           </div>
           <div className="min-w-0 space-y-0.5">
-            <p className="text-sm font-semibold text-[#121417] dark:text-white">
+            <p className="text-sm font-semibold text-[#0F172A] dark:text-white">
               {isFullySynced
                 ? `Background push active (${pushDiag?.serverSync.totalDevices || 1} device${(pushDiag?.serverSync.totalDevices || 1) === 1 ? '' : 's'})`
                 : showBlockedState
@@ -310,9 +310,9 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
               type="button"
               disabled={testingPush}
               onClick={() => void handleSendTest()}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#161D2F] hover:border-indigo-400/50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <Send className="w-3.5 h-3.5" />
+              <Send className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>{testingPush ? 'Sending...' : 'Send test push'}</span>
             </button>
           )}
@@ -378,9 +378,9 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
       </div>
 
       {visible.length === 0 ? (
-        <div className="campus-card rounded-3xl p-10 text-center space-y-2">
-          <Bell className="w-6 h-6 text-slate-400 mx-auto" />
-          <p className="text-sm font-semibold text-[#121417] dark:text-white">
+        <div className="campus-card rounded-[26px] p-10 text-center space-y-2">
+          <Bell className="w-6 h-6 text-indigo-400 mx-auto" />
+          <p className="font-display text-base font-bold text-[#0F172A] dark:text-white">
             {filter === 'unread' ? 'All caught up!' : 'No notifications yet'}
           </p>
           <p className="text-xs text-slate-500">
@@ -388,7 +388,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
           </p>
         </div>
       ) : (
-        <div className="campus-card rounded-3xl divide-y divide-[#ECEAE3] dark:divide-[#1E2433] overflow-hidden">
+        <div className="campus-card rounded-[26px] divide-y divide-slate-900/[0.05] dark:divide-white/[0.06] overflow-hidden">
           {visible.map((n) => (
             <button
               key={n.id}
@@ -397,8 +397,8 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 if (!n.isRead) void markNotificationRead(n.id);
                 onNavigateTarget(n);
               }}
-              className={`w-full px-5 py-4 text-left flex items-start gap-3.5 transition-colors hover:bg-[#F7F6F2] dark:hover:bg-[#171E2C] cursor-pointer ${
-                !n.isRead ? 'bg-[#EEF2FF]/60 dark:bg-[#1A2542]/45' : ''
+              className={`w-full px-5 py-4 text-left flex items-start gap-3.5 transition-colors hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E] cursor-pointer ${
+                !n.isRead ? 'bg-indigo-50/55 dark:bg-indigo-500/[0.09]' : ''
               }`}
             >
               <div className="relative shrink-0">
@@ -406,7 +406,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 {n.type === 'mention' && (
                   <span
                     aria-hidden="true"
-                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#2553FF] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#121722]"
+                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
                   >
                     <AtSign className="w-3 h-3" />
                   </span>
@@ -414,10 +414,10 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-[#121417] dark:text-slate-100 truncate">
+                  <p className="text-sm font-semibold text-[#0F172A] dark:text-slate-100 truncate">
                     {n.title}
                   </p>
-                  <span className="text-[11px] text-slate-400 shrink-0">
+                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
                     {formatRelativeTime(n.createdAt)}
                   </span>
                 </div>
@@ -426,7 +426,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 </p>
               </div>
               {!n.isRead && (
-                <span className="text-[11px] font-semibold text-[#2553FF] dark:text-[#6E92FF] shrink-0 mt-0.5">
+                <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5">
                   New
                 </span>
               )}

@@ -884,7 +884,7 @@ export function MessagesView({
         <div className="p-4 border-b border-slate-900/[0.06] dark:border-white/[0.07] space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h1 className="font-display text-lg font-bold text-[#121417] dark:text-white leading-tight">
+              <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white leading-tight">
                 Messages
               </h1>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -899,15 +899,15 @@ export function MessagesView({
                 onClick={() => void openCreateGroupModal()}
                 title="Create a group chat"
                 aria-label="Create group chat"
-                className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#F3F1EA] dark:bg-[#1A2233] hover:bg-[#E9E5DA] dark:hover:bg-[#232D43] text-[#121417] dark:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#EEF1F7] dark:bg-[#171E30] hover:bg-[#E2E8F0] dark:hover:bg-[#1F2940] text-[#0F172A] dark:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Users className="w-3.5 h-3.5 text-[#F9632B]" />
+                <Users className="w-3.5 h-3.5 text-[#FF5C35]" />
                 <span>Group</span>
               </button>
               <button
                 type="button"
                 onClick={() => void openNewChatModal()}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <MessageSquarePlus className="w-4 h-4" />
                 <span>New</span>
@@ -916,13 +916,13 @@ export function MessagesView({
           </div>
 
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search chats, groups, or classmates..."
-              className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-[16px] sm:text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F7F6F2] dark:bg-[#0B0E14] text-[#121417] dark:text-white focus:outline-none focus:border-[#2553FF]"
+              className="w-full min-h-[40px] pl-9.5 pr-3 py-1.5 text-[16px] sm:text-xs rounded-xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-[#F5F7FB] dark:bg-[#0B0F1A] text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
             />
           </div>
 
@@ -930,10 +930,10 @@ export function MessagesView({
             <button
               type="button"
               onClick={() => setInboxFilter('all')}
-              className={`min-h-[30px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 inboxFilter === 'all'
-                  ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417]'
-                  : 'bg-[#F3F1EA] dark:bg-[#192130] text-slate-600 dark:text-slate-300'
+                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
+                  : 'bg-[#EEF1F7] dark:bg-[#171E30] text-slate-600 dark:text-slate-300'
               }`}
             >
               All
@@ -941,15 +941,15 @@ export function MessagesView({
             <button
               type="button"
               onClick={() => setInboxFilter('unread')}
-              className={`min-h-[30px] px-3 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
                 inboxFilter === 'unread'
-                  ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417]'
-                  : 'bg-[#F3F1EA] dark:bg-[#192130] text-slate-600 dark:text-slate-300'
+                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
+                  : 'bg-[#EEF1F7] dark:bg-[#171E30] text-slate-600 dark:text-slate-300'
               }`}
             >
               <span>Unread</span>
               {unreadConvCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#F9632B] text-white text-[10px] leading-none tabular-nums">
+                <span className="px-1.5 py-0.5 rounded-full bg-[#FF5C35] text-white text-[10px] leading-none tabular-nums">
                   {unreadConvCount}
                 </span>
               )}
@@ -957,10 +957,10 @@ export function MessagesView({
             <button
               type="button"
               onClick={() => setInboxFilter('groups')}
-              className={`min-h-[30px] px-3 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
                 inboxFilter === 'groups'
-                  ? 'bg-[#121417] dark:bg-white text-white dark:text-[#121417]'
-                  : 'bg-[#F3F1EA] dark:bg-[#192130] text-slate-600 dark:text-slate-300'
+                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
+                  : 'bg-[#EEF1F7] dark:bg-[#171E30] text-slate-600 dark:text-slate-300'
               }`}
             >
               <Users className="w-3 h-3" />
@@ -1059,8 +1059,8 @@ export function MessagesView({
                   key={conv.id}
                   className={`group relative flex items-center transition-colors ${
                     isSelected
-                      ? 'bg-[#EEF2FF]/80 dark:bg-[#1A2542]/60'
-                      : 'hover:bg-[#F7F6F2] dark:hover:bg-[#171E2C]'
+                      ? 'bg-indigo-50/85 dark:bg-indigo-500/[0.12]'
+                      : 'hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E]'
                   }`}
                 >
                   <button
@@ -1111,14 +1111,14 @@ export function MessagesView({
 
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         {typingName ? (
-                          <p className="text-xs font-medium text-[#2553FF] dark:text-[#6E92FF] truncate">
+                          <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 truncate">
                             {isGroup ? `${typingName.split(' ')[0]} is typing...` : 'typing...'}
                           </p>
                         ) : (
                           <p
                             className={`text-xs truncate ${
                               unread > 0
-                                ? 'font-semibold text-[#121417] dark:text-white'
+                                ? 'font-semibold text-[#0F172A] dark:text-white'
                                 : 'text-slate-500 dark:text-slate-400'
                             }`}
                           >
@@ -1129,7 +1129,7 @@ export function MessagesView({
                         {unread > 0 && (
                           <span
                             className={`shrink-0 min-w-[20px] h-5 px-1.5 rounded-full text-white text-[11px] font-bold flex items-center justify-center tabular-nums ${
-                              isMuted ? 'bg-slate-400 dark:bg-slate-600' : 'bg-[#F9632B]'
+                              isMuted ? 'bg-slate-400 dark:bg-slate-600' : 'bg-[#FF5C35]'
                             }`}
                           >
                             {unread}
@@ -1173,17 +1173,17 @@ export function MessagesView({
 
       {/* Right Conversation Thread Column */}
       <section
-        className={`md:col-span-7 lg:col-span-8 flex flex-col min-h-0 min-w-0 bg-[#FAF9F5] dark:bg-[#0D121C] ${
+        className={`md:col-span-7 lg:col-span-8 flex flex-col min-h-0 min-w-0 bg-[#F6F8FC] dark:bg-[#090D16] ${
           activeConversationId ? 'flex' : 'hidden md:flex'
         }`}
       >
         {!activeConv ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
-            <div className="w-14 h-14 rounded-3xl bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF] flex items-center justify-center">
-              <MessageSquarePlus className="w-6 h-6" />
+            <div className="w-16 h-16 rounded-[24px] campus-brand-gradient text-white flex items-center justify-center shadow-lg shadow-indigo-500/25">
+              <MessageSquarePlus className="w-7 h-7" />
             </div>
             <div className="space-y-1">
-              <h2 className="font-display text-xl font-bold text-[#121417] dark:text-white">
+              <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
                 Campus Messages & Groups
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm leading-relaxed">
@@ -1195,16 +1195,16 @@ export function MessagesView({
               <button
                 type="button"
                 onClick={() => void openNewChatModal()}
-                className="min-h-[42px] px-5 py-2 rounded-xl campus-btn-primary text-xs font-semibold cursor-pointer"
+                className="min-h-[42px] px-5 py-2 rounded-2xl campus-btn-primary text-xs font-semibold cursor-pointer"
               >
                 New direct message
               </button>
               <button
                 type="button"
                 onClick={() => void openCreateGroupModal()}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-white dark:bg-[#161E2E] border border-slate-900/10 dark:border-white/12 hover:border-[#F9632B]/50 text-[#121417] dark:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[42px] px-4 py-2 rounded-2xl bg-white dark:bg-[#151C2E] border border-slate-900/10 dark:border-white/12 hover:border-[#FF5C35]/50 text-[#0F172A] dark:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Users className="w-4 h-4 text-[#F9632B]" />
+                <Users className="w-4 h-4 text-[#FF5C35]" />
                 <span>Create group</span>
               </button>
             </div>
@@ -1212,7 +1212,7 @@ export function MessagesView({
         ) : (
           <>
             {/* Thread Header */}
-            <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-slate-900/[0.08] dark:border-white/[0.08] bg-white/95 dark:bg-[#121722]/95 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-slate-900/[0.06] dark:border-white/[0.08] bg-white/92 dark:bg-[#101522]/92 backdrop-blur-xl flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <button
                   type="button"
@@ -1694,8 +1694,8 @@ export function MessagesView({
                                     msg.isDeleted
                                       ? 'bg-transparent border border-dashed border-slate-300 dark:border-slate-700 text-slate-400 italic'
                                       : isMine
-                                        ? 'bg-[#2553FF] dark:bg-[#2E5CFF] text-white shadow-xs'
-                                        : 'bg-white dark:bg-[#192131] text-[#121417] dark:text-slate-100 border border-slate-900/[0.07] dark:border-white/[0.07]'
+                                        ? 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/20'
+                                        : 'bg-white dark:bg-[#161D2F] text-[#0F172A] dark:text-slate-100 border border-slate-900/[0.06] dark:border-white/[0.08] shadow-xs'
                                   }`}
                                 >
                                   {msg.isDeleted ? (
@@ -1712,8 +1712,8 @@ export function MessagesView({
                                           }}
                                           className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs border-l-2 transition-opacity hover:opacity-90 cursor-pointer ${
                                             isMine
-                                              ? 'bg-black/18 border-white/75 text-white/90'
-                                              : 'bg-[#F5F3EC] dark:bg-[#111723] border-[#F9632B] text-slate-600 dark:text-slate-300'
+                                              ? 'bg-black/20 border-white/80 text-white/95'
+                                              : 'bg-[#F5F7FB] dark:bg-[#0D1322] border-[#FF5C35] text-slate-600 dark:text-slate-300'
                                           }`}
                                         >
                                           {msg.replyToSenderName && (
@@ -2048,14 +2048,14 @@ export function MessagesView({
             {/* Mobile Keyboard-Safe Message Composer */}
             <form
               onSubmit={handleSend}
-              className="px-3 sm:px-4 pt-2.5 pb-3 border-t border-slate-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-[#121722] shrink-0 space-y-2"
+              className="px-3 sm:px-4 pt-2.5 pb-3 border-t border-slate-900/[0.06] dark:border-white/[0.08] bg-white/95 dark:bg-[#101522]/95 backdrop-blur-xl shrink-0 space-y-2"
               style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }}
             >
               {/* Reply Banner Preview */}
               {replyTo && (
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F7F6F2] dark:bg-[#182030] border-l-2 border-[#F9632B]">
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F5F7FB] dark:bg-[#161D2F] border-l-2 border-[#FF5C35]">
                   <div className="min-w-0">
-                    <p className="text-[11px] font-semibold text-[#F9632B] truncate">
+                    <p className="text-[11px] font-semibold text-[#FF5C35] truncate">
                       Replying to {replyTo.senderName}
                     </p>
                     <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
@@ -2223,7 +2223,7 @@ export function MessagesView({
                         ? 'Message the group... (type @ to mention)'
                         : 'Write a message... (type @ to mention)'
                     }
-                    className="w-full min-h-[42px] max-h-[116px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F7F6F2] dark:bg-[#0B0E14] text-[#121417] dark:text-white resize-none focus:outline-none focus:border-[#2553FF]"
+                    className="w-full min-h-[42px] max-h-[116px] px-4 py-2.5 text-[16px] sm:text-sm rounded-2xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] text-[#0F172A] dark:text-white resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all"
                   />
                   <MentionAutocomplete
                     range={msgMention.range}

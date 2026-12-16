@@ -140,9 +140,9 @@ export function ProfileView({
 
   if (loading || !viewedProfile) {
     return (
-      <div className="bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 animate-pulse space-y-4">
-        <div className="h-32 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-        <div className="h-6 w-48 bg-slate-200 dark:bg-slate-800 rounded" />
+      <div className="campus-card rounded-[28px] p-6 space-y-4">
+        <div className="h-36 campus-skeleton rounded-2xl" />
+        <div className="h-6 w-48 campus-skeleton rounded-lg" />
       </div>
     );
   }
@@ -220,9 +220,9 @@ export function ProfileView({
 
   return (
     <div className="space-y-5">
-      <section className="campus-card rounded-3xl overflow-hidden">
+      <section className="campus-card rounded-[28px] overflow-hidden">
         {/* Cover Banner */}
-        <div className="h-40 sm:h-52 w-full bg-gradient-to-br from-[#2553FF] via-[#1C3FB8] to-[#0E162B] relative overflow-hidden">
+        <div className="h-40 sm:h-52 w-full campus-brand-gradient relative overflow-hidden">
           {isSafeUrl(viewedProfile.coverUrl) ? (
             <img
               src={viewedProfile.coverUrl}
@@ -231,18 +231,18 @@ export function ProfileView({
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.22),transparent_55%)]" />
+            <div className="w-full h-full bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.28),transparent_55%),radial-gradient(circle_at_bottom_left,rgba(15,23,42,0.35),transparent_55%)]" />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none" />
         </div>
 
         <div className="px-5 sm:px-6 pb-6">
-          <div className="flex flex-wrap items-end justify-between gap-3 -mt-10 relative z-10">
+          <div className="flex flex-wrap items-end justify-between gap-3 -mt-11 relative z-10">
             <Avatar
               src={viewedProfile.avatarUrl}
               name={viewedProfile.displayName}
               size="xl"
-              className="ring-4 ring-white dark:ring-[#121722] shadow-md"
+              className="ring-4 ring-white dark:ring-[#101522] shadow-xl"
             />
 
             <div className="flex items-center gap-2 pt-12 sm:pt-0">
@@ -390,12 +390,12 @@ export function ProfileView({
             {questStats && (questStats.totalXp > 0 || questStats.badges.length > 0) && (
               <div className="mt-3 pt-3 border-t border-slate-900/[0.07] dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums">
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#F9632B]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#FF5C35]">
                     <Award className="w-3.5 h-3.5" />
                     Quest Level {questStats.level}
                   </span>
                   <span className="text-slate-400">·</span>
-                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                  <span className="font-mono font-semibold text-[#0F172A] dark:text-white">
                     {questStats.totalXp} XP
                   </span>
                   <span className="text-slate-400">·</span>
@@ -417,14 +417,14 @@ export function ProfileView({
 
       {/* Profile Tabs */}
       {isOwn && (
-        <div className="flex items-center gap-1 p-1 bg-[#EAE7DF] dark:bg-[#121722] rounded-2xl w-fit border border-slate-900/[0.05] dark:border-white/[0.06]">
+        <div className="flex items-center gap-1 p-1 bg-[#EEF1F7] dark:bg-[#101522] rounded-2xl w-fit border border-slate-900/[0.05] dark:border-white/[0.07]">
           <button
             type="button"
             onClick={() => setActiveTab('posts')}
-            className={`min-h-[36px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               activeTab === 'posts'
-                ? 'bg-white dark:bg-[#1C2536] text-[#121417] dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
             Posts
@@ -432,10 +432,10 @@ export function ProfileView({
           <button
             type="button"
             onClick={() => setActiveTab('bookmarks')}
-            className={`min-h-[36px] px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
               activeTab === 'bookmarks'
-                ? 'bg-white dark:bg-[#1C2536] text-[#121417] dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
             <Bookmark className="w-3.5 h-3.5" />

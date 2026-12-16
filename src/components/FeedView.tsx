@@ -133,13 +133,13 @@ export function FeedView({
 
   return (
     <div className="space-y-5">
-      {/* Editorial Campus Greeting Header */}
-      <div className="flex items-end justify-between gap-4 pb-1 border-b border-slate-900/[0.08] dark:border-white/[0.08]">
-        <div className="pb-3 min-w-0">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+      {/* Lively Editorial Campus Greeting Header */}
+      <div className="flex items-end justify-between gap-4 pt-1 pb-2">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 truncate">
             {[profile?.college, profile?.department].filter(Boolean).join(' · ') || 'Campus Commons'}
           </p>
-          <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-[-0.028em] text-[#121417] dark:text-white leading-tight truncate">
+          <h1 className="font-display text-2xl sm:text-[30px] font-bold tracking-[-0.03em] text-[#0F172A] dark:text-white leading-tight truncate mt-0.5">
             {getTimeGreeting()}, {firstName}
           </h1>
         </div>
@@ -148,17 +148,17 @@ export function FeedView({
           type="button"
           onClick={handleRefresh}
           aria-label="Refresh feed"
-          className="mb-2.5 min-h-[40px] min-w-[40px] sm:px-3 rounded-xl border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#121722] hover:border-[#2553FF]/40 text-slate-600 dark:text-slate-300 inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors active:scale-95 shrink-0 cursor-pointer"
+          className="min-h-[40px] min-w-[40px] sm:px-3.5 rounded-2xl campus-glass hover:border-indigo-500/40 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 shrink-0 cursor-pointer"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-[#2553FF]' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-indigo-600 dark:text-indigo-400' : ''}`} />
           <span className="hidden sm:inline">Refresh</span>
         </button>
       </div>
 
       {/* Deep-linked post indicator banner */}
       {highlightedPostId && (
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-[#2553FF]/[0.07] dark:bg-[#4B74FF]/12 border border-[#2553FF]/20 dark:border-[#4B74FF]/25 text-xs">
-          <span className="font-medium text-[#121417] dark:text-slate-100">
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-500/25 text-xs">
+          <span className="font-medium text-[#0F172A] dark:text-slate-100">
             Showing highlighted {highlightedCommentId ? 'mention in comments' : 'post'}
           </span>
           {onClearHighlight && (
@@ -166,7 +166,7 @@ export function FeedView({
               type="button"
               onClick={onClearHighlight}
               aria-label="Dismiss highlight"
-              className="inline-flex items-center gap-1 font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               <span>Dismiss</span>
@@ -183,8 +183,8 @@ export function FeedView({
         onInitialStoryHandled={onInitialStoryHandled}
       />
 
-      {/* Scrollable Touch-Friendly Segmented Feed Switcher */}
-      <div className="flex items-center gap-1 p-1 bg-[#EAE7DF] dark:bg-[#121722] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.07] overflow-x-auto no-scrollbar">
+      {/* Crisp Segmented Feed Switcher */}
+      <div className="flex items-center gap-1 p-1.5 bg-white/75 dark:bg-[#101522]/85 backdrop-blur-md rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08] shadow-xs overflow-x-auto no-scrollbar">
         {(
           [
             { id: 'for_you', label: 'For You' },
@@ -197,15 +197,15 @@ export function FeedView({
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`flex-1 min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               tab === item.id
-                ? 'bg-white dark:bg-[#1C2536] text-[#121417] dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-[#121417] dark:hover:text-white'
+                ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
             {item.label}
             {item.id === 'saved' && bookmarkedPostIds.size > 0 && (
-              <span className="ml-1.5 font-mono text-[10px] opacity-70 tabular-nums">
+              <span className="ml-1.5 font-mono text-[10px] opacity-75 tabular-nums">
                 {bookmarkedPostIds.size}
               </span>
             )}
@@ -225,7 +225,7 @@ export function FeedView({
       {loading ? (
         <div className="space-y-4" aria-busy="true" aria-label="Loading campus posts">
           {[1, 2, 3].map((n) => (
-            <div key={n} className="campus-card rounded-3xl p-5 space-y-4">
+            <div key={n} className="campus-card rounded-[26px] p-5 space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full campus-skeleton shrink-0" />
                 <div className="space-y-2 flex-1">
@@ -247,8 +247,8 @@ export function FeedView({
           ))}
         </div>
       ) : filteredPosts.length === 0 ? (
-        <div className="campus-card rounded-3xl p-8 sm:p-10 text-center space-y-2.5">
-          <h3 className="font-display text-xl font-bold text-[#121417] dark:text-white">
+        <div className="campus-card rounded-[26px] p-8 sm:p-10 text-center space-y-2.5">
+          <h3 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
             {tab === 'saved'
               ? 'No saved posts yet'
               : tab === 'following'
