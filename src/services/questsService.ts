@@ -1,5 +1,6 @@
 import { formatSupabaseError, supabase } from '../lib/supabase';
 import {
+  cleanupMediaPathsAfterDbChange,
   createNotification,
   createPost,
   fetchLiveProfileSnapshots,
@@ -308,6 +309,12 @@ export async function submitQuestWork(params: {
   fileUrl?: string;
   fileName?: string;
 }): Promise<{ submissionId: string; status: string }> {
+  const { data: prevSub } = await supabase
+    .from('quest_submissions')
+    .select('media_url, file_url')
+    .eq('quest_id', params.questId)
+    .maybeSingle();
+
   const { data, error } = await supabase.rpc('submit_quest_work', {
     p_quest_id: params.questId,
     p_summary: params.summary,
@@ -317,6 +324,18 @@ export async function submitQuestWork(params: {
     p_file_name: params.fileName || '',
   });
   if (error) throw new Error(formatSupabaseError(error));
+
+  const replacedUrls: string[] = [];
+  if (prevSub?.media_url && prevSub.media_url !== (params.mediaUrl || '')) {
+    replacedUrls.push(String(prevSub.media_url));
+  }
+  if (prevSub?.file_url && prevSub.file_url !== (params.fileUrl || '')) {
+    replacedUrls.push(String(prevSub.file_url));
+  }
+  if (replacedUrls.length > 0) {
+    void cleanupMediaPathsAfterDbChange(replacedUrls);
+  }
+
   return data as { submissionId: string; status: string };
 }
 
@@ -766,6 +785,37 @@ export async function adminToggleQuestFeatured(
 }
 
 export async function adminDeleteQuest(questId: string): Promise<void> {
-  const { error } = await supabase.from('quests').delete().eq('id', questId);
-  if (error) throw new Error(formatSupabaseError(error));
+  const { data, error } = await supabase.rpc('delete_quest_permanently', {
+    p_quest_id: questId,
+  });
+
+  if (!error) {
+    const queuedPaths = Array.isArray((data as { queuedPaths?: unknown[] })?.queuedPaths)
+      ? ((data as { queuedPaths: unknown[] }).queuedPaths.map(String))
+      : [];
+    if (queuedPaths.length > 0) {
+      void cleanupMediaPathsAfterDbChange(queuedPaths);
+    }
+    return;
+  }
+
+  const msg = formatSupabaseError(error);
+  if (!msg.toLowerCase().includes('delete_quest_permanently') && !msg.toLowerCase().includes('pgrst202')) {
+    throw new Error(msg);
+  }
+
+  const { data: subs } = await supabase
+    .from('quest_submissions')
+    .select('media_url, file_url')
+    .eq('quest_id', questId);
+
+  const { error: delErr } = await supabase.from('quests').delete().eq('id', questId);
+  if (delErr) throw new Error(formatSupabaseError(delErr));
+
+  const urls = (subs || [])
+    .flatMap((s) => [s.media_url, s.file_url])
+    .filter((u): u is string => Boolean(u));
+  if (urls.length > 0) {
+    void cleanupMediaPathsAfterDbChange(urls);
+  }
 }

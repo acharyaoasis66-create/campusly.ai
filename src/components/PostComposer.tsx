@@ -3,7 +3,7 @@ import { BarChart3, Image as ImageIcon, Link2, Plus, Send, Upload, X } from 'luc
 import { useAuth } from '../contexts/AuthContext';
 import { useMentionInput } from '../hooks/useMentionInput';
 import { isSafeUrl } from '../lib/constants';
-import { createPost, uploadMediaFile } from '../services/campuslyService';
+import { cleanupDiscardedMediaUrl, createPost, uploadMediaFile } from '../services/campuslyService';
 import type { FeedScope, Post, PostType } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { MentionAutocomplete } from './MentionAutocomplete';
@@ -190,7 +190,10 @@ export function PostComposer({
                   <img src={url} alt={`Attachment ${idx + 1}`} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                   <button
                     type="button"
-                    onClick={() => setImageUrls((prev) => prev.filter((_, i) => i !== idx))}
+                    onClick={() => {
+                      setImageUrls((prev) => prev.filter((_, i) => i !== idx));
+                      void cleanupDiscardedMediaUrl(url);
+                    }}
                     aria-label="Remove image"
                     className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center"
                   >

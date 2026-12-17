@@ -8,6 +8,7 @@ import {
 } from '../lib/supabase';
 import { getPendingInviteToken } from '../lib/groupInvites';
 import {
+  cleanupMediaPathsAfterDbChange,
   mapPrivateSettings,
   mapProfile,
   propagateOwnProfileIdentity,
@@ -432,6 +433,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const updateOwnProfile = async (updates: Partial<UserProfile>) => {
     if (!authUser) throw new Error('Not signed in');
     const uid = authUser.id;
+    const prevAvatarUrl = profile?.avatarUrl || '';
+    const prevCoverUrl = profile?.coverUrl || '';
 
     const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (updates.displayName !== undefined) payload.display_name = updates.displayName.trim().slice(0, 80);
@@ -471,6 +474,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (data) {
       const mapped = mapProfile(data);
       setProfile(mapped);
+
+      const replacedUrls: string[] = [];
+      if (prevAvatarUrl && mapped.avatarUrl !== prevAvatarUrl) {
+        replacedUrls.push(prevAvatarUrl);
+      }
+      if (prevCoverUrl && mapped.coverUrl !== prevCoverUrl) {
+        replacedUrls.push(prevCoverUrl);
+      }
+      if (replacedUrls.length > 0) {
+        void cleanupMediaPathsAfterDbChange(replacedUrls);
+      }
+
       if (
         updates.avatarUrl !== undefined ||
         updates.displayName !== undefined ||
@@ -532,11 +547,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const deleteAccount = async () => {
     if (!authUser) throw new Error('Not signed in');
-    const { error } = await supabase.rpc('delete_own_account');
-    if (error) {
-      throw new Error(formatSupabaseError(error, 'Unable to delete account.'));
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    let deletedViaEdge = false;
+    if (session?.access_token) {
+      const { error: fnErr } = await supabase.functions.invoke('storage-cleanup', {
+        body: { action: 'delete_account_and_media' },
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+
+      if (!fnErr) {
+        deletedViaEdge = true;
+      } else {
+        const errObj = fnErr as { name?: string; message?: string; context?: Response };
+        const isUnreachableOrMissing =
+          errObj.name === 'FunctionsFetchError' ||
+          errObj.context?.status === 404 ||
+          (errObj.message || '').toLowerCase().includes('failed to send a request');
+
+        if (!isUnreachableOrMissing && errObj.name === 'FunctionsHttpError' && errObj.context) {
+          let serverMsg = '';
+          try {
+            const parsed = (await errObj.context.json()) as { error?: string };
+            serverMsg = parsed?.error || '';
+          } catch {
+            serverMsg = '';
+          }
+          if (serverMsg) {
+            throw new Error(serverMsg);
+          }
+        }
+      }
     }
-    await supabase.auth.signOut();
+
+    if (!deletedViaEdge) {
+      const { error: prepErr } = await supabase.rpc('prepare_and_delete_own_account');
+      if (prepErr) {
+        const msg = formatSupabaseError(prepErr, 'Unable to delete account.');
+        if (msg.toLowerCase().includes('prepare_and_delete_own_account') || msg.toLowerCase().includes('pgrst202')) {
+          const { error } = await supabase.rpc('delete_own_account');
+          if (error) {
+            throw new Error(formatSupabaseError(error, 'Unable to delete account.'));
+          }
+        } else {
+          throw new Error(msg);
+        }
+      }
+    }
+
+    await supabase.auth.signOut().catch(() => {});
   };
 
   const optimisticToggleBookmark = (postId: string) => {

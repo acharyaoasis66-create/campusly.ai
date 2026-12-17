@@ -880,6 +880,106 @@ export async function uploadAttachmentFile(
   };
 }
 
+export function extractStoragePathFromUrl(rawUrl: string): string | null {
+  const cleaned = String(rawUrl || '')
+    .trim()
+    .split('?')[0]
+    .split('#')[0];
+  if (!cleaned) return null;
+
+  let extracted: string | null = null;
+  if (/^https?:\/\//i.test(cleaned)) {
+    const markers = [
+      `/storage/v1/object/public/${MEDIA_BUCKET}/`,
+      `/storage/v1/object/sign/${MEDIA_BUCKET}/`,
+      `/storage/v1/object/authenticated/${MEDIA_BUCKET}/`,
+      `/storage/v1/object/${MEDIA_BUCKET}/`,
+    ];
+    const lower = cleaned.toLowerCase();
+    for (const marker of markers) {
+      const idx = lower.indexOf(marker);
+      if (idx >= 0) {
+        extracted = cleaned.slice(idx + marker.length);
+        break;
+      }
+    }
+    if (!extracted) return null;
+  } else {
+    extracted = cleaned.startsWith(`${MEDIA_BUCKET}/`)
+      ? cleaned.slice(`${MEDIA_BUCKET}/`.length)
+      : cleaned;
+  }
+
+  try {
+    extracted = decodeURIComponent(extracted);
+  } catch {
+    extracted = extracted.replace(/%2F/gi, '/').replace(/%20/g, ' ');
+  }
+
+  const normalized = extracted.replace(/^\/+/, '');
+  if (
+    !normalized ||
+    normalized.includes('..') ||
+    normalized.includes('\\') ||
+    !normalized.includes('/')
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+export async function cleanupMediaPathsAfterDbChange(
+  urlsOrPaths: Array<string | null | undefined>,
+): Promise<void> {
+  const paths = Array.from(
+    new Set(
+      urlsOrPaths
+        .map((item) => extractStoragePathFromUrl(String(item || '')))
+        .filter((p): p is string => Boolean(p)),
+    ),
+  );
+  if (paths.length === 0) return;
+
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    const headers: Record<string, string> = {};
+    if (session?.access_token) {
+      headers.Authorization = `Bearer ${session.access_token}`;
+    } else {
+      return;
+    }
+
+    await supabase.functions.invoke('storage-cleanup', {
+      body: { action: 'process_paths', paths },
+      headers,
+    });
+  } catch {
+    // Database triggers have already persisted paths in storage_deletion_queue for retry
+  }
+}
+
+export async function cleanupDiscardedMediaUrl(url: string): Promise<void> {
+  const path = extractStoragePathFromUrl(url);
+  if (!path) return;
+  try {
+    const { data, error } = await supabase.rpc('request_discarded_media_cleanup', {
+      p_urls: [url],
+    });
+    if (!error) {
+      const queuedPaths = Array.isArray((data as { queuedPaths?: unknown[] })?.queuedPaths)
+        ? ((data as { queuedPaths: unknown[] }).queuedPaths.map(String))
+        : [path];
+      await cleanupMediaPathsAfterDbChange(queuedPaths);
+    }
+  } catch {
+    // Non-fatal; unposted uploads are rejected if not owner or still referenced
+  }
+}
+
+
 // ============================================================================
 // Notifications
 // ============================================================================
@@ -1241,8 +1341,39 @@ export async function updatePostContent(
 }
 
 export async function deletePost(postId: string): Promise<void> {
-  const { error } = await supabase.from('posts').delete().eq('id', postId);
-  if (error) throw new Error(formatSupabaseError(error, 'Unable to delete post.'));
+  const { data, error } = await supabase.rpc('delete_post_permanently', {
+    p_post_id: postId,
+  });
+
+  if (!error) {
+    const queuedPaths = Array.isArray((data as { queuedPaths?: unknown[] })?.queuedPaths)
+      ? ((data as { queuedPaths: unknown[] }).queuedPaths.map(String))
+      : [];
+    if (queuedPaths.length > 0) {
+      void cleanupMediaPathsAfterDbChange(queuedPaths);
+    }
+    return;
+  }
+
+  const msg = formatSupabaseError(error, 'Unable to delete post.');
+  if (!msg.toLowerCase().includes('delete_post_permanently') && !msg.toLowerCase().includes('pgrst202')) {
+    throw new Error(msg);
+  }
+
+  // Fallback if 20261217_complete_deletion_system.sql hasn't been applied yet
+  const { data: postRow } = await supabase
+    .from('posts')
+    .select('image_urls')
+    .eq('id', postId)
+    .maybeSingle();
+
+  const { error: delErr } = await supabase.from('posts').delete().eq('id', postId);
+  if (delErr) throw new Error(formatSupabaseError(delErr, 'Unable to delete post.'));
+
+  const urls = Array.isArray(postRow?.image_urls) ? (postRow.image_urls as string[]) : [];
+  if (urls.length > 0) {
+    void cleanupMediaPathsAfterDbChange(urls);
+  }
 }
 
 export async function fetchFeedPosts(options: {
@@ -1530,8 +1661,18 @@ export async function editComment(
 }
 
 export async function deleteComment(_postId: string, commentId: string): Promise<void> {
-  const { error } = await supabase.from('post_comments').delete().eq('id', commentId);
-  if (error) throw new Error(formatSupabaseError(error, 'Unable to delete comment.'));
+  const { error } = await supabase.rpc('delete_comment_permanently', {
+    p_comment_id: commentId,
+  });
+  if (!error) return;
+
+  const msg = formatSupabaseError(error, 'Unable to delete comment.');
+  if (!msg.toLowerCase().includes('delete_comment_permanently') && !msg.toLowerCase().includes('pgrst202')) {
+    throw new Error(msg);
+  }
+
+  const { error: delErr } = await supabase.from('post_comments').delete().eq('id', commentId);
+  if (delErr) throw new Error(formatSupabaseError(delErr, 'Unable to delete comment.'));
 }
 
 export async function fetchUserCommentLikes(
@@ -1806,6 +1947,11 @@ export async function updateGroupConversation(input: {
     throw new Error(formatSupabaseError(error, 'Unable to update group details.'));
   }
 
+  const oldGroupAvatar = input.conversation.groupAvatarUrl || '';
+  if (input.groupAvatarUrl !== undefined && oldGroupAvatar && oldGroupAvatar !== nextAvatar) {
+    void cleanupMediaPathsAfterDbChange([oldGroupAvatar]);
+  }
+
   if (newMembers.length > 0) {
     await Promise.all(
       newMembers.map((member) =>
@@ -1824,7 +1970,7 @@ export async function updateGroupConversation(input: {
 }
 
 export async function leaveGroupConversation(conversationId: string): Promise<void> {
-  const { error } = await supabase.rpc('leave_group_conversation', {
+  const { data, error } = await supabase.rpc('leave_group_conversation', {
     p_conversation_id: conversationId,
   });
   if (error) {
@@ -1835,6 +1981,13 @@ export async function leaveGroupConversation(conversationId: string): Promise<vo
       );
     }
     throw new Error(formatSupabaseError(error, 'Unable to leave group chat.'));
+  }
+
+  const queuedPaths = Array.isArray((data as { queuedPaths?: unknown[] })?.queuedPaths)
+    ? ((data as { queuedPaths: unknown[] }).queuedPaths.map(String))
+    : [];
+  if (queuedPaths.length > 0) {
+    void cleanupMediaPathsAfterDbChange(queuedPaths);
   }
 }
 
@@ -2080,8 +2233,38 @@ export async function editDirectMessage(
   if (error) throw new Error(formatSupabaseError(error, 'Unable to edit message.'));
 }
 
-export async function deleteDirectMessage(messageId: string): Promise<void> {
-  const { error } = await supabase
+export async function deleteDirectMessage(
+  messageId: string,
+  mode: 'everyone' | 'for_me' = 'everyone',
+): Promise<void> {
+  const { data, error } = await supabase.rpc('delete_direct_message_permanently', {
+    p_message_id: messageId,
+    p_mode: mode,
+  });
+
+  if (!error) {
+    const queuedPaths = Array.isArray((data as { queuedPaths?: unknown[] })?.queuedPaths)
+      ? ((data as { queuedPaths: unknown[] }).queuedPaths.map(String))
+      : [];
+    if (queuedPaths.length > 0) {
+      void cleanupMediaPathsAfterDbChange(queuedPaths);
+    }
+    return;
+  }
+
+  const msg = formatSupabaseError(error, 'Unable to delete message.');
+  if (!msg.toLowerCase().includes('delete_direct_message_permanently') && !msg.toLowerCase().includes('pgrst202')) {
+    throw new Error(msg);
+  }
+
+  // Fallback if 20261217_complete_deletion_system.sql hasn't been applied yet
+  const { data: msgRow } = await supabase
+    .from('direct_messages')
+    .select('image_url, file_url')
+    .eq('id', messageId)
+    .maybeSingle();
+
+  const { error: updErr } = await supabase
     .from('direct_messages')
     .update({
       text: '',
@@ -2092,12 +2275,17 @@ export async function deleteDirectMessage(messageId: string): Promise<void> {
       updated_at: new Date().toISOString(),
     })
     .eq('id', messageId);
-  if (error) {
-    // Fallback hard delete if soft-delete column isn't migrated yet
+
+  if (updErr) {
     const delRes = await supabase.from('direct_messages').delete().eq('id', messageId);
     if (delRes.error) {
       throw new Error(formatSupabaseError(delRes.error, 'Unable to delete message.'));
     }
+  }
+
+  const urls = [msgRow?.image_url, msgRow?.file_url].filter((u): u is string => Boolean(u));
+  if (urls.length > 0) {
+    void cleanupMediaPathsAfterDbChange(urls);
   }
 }
 
@@ -2322,6 +2510,39 @@ export async function updateCommunityMemberRole(
     .eq('community_id', communityId)
     .eq('user_id', userId);
   if (error) throw new Error(formatSupabaseError(error, 'Unable to update member role.'));
+}
+
+export async function deleteCommunity(communityId: string): Promise<void> {
+  const { data, error } = await supabase.rpc('delete_community_permanently', {
+    p_community_id: communityId,
+  });
+  if (!error) {
+    const queuedPaths = Array.isArray((data as { queuedPaths?: unknown[] })?.queuedPaths)
+      ? ((data as { queuedPaths: unknown[] }).queuedPaths.map(String))
+      : [];
+    if (queuedPaths.length > 0) {
+      void cleanupMediaPathsAfterDbChange(queuedPaths);
+    }
+    return;
+  }
+
+  const msg = formatSupabaseError(error, 'Unable to delete community.');
+  if (!msg.toLowerCase().includes('delete_community_permanently') && !msg.toLowerCase().includes('pgrst202')) {
+    throw new Error(msg);
+  }
+
+  const { data: commRow } = await supabase
+    .from('communities')
+    .select('cover_url')
+    .eq('id', communityId)
+    .maybeSingle();
+
+  const { error: delErr } = await supabase.from('communities').delete().eq('id', communityId);
+  if (delErr) throw new Error(formatSupabaseError(delErr, 'Unable to delete community.'));
+
+  if (commRow?.cover_url) {
+    void cleanupMediaPathsAfterDbChange([String(commRow.cover_url)]);
+  }
 }
 
 // ============================================================================
@@ -2954,8 +3175,37 @@ export async function createStory(input: {
 }
 
 export async function deleteStory(storyId: string): Promise<void> {
-  const { error } = await supabase.from('stories').delete().eq('id', storyId);
-  if (error) throw new Error(formatSupabaseError(error, 'Unable to delete story.'));
+  const { data, error } = await supabase.rpc('delete_story_permanently', {
+    p_story_id: storyId,
+  });
+
+  if (!error) {
+    const queuedPaths = Array.isArray((data as { queuedPaths?: unknown[] })?.queuedPaths)
+      ? ((data as { queuedPaths: unknown[] }).queuedPaths.map(String))
+      : [];
+    if (queuedPaths.length > 0) {
+      void cleanupMediaPathsAfterDbChange(queuedPaths);
+    }
+    return;
+  }
+
+  const msg = formatSupabaseError(error, 'Unable to delete story.');
+  if (!msg.toLowerCase().includes('delete_story_permanently') && !msg.toLowerCase().includes('pgrst202')) {
+    throw new Error(msg);
+  }
+
+  const { data: storyRow } = await supabase
+    .from('stories')
+    .select('media_url')
+    .eq('id', storyId)
+    .maybeSingle();
+
+  const { error: delErr } = await supabase.from('stories').delete().eq('id', storyId);
+  if (delErr) throw new Error(formatSupabaseError(delErr, 'Unable to delete story.'));
+
+  if (storyRow?.media_url) {
+    void cleanupMediaPathsAfterDbChange([String(storyRow.media_url)]);
+  }
 }
 
 export async function fetchUserViewedStoryIds(uid: string): Promise<Set<string>> {
@@ -3105,8 +3355,18 @@ export async function upsertCampusNote(input: {
 }
 
 export async function deleteCampusNote(authorId: string): Promise<void> {
-  const { error } = await supabase.from('notes').delete().eq('author_id', authorId);
-  if (error) throw new Error(formatSupabaseError(error, 'Unable to delete note.'));
+  const { error } = await supabase.rpc('delete_campus_note_permanently', {
+    p_author_id: authorId,
+  });
+  if (!error) return;
+
+  const msg = formatSupabaseError(error, 'Unable to delete note.');
+  if (!msg.toLowerCase().includes('delete_campus_note_permanently') && !msg.toLowerCase().includes('pgrst202')) {
+    throw new Error(msg);
+  }
+
+  const { error: delErr } = await supabase.from('notes').delete().eq('author_id', authorId);
+  if (delErr) throw new Error(formatSupabaseError(delErr, 'Unable to delete note.'));
 }
 
 export async function replyToNoteViaDM(

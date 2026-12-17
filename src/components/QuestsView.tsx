@@ -38,6 +38,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import { emitPipEvent } from '../lib/pipEvents';
 import {
+  cleanupDiscardedMediaUrl,
   fetchAllProfiles,
   uploadAttachmentFile,
   uploadMediaFile,
@@ -1570,58 +1571,70 @@ export function QuestsView({
                       accept="image/*"
                       className="hidden"
                       disabled={uploadingMedia}
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file || !profile) return;
-                        setUploadingMedia(true);
-                        try {
-                          const url = await uploadMediaFile(profile.uid, 'quests', file);
-                          setSubMediaUrl(url);
-                        } catch (err) {
-                          showToast('err', err instanceof Error ? err.message : 'Image upload failed.');
-                        } finally {
-                          setUploadingMedia(false);
-                        }
-                      }}
-                    />
-                  </label>
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file || !profile) return;
+                          setUploadingMedia(true);
+                          const prevMediaUrl = subMediaUrl;
+                          try {
+                            const url = await uploadMediaFile(profile.uid, 'quests', file);
+                            setSubMediaUrl(url);
+                            if (prevMediaUrl && prevMediaUrl !== url) {
+                              void cleanupDiscardedMediaUrl(prevMediaUrl);
+                            }
+                          } catch (err) {
+                            showToast('err', err instanceof Error ? err.message : 'Image upload failed.');
+                          } finally {
+                            setUploadingMedia(false);
+                          }
+                        }}
+                      />
+                    </label>
 
-                  <label className="cursor-pointer min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#141A26] hover:bg-slate-50 dark:hover:bg-[#1C2434] text-xs font-semibold inline-flex items-center gap-1.5">
-                    <FileUp className="w-4 h-4 text-slate-500" />
-                    <span>{uploadingFile ? 'Uploading...' : subFileName ? subFileName : 'Attach file (PDF/ZIP)'}</span>
-                    <input
-                      type="file"
-                      className="hidden"
-                      disabled={uploadingFile}
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file || !profile) return;
-                        setUploadingFile(true);
-                        try {
-                          const uploaded = await uploadAttachmentFile(profile.uid, file);
-                          setSubFileUrl(uploaded.url);
-                          setSubFileName(uploaded.name);
-                        } catch (err) {
-                          showToast('err', err instanceof Error ? err.message : 'File upload failed.');
-                        } finally {
-                          setUploadingFile(false);
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
+                    <label className="cursor-pointer min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#141A26] hover:bg-slate-50 dark:hover:bg-[#1C2434] text-xs font-semibold inline-flex items-center gap-1.5">
+                      <FileUp className="w-4 h-4 text-slate-500" />
+                      <span>{uploadingFile ? 'Uploading...' : subFileName ? subFileName : 'Attach file (PDF/ZIP)'}</span>
+                      <input
+                        type="file"
+                        className="hidden"
+                        disabled={uploadingFile}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file || !profile) return;
+                          setUploadingFile(true);
+                          const prevFileUrl = subFileUrl;
+                          try {
+                            const uploaded = await uploadAttachmentFile(profile.uid, file);
+                            setSubFileUrl(uploaded.url);
+                            setSubFileName(uploaded.name);
+                            if (prevFileUrl && prevFileUrl !== uploaded.url) {
+                              void cleanupDiscardedMediaUrl(prevFileUrl);
+                            }
+                          } catch (err) {
+                            showToast('err', err instanceof Error ? err.message : 'File upload failed.');
+                          } finally {
+                            setUploadingFile(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
 
-                {isSafeUrl(subMediaUrl) && (
-                  <div className="relative w-fit">
-                    <img
-                      src={subMediaUrl}
-                      alt="Quest proof preview"
-                      className="max-h-48 rounded-2xl border border-slate-900/10 dark:border-white/10 object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setSubMediaUrl('')}
-                      aria-label="Remove screenshot"
+                  {isSafeUrl(subMediaUrl) && (
+                    <div className="relative w-fit">
+                      <img
+                        src={subMediaUrl}
+                        alt="Quest proof preview"
+                        className="max-h-48 rounded-2xl border border-slate-900/10 dark:border-white/10 object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const removed = subMediaUrl;
+                          setSubMediaUrl('');
+                          if (removed) void cleanupDiscardedMediaUrl(removed);
+                        }}
+                        aria-label="Remove screenshot"
                       className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center"
                     >
                       <X className="w-3.5 h-3.5" />

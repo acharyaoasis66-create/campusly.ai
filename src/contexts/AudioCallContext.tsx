@@ -83,6 +83,26 @@ export interface StartCallInput {
 
 export type ScreenShareSource = 'none' | 'display' | 'canvas';
 
+export type CallCameraFilterId = 'none' | 'warm' | 'glow' | 'vivid' | 'cinema' | 'noir';
+
+export const CALL_CAMERA_FILTER_CSS: Record<CallCameraFilterId, string> = {
+  none: 'none',
+  warm: 'brightness(1.06) contrast(1.04) saturate(1.24) sepia(0.14)',
+  glow: 'brightness(1.1) contrast(0.95) saturate(1.12)',
+  vivid: 'brightness(1.04) contrast(1.1) saturate(1.36)',
+  cinema: 'brightness(0.96) contrast(1.15) saturate(0.84)',
+  noir: 'grayscale(1) contrast(1.18) brightness(1.04)',
+};
+
+export interface CallReactionBurst {
+  id: string;
+  emoji: string;
+  senderId: string;
+  senderName: string;
+  isSelf: boolean;
+  xPercent: number;
+}
+
 interface AudioCallContextValue {
   activeCall: ActiveCallView | null;
   localStream: MediaStream | null;
@@ -106,6 +126,8 @@ interface AudioCallContextValue {
   facingMode: CameraFacingMode;
   canSwitchCamera: boolean;
   isSwitchingCamera: boolean;
+  activeCameraFilter: CallCameraFilterId;
+  callReactions: CallReactionBurst[];
   isMinimized: boolean;
   elapsedSeconds: number;
   notice: CallNotice | null;
@@ -117,6 +139,9 @@ interface AudioCallContextValue {
   toggleMute: () => void;
   toggleCamera: () => Promise<void>;
   switchCamera: () => Promise<void>;
+  setCameraFilter: (filterId: CallCameraFilterId) => Promise<void>;
+  sendCallReaction: (emoji: string) => void;
+  upgradeToVideo: () => Promise<boolean>;
   startScreenShare: () => Promise<boolean>;
   startCustomScreenShare: (
     stream: MediaStream,
@@ -327,6 +352,8 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   const [facingMode, setFacingMode] = useState<CameraFacingMode>('user');
   const [canSwitchCamera, setCanSwitchCamera] = useState(false);
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
+  const [activeCameraFilter, setActiveCameraFilter] = useState<CallCameraFilterId>('none');
+  const [callReactions, setCallReactions] = useState<CallReactionBurst[]>([]);
   const [isMinimized, setMinimized] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [notice, setNotice] = useState<CallNotice | null>(null);
@@ -338,6 +365,12 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   const screenSenderRef = useRef<RTCRtpSender | null>(null);
   const screenTransceiverRef = useRef<RTCRtpTransceiver | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const rawVideoTrackRef = useRef<MediaStreamTrack | null>(null);
+  const filteredTrackRef = useRef<MediaStreamTrack | null>(null);
+  const filterVideoElRef = useRef<HTMLVideoElement | null>(null);
+  const filterCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const filterRafRef = useRef<number | null>(null);
+  const activeCameraFilterRef = useRef<CallCameraFilterId>('none');
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const localScreenStreamRef = useRef<MediaStream | null>(null);
   const remoteScreenStreamRef = useRef<MediaStream | null>(null);
@@ -349,6 +382,8 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   const pendingScreenRenegotiationRef = useRef(false);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeChannelsRef = useRef<Array<ReturnType<typeof supabase.channel>>>([]);
+  const fxChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const reactionTimeoutsRef = useRef<number[]>([]);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const processedSignalsRef = useRef<Set<string>>(new Set());
   const seenIncomingIdsRef = useRef<Set<string>>(new Set());
@@ -457,9 +492,197 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     [stopTones],
   );
 
+  const stopFilterPipeline = useCallback(() => {
+    if (filterRafRef.current !== null) {
+      window.cancelAnimationFrame(filterRafRef.current);
+      filterRafRef.current = null;
+    }
+    if (filteredTrackRef.current) {
+      try {
+        filteredTrackRef.current.stop();
+      } catch {
+        // ignore
+      }
+      if (localStreamRef.current) {
+        try {
+          localStreamRef.current.removeTrack(filteredTrackRef.current);
+        } catch {
+          // ignore
+        }
+      }
+      filteredTrackRef.current = null;
+    }
+    if (filterVideoElRef.current) {
+      try {
+        filterVideoElRef.current.pause();
+        filterVideoElRef.current.srcObject = null;
+      } catch {
+        // ignore
+      }
+      filterVideoElRef.current = null;
+    }
+    filterCanvasRef.current = null;
+  }, []);
+
+  const applyCameraFilterToTrack = useCallback(
+    async (filterId: CallCameraFilterId, rawTrack: MediaStreamTrack | null) => {
+      stopFilterPipeline();
+
+      const stream = localStreamRef.current;
+      if (!stream || !rawTrack || rawTrack.readyState !== 'live') {
+        return;
+      }
+
+      const replaceLocalVideoTrack = async (displayTrack: MediaStreamTrack) => {
+        for (const existing of [...stream.getVideoTracks()]) {
+          if (existing.id !== displayTrack.id) {
+            stream.removeTrack(existing);
+          }
+        }
+        if (!stream.getVideoTracks().some((t) => t.id === displayTrack.id)) {
+          stream.addTrack(displayTrack);
+        }
+
+        const sender =
+          videoSenderRef.current ??
+          pcRef.current?.getSenders().find((s) => s !== screenSenderRef.current && s.track?.kind === 'video') ??
+          null;
+        if (sender) {
+          videoSenderRef.current = sender;
+          try {
+            await sender.replaceTrack(displayTrack);
+          } catch (err) {
+            console.warn('Camera filter replaceTrack error:', err);
+          }
+        }
+        setLocalMediaVersion((v) => v + 1);
+      };
+
+      if (filterId === 'none') {
+        await replaceLocalVideoTrack(rawTrack);
+        return;
+      }
+
+      const supportsCanvasFilter =
+        typeof document !== 'undefined' &&
+        typeof HTMLCanvasElement !== 'undefined' &&
+        typeof HTMLCanvasElement.prototype.captureStream === 'function' &&
+        typeof CanvasRenderingContext2D !== 'undefined' &&
+        'filter' in CanvasRenderingContext2D.prototype;
+
+      if (!supportsCanvasFilter) {
+        // Fallback: keep raw track over WebRTC; local UI still previews filter cleanly via CSS
+        await replaceLocalVideoTrack(rawTrack);
+        return;
+      }
+
+      try {
+        const srcVideo = document.createElement('video');
+        srcVideo.muted = true;
+        srcVideo.playsInline = true;
+        srcVideo.autoplay = true;
+        srcVideo.srcObject = new MediaStream([rawTrack]);
+        await srcVideo.play().catch(() => {});
+
+        const canvas = document.createElement('canvas');
+        const settings = rawTrack.getSettings();
+        const rawW = srcVideo.videoWidth || settings.width || 1280;
+        const rawH = srcVideo.videoHeight || settings.height || 720;
+        const scale = Math.min(1, 960 / Math.max(rawW, rawH));
+        canvas.width = Math.max(2, Math.round(rawW * scale));
+        canvas.height = Math.max(2, Math.round(rawH * scale));
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          await replaceLocalVideoTrack(rawTrack);
+          return;
+        }
+
+        filterVideoElRef.current = srcVideo;
+        filterCanvasRef.current = canvas;
+
+        const cssFilter = CALL_CAMERA_FILTER_CSS[filterId] || 'none';
+        let lastFrameAt = 0;
+
+        const renderLoop = (now: number) => {
+          if (
+            activeCameraFilterRef.current !== filterId ||
+            rawVideoTrackRef.current?.id !== rawTrack.id ||
+            rawTrack.readyState !== 'live'
+          ) {
+            return;
+          }
+          if (now - lastFrameAt >= 40) {
+            lastFrameAt = now;
+            if (srcVideo.videoWidth > 0 && srcVideo.videoHeight > 0) {
+              const targetScale = Math.min(1, 960 / Math.max(srcVideo.videoWidth, srcVideo.videoHeight));
+              const w = Math.max(2, Math.round(srcVideo.videoWidth * targetScale));
+              const h = Math.max(2, Math.round(srcVideo.videoHeight * targetScale));
+              if (canvas.width !== w || canvas.height !== h) {
+                canvas.width = w;
+                canvas.height = h;
+              }
+            }
+            ctx.save();
+            ctx.filter = cssFilter;
+            ctx.drawImage(srcVideo, 0, 0, canvas.width, canvas.height);
+            ctx.restore();
+
+            if (filterId === 'glow') {
+              const grad = ctx.createRadialGradient(
+                canvas.width / 2,
+                canvas.height / 2,
+                canvas.width * 0.18,
+                canvas.width / 2,
+                canvas.height / 2,
+                canvas.width * 0.72,
+              );
+              grad.addColorStop(0, 'rgba(255, 226, 204, 0.08)');
+              grad.addColorStop(1, 'rgba(20, 12, 18, 0.22)');
+              ctx.fillStyle = grad;
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+            } else if (filterId === 'cinema') {
+              const grad = ctx.createRadialGradient(
+                canvas.width / 2,
+                canvas.height / 2,
+                canvas.width * 0.25,
+                canvas.width / 2,
+                canvas.height / 2,
+                canvas.width * 0.75,
+              );
+              grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+              grad.addColorStop(1, 'rgba(4, 8, 18, 0.38)');
+              ctx.fillStyle = grad;
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+          }
+          filterRafRef.current = window.requestAnimationFrame(renderLoop);
+        };
+
+        renderLoop(performance.now());
+
+        const captured = canvas.captureStream(24);
+        const processedTrack = captured.getVideoTracks()[0];
+        if (!processedTrack) {
+          stopFilterPipeline();
+          await replaceLocalVideoTrack(rawTrack);
+          return;
+        }
+        filteredTrackRef.current = processedTrack;
+        await replaceLocalVideoTrack(processedTrack);
+      } catch (err) {
+        console.warn('Camera filter pipeline fallback:', err);
+        stopFilterPipeline();
+        await replaceLocalVideoTrack(rawTrack);
+      }
+    },
+    [stopFilterPipeline],
+  );
+
   // Stop all media tracks, PeerConnection, timers, and Realtime channels (optionally clearing activeCall UI)
   const releaseMediaAndConnection = useCallback(() => {
     stopTones();
+    stopFilterPipeline();
 
     if (ringTimerRef.current) {
       window.clearTimeout(ringTimerRef.current);
@@ -476,6 +699,19 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     if (durationTimerRef.current) {
       window.clearInterval(durationTimerRef.current);
       durationTimerRef.current = null;
+    }
+    for (const tid of reactionTimeoutsRef.current) {
+      window.clearTimeout(tid);
+    }
+    reactionTimeoutsRef.current = [];
+
+    if (rawVideoTrackRef.current) {
+      try {
+        rawVideoTrackRef.current.stop();
+      } catch {
+        // ignore
+      }
+      rawVideoTrackRef.current = null;
     }
 
     if (localStreamRef.current) {
@@ -570,6 +806,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       void supabase.removeChannel(ch);
     }
     activeChannelsRef.current = [];
+    fxChannelRef.current = null;
     pendingIceRef.current = [];
     processedSignalsRef.current.clear();
     offerSentRef.current = false;
@@ -606,6 +843,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     isScreenSharingRef.current = false;
     isRemoteScreenSharingRef.current = false;
     facingModeRef.current = 'user';
+    activeCameraFilterRef.current = 'none';
 
     setIsMuted(false);
     setIsCameraOff(false);
@@ -618,11 +856,13 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     setFacingMode('user');
     setCanSwitchCamera(false);
     setIsSwitchingCamera(false);
+    setActiveCameraFilter('none');
+    setCallReactions([]);
     setMinimized(false);
     setLocalMediaVersion((v) => v + 1);
     setRemoteMediaVersion((v) => v + 1);
     setScreenMediaVersion((v) => v + 1);
-  }, [stopTones]);
+  }, [stopFilterPipeline, stopTones]);
 
   const cleanupCallResources = useCallback(() => {
     if (endedTimerRef.current) {
@@ -1007,6 +1247,15 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
             isRemoteScreenSharingRef.current = false;
             setIsRemoteScreenSharing(false);
             setRemoteScreenStream(null);
+          } else {
+            const cur = activeCallRef.current;
+            if (cur && cur.callId === callId && cur.mode === 'audio') {
+              updateActiveCall({
+                ...cur,
+                callType: 'video',
+                mode: 'video',
+              });
+            }
           }
         }
         if (typeof payload.muted === 'boolean') {
@@ -1088,6 +1337,16 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
       try {
         if (signal.signalType === 'offer' && signal.payload.sdp) {
+          if (signal.payload.videoUpgrade === true) {
+            const cur = activeCallRef.current;
+            if (cur && cur.callId === callId && cur.mode === 'audio') {
+              updateActiveCall({
+                ...cur,
+                callType: 'video',
+                mode: 'video',
+              });
+            }
+          }
           if (typeof signal.payload.screenMid === 'string' && signal.payload.screenMid) {
             remoteScreenMidRef.current = signal.payload.screenMid;
             isRemoteScreenSharingRef.current = true;
@@ -1153,7 +1412,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         console.warn('WebRTC signaling error:', err);
       }
     },
-    [flushPendingIce, profile, sendSignal, transitionToEnded],
+    [flushPendingIce, profile, sendSignal, transitionToEnded, updateActiveCall],
   );
 
   const attachCallSubscriptions = useCallback(
@@ -1268,7 +1527,40 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         )
         .subscribe();
 
-      activeChannelsRef.current = [sessionChannel, signalChannel];
+      // 3. Ephemeral Broadcast channel for synced live emoji reactions
+      const fxChannel = supabase
+        .channel(`call_fx_${callId}`)
+        .on('broadcast', { event: 'reaction' }, ({ payload }) => {
+          if (!payload || !profile) return;
+          const senderId = typeof payload.senderId === 'string' ? payload.senderId : '';
+          const emoji = typeof payload.emoji === 'string' ? payload.emoji : '';
+          if (!emoji || senderId === profile.uid) return;
+          const senderName =
+            typeof payload.senderName === 'string' && payload.senderName
+              ? payload.senderName
+              : peerName;
+          const burstId =
+            typeof payload.id === 'string' && payload.id
+              ? payload.id
+              : `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const xPercent =
+            typeof payload.xPercent === 'number'
+              ? payload.xPercent
+              : 18 + Math.random() * 64;
+
+          setCallReactions((prev) => [
+            ...prev.slice(-14),
+            { id: burstId, emoji, senderId, senderName, isSelf: false, xPercent },
+          ]);
+          const tid = window.setTimeout(() => {
+            setCallReactions((prev) => prev.filter((item) => item.id !== burstId));
+          }, 2600);
+          reactionTimeoutsRef.current.push(tid);
+        })
+        .subscribe();
+
+      fxChannelRef.current = fxChannel;
+      activeChannelsRef.current = [sessionChannel, signalChannel, fxChannel];
 
       // Catch up on any signals inserted right before subscription finished
       void supabase
@@ -1286,6 +1578,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       cleanupCallResources,
       handleIceFailure,
       processIncomingSignal,
+      profile,
       sendSignal,
       showNotice,
       stopTones,
@@ -1351,6 +1644,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       }
 
       localStreamRef.current = stream;
+      rawVideoTrackRef.current = stream.getVideoTracks()[0] ?? null;
       setLocalStream(stream);
       setLocalMediaVersion((v) => v + 1);
       isCameraOffRef.current = callType !== 'video';
@@ -1558,6 +1852,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       }
 
       localStreamRef.current = stream;
+      rawVideoTrackRef.current = stream.getVideoTracks()[0] ?? null;
       setLocalStream(stream);
       setLocalMediaVersion((v) => v + 1);
       isCameraOffRef.current = desiredMode !== 'video';
@@ -1693,6 +1988,16 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     const turningOff = !isCameraOffRef.current;
 
     if (turningOff) {
+      stopFilterPipeline();
+      if (rawVideoTrackRef.current) {
+        try {
+          rawVideoTrackRef.current.stop();
+        } catch {
+          // ignore
+        }
+        rawVideoTrackRef.current = null;
+      }
+
       // Stop local video tracks immediately so the hardware camera LED turns off
       for (const track of stream.getVideoTracks()) {
         try {
@@ -1771,6 +2076,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    rawVideoTrackRef.current = newTrack;
     localStreamRef.current.addTrack(newTrack);
 
     const sender = videoSenderRef.current;
@@ -1789,6 +2095,10 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     setLocalMediaVersion((v) => v + 1);
     void refreshCameraCapabilities();
 
+    if (activeCameraFilterRef.current !== 'none') {
+      await applyCameraFilterToTrack(activeCameraFilterRef.current, newTrack);
+    }
+
     if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
       void sendSignal(current.callId, current.peerId, 'media_state', {
         cameraOff: false,
@@ -1796,7 +2106,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         muted: isMutedRef.current,
       });
     }
-  }, [refreshCameraCapabilities, sendSignal, showNotice]);
+  }, [applyCameraFilterToTrack, refreshCameraCapabilities, sendSignal, showNotice, stopFilterPipeline]);
 
   const switchCamera = useCallback(async () => {
     const current = activeCallRef.current;
@@ -1811,6 +2121,16 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     setIsSwitchingCamera(true);
 
     try {
+      stopFilterPipeline();
+      if (rawVideoTrackRef.current) {
+        try {
+          rawVideoTrackRef.current.stop();
+        } catch {
+          // ignore
+        }
+        rawVideoTrackRef.current = null;
+      }
+
       // Stop existing video track BEFORE opening the opposite camera (required on Android & iOS)
       for (const track of stream.getVideoTracks()) {
         try {
@@ -1860,6 +2180,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      rawVideoTrackRef.current = nextTrack;
       localStreamRef.current.addTrack(nextTrack);
       const actualFacing = nextTrack.getSettings().facingMode;
       const resolvedFacing: CameraFacingMode =
@@ -1879,13 +2200,187 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       facingModeRef.current = resolvedFacing;
       setFacingMode(resolvedFacing);
       setLocalMediaVersion((v) => v + 1);
+
+      if (activeCameraFilterRef.current !== 'none') {
+        await applyCameraFilterToTrack(activeCameraFilterRef.current, nextTrack);
+      }
     } catch (err) {
       showNotice(describeMediaError(err, true));
     } finally {
       isSwitchingCameraRef.current = false;
       setIsSwitchingCamera(false);
     }
-  }, [showNotice]);
+  }, [applyCameraFilterToTrack, showNotice, stopFilterPipeline]);
+
+  const setCameraFilter = useCallback(
+    async (filterId: CallCameraFilterId) => {
+      activeCameraFilterRef.current = filterId;
+      setActiveCameraFilter(filterId);
+
+      const rawTrack = rawVideoTrackRef.current;
+      if (
+        activeCallRef.current?.mode === 'video' &&
+        !isCameraOffRef.current &&
+        rawTrack &&
+        rawTrack.readyState === 'live'
+      ) {
+        await applyCameraFilterToTrack(filterId, rawTrack);
+      }
+    },
+    [applyCameraFilterToTrack],
+  );
+
+  const sendCallReaction = useCallback(
+    (emoji: string) => {
+      const current = activeCallRef.current;
+      if (!current || !profile || !emoji) return;
+      const burstId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const xPercent = 18 + Math.random() * 64;
+
+      setCallReactions((prev) => [
+        ...prev.slice(-14),
+        {
+          id: burstId,
+          emoji,
+          senderId: profile.uid,
+          senderName: profile.displayName,
+          isSelf: true,
+          xPercent,
+        },
+      ]);
+
+      const tid = window.setTimeout(() => {
+        setCallReactions((prev) => prev.filter((item) => item.id !== burstId));
+      }, 2600);
+      reactionTimeoutsRef.current.push(tid);
+
+      if (fxChannelRef.current && current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
+        void fxChannelRef.current.send({
+          type: 'broadcast',
+          event: 'reaction',
+          payload: {
+            id: burstId,
+            emoji,
+            senderId: profile.uid,
+            senderName: profile.displayName,
+            xPercent,
+          },
+        });
+      }
+    },
+    [profile],
+  );
+
+  const upgradeToVideo = useCallback(async (): Promise<boolean> => {
+    const current = activeCallRef.current;
+    const stream = localStreamRef.current;
+    const pc = pcRef.current;
+    if (!current || !stream || !pc || current.mode === 'video') return false;
+    if (current.phase !== 'connected' && current.phase !== 'connecting') return false;
+
+    let videoStream: MediaStream;
+    try {
+      videoStream = await navigator.mediaDevices.getUserMedia({
+        video: buildVideoConstraints(facingModeRef.current, false),
+        audio: false,
+      });
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
+        try {
+          videoStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        } catch (fallbackErr) {
+          showNotice(describeMediaError(fallbackErr, true));
+          return false;
+        }
+      } else {
+        showNotice(describeMediaError(err, true));
+        return false;
+      }
+    }
+
+    const newTrack = videoStream.getVideoTracks()[0];
+    if (!newTrack) return false;
+
+    if (!activeCallRef.current || activeCallRef.current.callId !== current.callId || !localStreamRef.current) {
+      newTrack.stop();
+      return false;
+    }
+
+    rawVideoTrackRef.current = newTrack;
+    localStreamRef.current.addTrack(newTrack);
+
+    let needsRenegotiation = false;
+    const existingSender =
+      videoSenderRef.current ??
+      pc.getSenders().find((s) => s !== screenSenderRef.current && s.track?.kind === 'video') ??
+      null;
+    const existingVideoTx = pc
+      .getTransceivers()
+      .find(
+        (tx) =>
+          tx !== screenTransceiverRef.current &&
+          (tx.sender === existingSender ||
+            tx.receiver?.track?.kind === 'video' ||
+            tx.sender?.track?.kind === 'video'),
+      );
+
+    if (existingVideoTx) {
+      videoSenderRef.current = existingVideoTx.sender;
+      if (existingVideoTx.direction !== 'sendrecv') {
+        existingVideoTx.direction = 'sendrecv';
+        needsRenegotiation = true;
+      }
+      await existingVideoTx.sender.replaceTrack(newTrack);
+    } else if (existingSender) {
+      videoSenderRef.current = existingSender;
+      await existingSender.replaceTrack(newTrack);
+    } else {
+      videoSenderRef.current = pc.addTrack(newTrack, localStreamRef.current);
+      needsRenegotiation = true;
+    }
+
+    isCameraOffRef.current = false;
+    setIsCameraOff(false);
+    setLocalMediaVersion((v) => v + 1);
+    updateActiveCall({
+      ...current,
+      callType: 'video',
+      mode: 'video',
+    });
+    void refreshCameraCapabilities();
+
+    if (activeCameraFilterRef.current !== 'none') {
+      await applyCameraFilterToTrack(activeCameraFilterRef.current, newTrack);
+    }
+
+    if (needsRenegotiation && pc.signalingState === 'stable') {
+      try {
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: true,
+        });
+        await pc.setLocalDescription(offer);
+        await sendSignal(current.callId, current.peerId, 'offer', {
+          sdp: { type: offer.type, sdp: offer.sdp },
+          renegotiation: true,
+          videoUpgrade: true,
+        });
+      } catch (err) {
+        console.warn('Video upgrade renegotiation error:', err);
+      }
+    }
+
+    if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
+      void sendSignal(current.callId, current.peerId, 'media_state', {
+        audioOnly: false,
+        cameraOff: false,
+        muted: isMutedRef.current,
+      });
+    }
+
+    return true;
+  }, [applyCameraFilterToTrack, refreshCameraCapabilities, sendSignal, showNotice, updateActiveCall]);
 
   const stopScreenShare = useCallback(async () => {
     const current = activeCallRef.current;
@@ -2201,6 +2696,16 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       await stopScreenShare();
     }
 
+    stopFilterPipeline();
+    if (rawVideoTrackRef.current) {
+      try {
+        rawVideoTrackRef.current.stop();
+      } catch {
+        // ignore
+      }
+      rawVideoTrackRef.current = null;
+    }
+
     if (stream) {
       for (const track of stream.getVideoTracks()) {
         try {
@@ -2244,7 +2749,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         muted: isMutedRef.current,
       });
     }
-  }, [sendSignal, stopScreenShare, updateActiveCall]);
+  }, [sendSignal, stopFilterPipeline, stopScreenShare, updateActiveCall]);
 
   const retryFailedCall = useCallback(
     async (overrideType?: CallType) => {
@@ -2268,6 +2773,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   // ============================================================================
   useEffect(() => {
     if (activeCall?.mode !== 'video') return;
+    void refreshCameraCapabilities();
     const mediaDevices = navigator.mediaDevices;
     if (!mediaDevices?.addEventListener) return;
     const onDeviceChange = () => void refreshCameraCapabilities();
@@ -2623,11 +3129,13 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
       // 4. If mobile OS ended the camera track for privacy while another app was open, seamlessly restore it
       if (current.mode === 'video' && !isCameraOffRef.current && localStreamRef.current) {
-        const hasLiveVideo = localStreamRef.current
-          .getVideoTracks()
-          .some((t) => t.readyState === 'live');
+        const activeHardwareTrack = rawVideoTrackRef.current;
+        const hasLiveVideo =
+          activeHardwareTrack?.readyState === 'live' ||
+          localStreamRef.current.getVideoTracks().some((t) => t.readyState === 'live');
         if (!hasLiveVideo) {
           try {
+            stopFilterPipeline();
             const restored = await navigator.mediaDevices.getUserMedia({
               video: buildVideoConstraints(facingModeRef.current, false),
               audio: false,
@@ -2640,12 +3148,16 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
                 !isCameraOffRef.current &&
                 localStreamRef.current
               ) {
+                rawVideoTrackRef.current = newTrack;
                 for (const deadTrack of localStreamRef.current.getVideoTracks()) {
                   localStreamRef.current.removeTrack(deadTrack);
                 }
                 localStreamRef.current.addTrack(newTrack);
                 await videoSenderRef.current?.replaceTrack(newTrack);
                 setLocalMediaVersion((v) => v + 1);
+                if (activeCameraFilterRef.current !== 'none') {
+                  await applyCameraFilterToTrack(activeCameraFilterRef.current, newTrack);
+                }
               } else {
                 newTrack.stop();
               }
@@ -2736,12 +3248,14 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [
+    applyCameraFilterToTrack,
     attemptIceRestart,
     cleanupCallResources,
     handleIceFailure,
     processIncomingSignal,
     respondCallRpc,
     showNotice,
+    stopFilterPipeline,
     transitionToEnded,
     updateActiveCall,
   ]);
@@ -2780,6 +3294,8 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         facingMode,
         canSwitchCamera,
         isSwitchingCamera,
+        activeCameraFilter,
+        callReactions,
         isMinimized,
         elapsedSeconds,
         notice,
@@ -2791,6 +3307,9 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         toggleMute,
         toggleCamera,
         switchCamera,
+        setCameraFilter,
+        sendCallReaction,
+        upgradeToVideo,
         startScreenShare,
         startCustomScreenShare,
         stopScreenShare,

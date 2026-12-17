@@ -11,3 +11,8 @@ verify_jwt = false
 [functions.sync-unstop-opportunities]
 verify_jwt = false
 
+# storage-cleanup validates caller Bearer JWT (and admin/owner checks) or
+# constant-time x-cron-secret against STORAGE_CLEANUP_CRON_SECRET inside the handler.
+[functions.storage-cleanup]
+verify_jwt = false
+

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeftRight,
+  ChevronDown,
   Columns2,
   Image as ImageIcon,
   Loader2,
@@ -16,19 +17,45 @@ import {
   Phone,
   PhoneOff,
   RotateCcw,
+  Rows2,
   Smartphone,
+  SmilePlus,
+  Sparkles,
   SwitchCamera,
   Video,
   VideoOff,
   WifiOff,
   X,
 } from 'lucide-react';
-import { useAudioCall } from '../contexts/AudioCallContext';
+import {
+  CALL_CAMERA_FILTER_CSS,
+  type CallCameraFilterId,
+  useAudioCall,
+} from '../contexts/AudioCallContext';
+import { useAuth } from '../contexts/AuthContext';
 import { hapticTap } from '../lib/haptics';
 import { Avatar } from './Avatar';
 import { MobileScreenPresenter, type MobilePresenterMode } from './MobileScreenPresenter';
 
 type VideoStageMode = 'remote_screen' | 'local_screen' | 'split_screens' | 'camera';
+type CameraLayoutMode = 'pip' | 'split';
+type PipCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+type DockTray = 'none' | 'effects' | 'reactions';
+
+const CALL_REACTIONS = ['❤️', '😂', '🔥', '😍', '😭', '👏', '😮', '🎉'];
+
+const CAMERA_FILTERS: Array<{
+  id: CallCameraFilterId;
+  label: string;
+  swatch: string;
+}> = [
+  { id: 'none', label: 'Original', swatch: 'from-slate-600 to-slate-800' },
+  { id: 'warm', label: 'Sunset', swatch: 'from-amber-400 via-orange-500 to-rose-500' },
+  { id: 'glow', label: 'Soft Glow', swatch: 'from-rose-200 via-amber-200 to-orange-300' },
+  { id: 'vivid', label: 'Vivid', swatch: 'from-sky-400 via-indigo-500 to-pink-500' },
+  { id: 'cinema', label: 'Cinema', swatch: 'from-slate-500 via-sky-900 to-zinc-900' },
+  { id: 'noir', label: 'Noir', swatch: 'from-zinc-200 via-zinc-500 to-zinc-950' },
+];
 
 function formatCallDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -120,10 +147,10 @@ function useAudioLevel(stream: MediaStream | null, enabled: boolean): number {
 
 interface CallAmbientBackdropProps {
   avatarUrl?: string | null;
-  tone?: 'ocean' | 'warm' | 'rose';
+  tone?: 'neutral' | 'warm' | 'rose';
 }
 
-function CallAmbientBackdrop({ avatarUrl, tone = 'ocean' }: CallAmbientBackdropProps) {
+function CallAmbientBackdrop({ avatarUrl, tone = 'neutral' }: CallAmbientBackdropProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -133,24 +160,21 @@ function CallAmbientBackdrop({ avatarUrl, tone = 'ocean' }: CallAmbientBackdropP
   const orbClasses =
     tone === 'rose'
       ? {
-          primary: 'bg-[#FF4D4F]/30',
-          secondary: 'bg-[#FF8A3D]/20',
-          tertiary: 'bg-[#1A63F5]/14',
+          primary: 'bg-rose-500/24',
+          secondary: 'bg-amber-500/14',
         }
       : tone === 'warm'
         ? {
-            primary: 'bg-[#FF5A36]/24',
-            secondary: 'bg-[#FFB020]/18',
-            tertiary: 'bg-[#1A63F5]/20',
+            primary: 'bg-[#FF5A36]/18',
+            secondary: 'bg-[#1A63F5]/16',
           }
         : {
-            primary: 'bg-[#1A63F5]/30',
-            secondary: 'bg-[#FF5A36]/22',
-            tertiary: 'bg-[#0EA5A4]/20',
+            primary: 'bg-slate-400/14',
+            secondary: 'bg-sky-500/12',
           };
 
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[#070B13]">
+    <div className="pointer-events-none absolute inset-0 overflow-hidden bg-[#090B10]">
       {avatarUrl && !imgFailed && (
         <img
           src={avatarUrl}
@@ -158,7 +182,7 @@ function CallAmbientBackdrop({ avatarUrl, tone = 'ocean' }: CallAmbientBackdropP
           aria-hidden="true"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="absolute inset-0 h-full w-full object-cover scale-125 blur-3xl opacity-35 saturate-125"
+          className="absolute inset-0 h-full w-full object-cover scale-125 blur-3xl opacity-45 saturate-125"
         />
       )}
       <div
@@ -167,10 +191,7 @@ function CallAmbientBackdrop({ avatarUrl, tone = 'ocean' }: CallAmbientBackdropP
       <div
         className={`absolute -bottom-24 -right-16 h-80 w-80 rounded-full blur-3xl animate-call-drift-slow ${orbClasses.secondary}`}
       />
-      <div
-        className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-64 w-64 rounded-full blur-3xl opacity-75 ${orbClasses.tertiary}`}
-      />
-      <div className="absolute inset-0 bg-gradient-to-b from-[#070B13]/65 via-[#070B13]/45 to-[#070B13]/88" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/62 via-black/32 to-black/84" />
     </div>
   );
 }
@@ -179,6 +200,7 @@ interface VideoFeedProps {
   stream: MediaStream | null;
   mediaVersion: number;
   mirrored?: boolean;
+  cssFilter?: string;
   className?: string;
   label: string;
 }
@@ -187,6 +209,7 @@ function VideoFeed({
   stream,
   mediaVersion,
   mirrored = false,
+  cssFilter,
   className = '',
   label,
 }: VideoFeedProps) {
@@ -214,12 +237,114 @@ function VideoFeed({
       playsInline
       muted
       aria-label={label}
+      style={cssFilter && cssFilter !== 'none' ? { filter: cssFilter } : undefined}
       className={`${className} ${mirrored ? '-scale-x-100' : ''}`}
     />
   );
 }
 
+interface AvatarPortraitStageProps {
+  avatarUrl?: string | null;
+  name: string;
+  subtitle?: string;
+  isMuted?: boolean;
+  audioLevel?: number;
+  ringVariant?: 'ringing' | 'connected' | 'reconnecting' | 'idle';
+  compact?: boolean;
+}
+
+function AvatarPortraitStage({
+  avatarUrl,
+  name,
+  subtitle,
+  isMuted = false,
+  audioLevel = 0,
+  ringVariant = 'idle',
+  compact = false,
+}: AvatarPortraitStageProps) {
+  const avatarRing =
+    ringVariant === 'reconnecting'
+      ? 'ring-amber-400/75'
+      : ringVariant === 'connected'
+        ? 'ring-white/30'
+        : 'ring-white/20';
+
+  return (
+    <div className="relative w-full h-full flex flex-col items-center justify-center px-5 text-center select-none">
+      <CallAmbientBackdrop avatarUrl={avatarUrl} tone="neutral" />
+      <div className={`relative z-10 flex flex-col items-center ${compact ? 'space-y-3' : 'space-y-5'}`}>
+        <div className="relative flex items-center justify-center">
+          {ringVariant === 'ringing' && (
+            <>
+              <span
+                className={`pointer-events-none absolute rounded-full border border-white/25 animate-call-ring ${
+                  compact ? 'w-24 h-24' : 'w-36 h-36'
+                }`}
+              />
+              <span
+                className={`pointer-events-none absolute rounded-full border border-white/15 animate-call-ring ${
+                  compact ? 'w-24 h-24' : 'w-36 h-36'
+                }`}
+                style={{ animationDelay: '0.85s' }}
+              />
+            </>
+          )}
+          <div
+            className="relative rounded-full transition-shadow duration-100"
+            style={{
+              boxShadow:
+                audioLevel > 0.04
+                  ? `0 0 0 ${Math.round(6 + audioLevel * 18)}px rgba(255, 255, 255, ${(
+                      0.12 +
+                      audioLevel * 0.24
+                    ).toFixed(2)})`
+                  : undefined,
+            }}
+          >
+            <Avatar
+              src={avatarUrl}
+              name={name}
+              size="xl"
+              className={`${
+                compact ? 'w-20 h-20 sm:w-24 sm:h-24 text-2xl' : 'w-28 h-28 sm:w-32 sm:h-32 text-3xl'
+              } ring-2 shadow-[0_24px_56px_rgba(0,0,0,0.65)] ${avatarRing}`}
+            />
+            {isMuted && (
+              <span
+                aria-label="Muted"
+                className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-[#151923] border border-white/20 text-white flex items-center justify-center shadow-lg"
+              >
+                <MicOff className="w-3.5 h-3.5" />
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-1 max-w-xs">
+          <h3
+            className={`font-display font-bold tracking-tight text-white drop-shadow-sm ${
+              compact ? 'text-base sm:text-lg' : 'text-2xl sm:text-3xl'
+            }`}
+          >
+            {name}
+          </h3>
+          {subtitle && (
+            <p
+              className={`${compact ? 'text-xs' : 'text-sm'} ${
+                ringVariant === 'reconnecting' ? 'text-amber-300 font-medium' : 'text-white/70'
+              }`}
+            >
+              {subtitle}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AudioCallOverlay() {
+  const { profile } = useAuth();
   const {
     activeCall,
     localStream,
@@ -243,6 +368,8 @@ export function AudioCallOverlay() {
     facingMode,
     canSwitchCamera,
     isSwitchingCamera,
+    activeCameraFilter,
+    callReactions,
     isMinimized,
     elapsedSeconds,
     notice,
@@ -252,6 +379,9 @@ export function AudioCallOverlay() {
     toggleMute,
     toggleCamera,
     switchCamera,
+    setCameraFilter,
+    sendCallReaction,
+    upgradeToVideo,
     startScreenShare,
     startCustomScreenShare,
     stopScreenShare,
@@ -262,7 +392,13 @@ export function AudioCallOverlay() {
     dismissNotice,
   } = useAudioCall();
 
-  const [pipCorner, setPipCorner] = useState<'bottom-right' | 'top-right'>('bottom-right');
+  const [pipCorner, setPipCorner] = useState<PipCorner>('bottom-right');
+  const [videoLayout, setVideoLayout] = useState<CameraLayoutMode>('pip');
+  const [isLocalFocused, setIsLocalFocused] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [activeTray, setActiveTray] = useState<DockTray>('none');
+  const [isUpgradingVideo, setIsUpgradingVideo] = useState(false);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(null);
   const [stageMode, setStageMode] = useState<VideoStageMode>('camera');
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [presenterSession, setPresenterSession] = useState<{
@@ -271,6 +407,13 @@ export function AudioCallOverlay() {
     files?: File[];
   } | null>(null);
 
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const dragOriginRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
   const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const prevRemoteSharingRef = useRef(false);
   const prevLocalSharingRef = useRef(false);
@@ -279,6 +422,17 @@ export function AudioCallOverlay() {
     typeof navigator !== 'undefined' &&
     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
+  const supportsCanvasFilter =
+    typeof document !== 'undefined' &&
+    typeof HTMLCanvasElement !== 'undefined' &&
+    typeof HTMLCanvasElement.prototype.captureStream === 'function' &&
+    typeof CanvasRenderingContext2D !== 'undefined' &&
+    'filter' in CanvasRenderingContext2D.prototype;
+
+  const localCssFilterFallback = !supportsCanvasFilter
+    ? CALL_CAMERA_FILTER_CSS[activeCameraFilter]
+    : undefined;
+
   const hasRemoteScreen = Boolean(isRemoteScreenSharing && remoteScreenStream);
   const hasLocalScreen = Boolean(
     (isScreenSharing && localScreenStream) || presenterSession !== null,
@@ -286,13 +440,34 @@ export function AudioCallOverlay() {
   const bothScreensActive = hasRemoteScreen && hasLocalScreen;
   const anyScreenSharing = Boolean(hasRemoteScreen || hasLocalScreen);
 
-  // Close mobile share sheet & presenter automatically if call ends or switches to audio-only
+  // Reset call-scoped UI state cleanly when call ends or changes
   useEffect(() => {
-    if (!activeCall || activeCall.mode !== 'video' || activeCall.phase !== 'connected') {
+    if (!activeCall) {
       setShareSheetOpen(false);
       setPresenterSession(null);
+      setActiveTray('none');
+      setIsLocalFocused(false);
+      setVideoLayout('pip');
+      setControlsVisible(true);
+      setDragOffset(null);
+      return;
+    }
+    if (activeCall.mode !== 'video' || activeCall.phase !== 'connected') {
+      setShareSheetOpen(false);
+      setPresenterSession(null);
+      if (activeCall.mode !== 'video') {
+        setIsLocalFocused(false);
+        setVideoLayout('pip');
+      }
+      if (!isLiveOrConnecting(activeCall.phase)) {
+        setActiveTray('none');
+      }
     }
   }, [activeCall?.callId, activeCall?.mode, activeCall?.phase]);
+
+  function isLiveOrConnecting(phase: string) {
+    return phase === 'connected' || phase === 'reconnecting' || phase === 'connecting';
+  }
 
   const prevCanvasSharingRef = useRef(false);
 
@@ -311,13 +486,12 @@ export function AudioCallOverlay() {
     const localJustStarted = hasLocalScreen && !prevLocalSharingRef.current;
 
     if (remoteJustStarted) {
-      // Immediately show what the other participant started sharing
       setStageMode('remote_screen');
+      setControlsVisible(true);
     } else if (localJustStarted) {
-      // If peer is already sharing, keep both visible or let user see split view
       setStageMode(hasRemoteScreen ? 'split_screens' : 'local_screen');
+      setControlsVisible(true);
     } else {
-      // Cleanly fall back if the currently focused screen stops
       setStageMode((cur) => {
         if (!hasRemoteScreen && !hasLocalScreen) return 'camera';
         if (cur === 'remote_screen' && !hasRemoteScreen) {
@@ -347,7 +521,7 @@ export function AudioCallOverlay() {
     !isRemoteAudioOnly &&
     (activeCall?.phase === 'connected' || activeCall?.phase === 'reconnecting');
 
-  // Enable live Web Audio reactive rings whenever the avatar is the hero focal point
+  // Enable live Web Audio reactive rings whenever peer avatar is the hero focal point
   const shouldMonitorAudio = Boolean(
     activeCall &&
       activeCall.phase === 'connected' &&
@@ -359,19 +533,21 @@ export function AudioCallOverlay() {
   if (typeof document === 'undefined') return null;
 
   const peerFirstName = activeCall ? getFirstName(activeCall.peerName) : 'Peer';
+  const selfName = profile?.displayName || 'You';
+  const selfAvatarUrl = profile?.avatarUrl || '';
 
   const statusLabel = (() => {
     if (!activeCall) return '';
     const mediaWord = activeCall.mode === 'video' ? 'video' : 'audio';
     switch (activeCall.phase) {
       case 'calling':
-        return `Starting ${mediaWord} call...`;
+        return `Starting ${mediaWord}...`;
       case 'ringing_out':
-        return 'Ringing...';
+        return 'Calling...';
       case 'incoming':
-        return activeCall.callType === 'video' ? 'Incoming video call' : 'Incoming audio call';
+        return activeCall.callType === 'video' ? 'Video chat · Campusly' : 'Audio call · Campusly';
       case 'connecting':
-        return `Connecting ${mediaWord}...`;
+        return 'Connecting...';
       case 'reconnecting':
         return 'Reconnecting...';
       case 'connected':
@@ -387,13 +563,13 @@ export function AudioCallOverlay() {
 
   const remoteFallbackMessage = (() => {
     if (!activeCall) return '';
-    if (activeCall.phase === 'calling') return 'Requesting secure peer connection...';
-    if (activeCall.phase === 'ringing_out') return `Ringing ${peerFirstName}...`;
-    if (activeCall.phase === 'connecting') return 'Connecting encrypted video...';
-    if (activeCall.phase === 'reconnecting') return 'Network hiccup — reconnecting...';
-    if (isRemoteAudioOnly) return `${peerFirstName} switched to audio only`;
-    if (isRemoteCameraOff) return `${peerFirstName}'s camera is off`;
-    return 'Waiting for video feed...';
+    if (activeCall.phase === 'calling') return 'Starting camera & audio...';
+    if (activeCall.phase === 'ringing_out') return 'Ringing...';
+    if (activeCall.phase === 'connecting') return 'Connecting...';
+    if (activeCall.phase === 'reconnecting') return 'Reconnecting...';
+    if (isRemoteAudioOnly) return 'Switched to audio only';
+    if (isRemoteCameraOff) return 'Camera is off';
+    return 'Waiting for video...';
   })();
 
   const showLocalVideoFeed = Boolean(localStream) && !isCameraOff && isVideoMode;
@@ -404,8 +580,17 @@ export function AudioCallOverlay() {
       : null;
 
   const singleScreenBannerText = hasRemoteScreen
-    ? `${peerFirstName} is sharing their screen`
-    : 'You are sharing your screen';
+    ? `${peerFirstName} is sharing screen`
+    : 'Sharing your screen';
+
+  // HUD automatically stays visible unless in pure connected video stage and user tapped to hide it
+  const hudShown =
+    controlsVisible ||
+    activeTray !== 'none' ||
+    shareSheetOpen ||
+    anyScreenSharing ||
+    activeCall?.phase !== 'connected' ||
+    (!showRemoteVideoFeed && !isLocalFocused);
 
   const handleToggleScreenCamera = () => {
     hapticTap('light');
@@ -422,9 +607,128 @@ export function AudioCallOverlay() {
     }
   };
 
+  const handlePipTapAction = () => {
+    hapticTap('light');
+    if (anyScreenSharing) {
+      handleToggleScreenCamera();
+    } else {
+      setIsLocalFocused((prev) => !prev);
+    }
+  };
+
+  const handlePipPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragOriginRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    };
+  };
+
+  const handlePipPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const origin = dragOriginRef.current;
+    if (!origin || origin.pointerId !== e.pointerId) return;
+    const dx = e.clientX - origin.startX;
+    const dy = e.clientY - origin.startY;
+    if (!origin.moved && Math.hypot(dx, dy) > 8) {
+      origin.moved = true;
+    }
+    if (origin.moved) {
+      setDragOffset({ x: dx, y: dy });
+    }
+  };
+
+  const handlePipPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const origin = dragOriginRef.current;
+    if (!origin || origin.pointerId !== e.pointerId) return;
+    dragOriginRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+
+    if (!origin.moved) {
+      setDragOffset(null);
+      handlePipTapAction();
+      return;
+    }
+
+    // Snap PiP to the nearest of the 4 safe corners inside the video theater
+    const stageRect = stageContainerRef.current?.getBoundingClientRect();
+    if (stageRect) {
+      const relX = e.clientX - stageRect.left;
+      const relY = e.clientY - stageRect.top;
+      const isRight = relX >= stageRect.width / 2;
+      const isBottom = relY >= stageRect.height / 2;
+      const nextCorner: PipCorner = isBottom
+        ? isRight
+          ? 'bottom-right'
+          : 'bottom-left'
+        : isRight
+          ? 'top-right'
+          : 'top-left';
+      hapticTap('light');
+      setPipCorner(nextCorner);
+    }
+    setDragOffset(null);
+  };
+
+  const pipCornerClasses = (() => {
+    const bottomInset = hudShown
+      ? anyScreenSharing
+        ? 'bottom-[calc(env(safe-area-inset-bottom)+106px)] sm:bottom-24'
+        : 'bottom-[calc(env(safe-area-inset-bottom)+108px)] sm:bottom-24'
+      : 'bottom-[calc(env(safe-area-inset-bottom)+20px)] sm:bottom-6';
+
+    const topInset = anyScreenSharing
+      ? 'top-[calc(env(safe-area-inset-top)+118px)] sm:top-28'
+      : hudShown
+        ? 'top-[calc(env(safe-area-inset-top)+72px)] sm:top-20'
+        : 'top-[calc(env(safe-area-inset-top)+18px)] sm:top-5';
+
+    switch (pipCorner) {
+      case 'top-left':
+        return `${topInset} left-3 sm:left-5`;
+      case 'top-right':
+        return `${topInset} right-3 sm:right-5`;
+      case 'bottom-left':
+        return `${bottomInset} left-3 sm:left-5`;
+      case 'bottom-right':
+      default:
+        return `${bottomInset} right-3 sm:right-5`;
+    }
+  })();
+
+  const pipIsShowingSelf = !anyScreenSharing && !isLocalFocused;
+
+  const floatingReactionsLayer = callReactions.length > 0 && (
+    <div className="pointer-events-none fixed sm:absolute inset-0 z-30 overflow-hidden">
+      {callReactions.map((burst) => (
+        <div
+          key={burst.id}
+          style={{ left: `${burst.xPercent}%` }}
+          className="absolute bottom-28 -translate-x-1/2 flex flex-col items-center animate-call-reaction-float"
+        >
+          <span className="text-4xl sm:text-5xl drop-shadow-[0_10px_24px_rgba(0,0,0,0.45)]">
+            {burst.emoji}
+          </span>
+          {!burst.isSelf && (
+            <span className="mt-0.5 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-[10px] font-semibold text-white/90 whitespace-nowrap">
+              {getFirstName(burst.senderName)}
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+
   return createPortal(
     <>
-      {/* Non-blocking status/error notice banner (visible both outside and during active calls!) */}
+      {/* Non-blocking status/error notice banner (visible both outside and during active calls) */}
       {notice && (
         <div className="fixed top-[calc(env(safe-area-inset-top)+14px)] right-4 left-4 sm:left-auto sm:w-[400px] z-[110] rounded-2xl bg-white/95 dark:bg-[#121826]/95 backdrop-blur-xl border border-slate-900/10 dark:border-white/14 shadow-2xl p-4 flex items-start gap-3 animate-page-enter">
           <div
@@ -459,7 +763,7 @@ export function AudioCallOverlay() {
 
       {/* Minimized Active Call Floating Dock */}
       {activeCall && isMinimized && activeCall.phase !== 'incoming' && !isTerminalPhase && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+78px)] md:bottom-5 right-4 z-[85] rounded-[24px] bg-[#0D121E]/92 backdrop-blur-2xl text-white border border-white/14 shadow-[0_20px_48px_-14px_rgba(0,0,0,0.65)] p-2.5 pl-3 flex items-center gap-3 max-w-[calc(100vw-32px)] animate-page-enter">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+78px)] md:bottom-5 right-4 z-[85] rounded-[24px] bg-[#0D111A]/92 backdrop-blur-2xl text-white border border-white/14 shadow-[0_20px_48px_-14px_rgba(0,0,0,0.68)] p-2 pl-2.5 flex items-center gap-2.5 max-w-[calc(100vw-32px)] animate-page-enter">
           <button
             type="button"
             onClick={() => {
@@ -469,7 +773,7 @@ export function AudioCallOverlay() {
             className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
           >
             {isVideoMode && (hasRemoteScreen || showRemoteVideoFeed) ? (
-              <div className="relative w-16 h-11 rounded-xl overflow-hidden bg-black border border-white/15 shrink-0">
+              <div className="relative w-14 h-11 rounded-2xl overflow-hidden bg-black border border-white/15 shrink-0">
                 <VideoFeed
                   stream={hasRemoteScreen ? remoteScreenStream : remoteStream}
                   mediaVersion={hasRemoteScreen ? screenMediaVersion : remoteMediaVersion}
@@ -488,19 +792,15 @@ export function AudioCallOverlay() {
                   src={activeCall.peerAvatarUrl}
                   name={activeCall.peerName}
                   size="sm"
-                  className={
-                    activeCall.phase === 'connected'
-                      ? 'ring-2 ring-emerald-400/80'
-                      : 'ring-2 ring-white/20'
-                  }
+                  className="ring-2 ring-white/20"
                 />
                 {activeCall.phase === 'connected' && (
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D121E]" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D111A]" />
                 )}
               </div>
             )}
             <div className="min-w-0 pr-0.5">
-              <p className="text-xs font-bold truncate max-w-[126px] group-hover:text-blue-200 transition-colors">
+              <p className="text-xs font-bold truncate max-w-[122px] group-hover:text-white/80 transition-colors">
                 {activeCall.peerName}
               </p>
               <p
@@ -526,7 +826,7 @@ export function AudioCallOverlay() {
               }}
               aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
               className={`min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                isMuted ? 'bg-white text-slate-900' : 'bg-white/12 hover:bg-white/22 text-white'
+                isMuted ? 'bg-white text-slate-900' : 'bg-white/14 hover:bg-white/24 text-white'
               }`}
             >
               {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -542,7 +842,7 @@ export function AudioCallOverlay() {
                 className={`min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                   isCameraOff
                     ? 'bg-white text-slate-900'
-                    : 'bg-white/12 hover:bg-white/22 text-white'
+                    : 'bg-white/14 hover:bg-white/24 text-white'
                 }`}
               >
                 {isCameraOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
@@ -555,7 +855,7 @@ export function AudioCallOverlay() {
                 setMinimized(false);
               }}
               aria-label="Expand call window"
-              className="min-h-[38px] min-w-[38px] rounded-full bg-white/12 hover:bg-white/22 text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="min-h-[38px] min-w-[38px] rounded-full bg-white/14 hover:bg-white/24 text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <Maximize2 className="w-4 h-4" />
             </button>
@@ -582,8 +882,8 @@ export function AudioCallOverlay() {
           aria-label={`${activeCall.mode === 'video' ? 'Video' : 'Audio'} call with ${activeCall.peerName}`}
           className={`fixed inset-0 z-[90] flex justify-center ${
             !isTerminalPhase
-              ? 'bg-[#070B13] sm:bg-black/78 sm:backdrop-blur-md items-stretch sm:items-center sm:p-5'
-              : 'bg-black/70 backdrop-blur-md items-end sm:items-center p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]'
+              ? 'bg-[#090B10] sm:bg-black/82 sm:backdrop-blur-md items-stretch sm:items-center sm:p-5'
+              : 'bg-black/72 backdrop-blur-md items-end sm:items-center p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]'
           }`}
         >
           {/* 1. FAILED STATE CARD */}
@@ -666,17 +966,17 @@ export function AudioCallOverlay() {
                   src={activeCall.peerAvatarUrl}
                   name={activeCall.peerName}
                   size="xl"
-                  className="ring-4 ring-white/15 shadow-2xl"
+                  className="w-24 h-24 ring-2 ring-white/20 shadow-2xl"
                 />
                 <div className="space-y-1.5">
                   <h2 className="font-display text-2xl font-bold tracking-tight">
                     {activeCall.peerName}
                   </h2>
-                  <p className="text-sm text-slate-200">
+                  <p className="text-sm text-white/75">
                     {activeCall.endedDetail || 'Call ended.'}
                   </p>
                   {elapsedSeconds > 0 && (
-                    <p className="font-mono text-xs text-slate-400 tabular-nums">
+                    <p className="font-mono text-xs text-white/55 tabular-nums">
                       Duration · {formatCallDuration(elapsedSeconds)}
                     </p>
                   )}
@@ -691,49 +991,49 @@ export function AudioCallOverlay() {
               </div>
             </div>
           ) : activeCall.phase === 'incoming' ? (
-            /* 3. INCOMING CALL SCREEN (Full-bleed mobile / sculpted FaceTime-style card on desktop) */
-            <div className="relative w-full h-[100dvh] sm:h-[min(640px,86vh)] sm:max-w-[400px] sm:rounded-[36px] text-white sm:border sm:border-white/14 shadow-2xl overflow-hidden flex flex-col justify-between">
-              <CallAmbientBackdrop avatarUrl={activeCall.peerAvatarUrl} tone="ocean" />
+            /* 3. INCOMING CALL SCREEN (Instagram blurred-portrait aesthetic) */
+            <div className="relative w-full h-[100dvh] sm:h-[min(660px,86vh)] sm:max-w-[400px] sm:rounded-[36px] text-white sm:border sm:border-white/14 shadow-2xl overflow-hidden flex flex-col justify-between">
+              <CallAmbientBackdrop avatarUrl={activeCall.peerAvatarUrl} tone="neutral" />
 
-              {/* Top Call Type Label */}
-              <div className="relative z-10 px-6 pt-[calc(env(safe-area-inset-top)+24px)] sm:pt-7 flex items-center justify-center">
+              {/* Top Call Descriptor */}
+              <div className="relative z-10 px-6 pt-[calc(env(safe-area-inset-top)+26px)] sm:pt-7 flex items-center justify-center">
                 <div className="inline-flex items-center gap-2 text-xs font-medium tracking-wide text-white/80">
                   {activeCall.callType === 'video' ? (
-                    <Video className="w-3.5 h-3.5 text-sky-300" />
+                    <Video className="w-3.5 h-3.5 text-white/85" />
                   ) : (
-                    <Phone className="w-3.5 h-3.5 text-emerald-300" />
+                    <Phone className="w-3.5 h-3.5 text-white/85" />
                   )}
-                  <span>
-                    {activeCall.callType === 'video'
-                      ? 'Campusly Video Call'
-                      : 'Campusly Audio Call'}
-                  </span>
+                  <span>{statusLabel}</span>
                 </div>
               </div>
 
               {/* Center Caller Identity + Sonar Ring */}
               <div className="relative z-10 px-6 flex flex-col items-center text-center">
                 <div className="relative flex items-center justify-center mb-7">
-                  <span className="pointer-events-none absolute w-36 h-36 rounded-full border border-sky-300/35 animate-call-ring" />
+                  <span className="pointer-events-none absolute w-36 h-36 rounded-full border border-white/30 animate-call-ring" />
                   <span
-                    className="pointer-events-none absolute w-36 h-36 rounded-full border border-emerald-300/30 animate-call-ring"
+                    className="pointer-events-none absolute w-36 h-36 rounded-full border border-white/18 animate-call-ring"
                     style={{ animationDelay: '0.85s' }}
                   />
                   <Avatar
                     src={activeCall.peerAvatarUrl}
                     name={activeCall.peerName}
                     size="xl"
-                    className="w-28 h-28 text-3xl ring-4 ring-white/25 shadow-[0_20px_50px_rgba(0,0,0,0.55)]"
+                    className="w-28 h-28 text-3xl ring-2 ring-white/30 shadow-[0_24px_60px_rgba(0,0,0,0.6)]"
                   />
                 </div>
                 <h2 className="font-display text-3xl font-bold tracking-tight text-white">
                   {activeCall.peerName}
                 </h2>
-                <p className="mt-2 text-sm font-medium text-white/75">{statusLabel}</p>
+                <p className="mt-2 text-sm font-medium text-white/75">
+                  {activeCall.callType === 'video'
+                    ? 'Would like to video chat'
+                    : 'Audio call incoming...'}
+                </p>
               </div>
 
               {/* Bottom Tactile Answer / Decline Controls */}
-              <div className="relative z-10 px-7 pb-[calc(env(safe-area-inset-bottom)+32px)] sm:pb-9 space-y-5">
+              <div className="relative z-10 px-7 pb-[calc(env(safe-area-inset-bottom)+34px)] sm:pb-9 space-y-5">
                 {activeCall.callType === 'video' && (
                   <div className="flex justify-center">
                     <button
@@ -742,10 +1042,10 @@ export function AudioCallOverlay() {
                         hapticTap('medium');
                         void acceptIncomingCall('audio');
                       }}
-                      className="min-h-[42px] px-5 rounded-full bg-white/12 hover:bg-white/20 backdrop-blur-md border border-white/14 text-white/95 font-medium text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[44px] px-5 rounded-full bg-white/14 hover:bg-white/22 backdrop-blur-xl border border-white/15 text-white font-medium text-xs inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Phone className="w-3.5 h-3.5" />
-                      <span>Answer with audio only</span>
+                      <span>Join with audio only</span>
                     </button>
                   </div>
                 )}
@@ -790,16 +1090,36 @@ export function AudioCallOverlay() {
               </div>
             </div>
           ) : isVideoMode ? (
-            /* 4. ACTIVE VIDEO CALL THEATER (With Full Two-Way Screen Sharing & Split View) */
-            <div className="relative w-full h-[100dvh] sm:h-[min(88vh,780px)] sm:max-w-5xl sm:rounded-[34px] bg-[#070B13] text-white sm:border sm:border-white/14 shadow-2xl overflow-hidden flex flex-col">
-              {/* Primary Stage Canvas */}
-              <div className="relative flex-1 w-full h-full bg-[#070B13] overflow-hidden">
+            /* 4. INSTAGRAM-STYLE ACTIVE VIDEO CALL THEATER */
+            <div className="relative w-full h-[100dvh] sm:h-[min(88vh,800px)] sm:max-w-5xl sm:rounded-[34px] bg-[#090B10] text-white sm:border sm:border-white/14 shadow-2xl overflow-hidden flex flex-col">
+              {/* Primary Stage Canvas (tap empty stage in full-screen call to toggle HUD) */}
+              <div
+                ref={stageContainerRef}
+                onClick={() => {
+                  if (shareSheetOpen) return;
+                  if (activeTray !== 'none') {
+                    setActiveTray('none');
+                    return;
+                  }
+                  if (
+                    activeCall.phase === 'connected' &&
+                    stageMode === 'camera' &&
+                    videoLayout === 'pip' &&
+                    !anyScreenSharing &&
+                    (showRemoteVideoFeed || (isLocalFocused && showLocalVideoFeed))
+                  ) {
+                    setControlsVisible((v) => !v);
+                  }
+                }}
+                className="relative flex-1 w-full h-full bg-[#090B10] overflow-hidden"
+              >
                 {stageMode === 'split_screens' && bothScreensActive ? (
                   /* TWO-WAY SIMULTANEOUS SCREEN SHARE SPLIT VIEW */
-                  <div className="w-full h-full bg-[#05080F] pt-[calc(env(safe-area-inset-top)+104px)] sm:pt-28 pb-[calc(env(safe-area-inset-bottom)+104px)] sm:pb-24 px-3 sm:px-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="w-full h-full bg-[#05070C] pt-[calc(env(safe-area-inset-top)+104px)] sm:pt-28 pb-[calc(env(safe-area-inset-bottom)+104px)] sm:pb-24 px-3 sm:px-5 grid grid-cols-1 md:grid-cols-2 gap-3">
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         hapticTap('light');
                         setStageMode('remote_screen');
                       }}
@@ -811,10 +1131,10 @@ export function AudioCallOverlay() {
                         label={`${activeCall.peerName}'s shared screen`}
                         className="w-full h-full object-contain"
                       />
-                      <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-emerald-300 inline-flex items-center gap-1.5">
+                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md text-[11px] font-semibold text-emerald-300 inline-flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                         <span>{peerFirstName}&apos;s screen</span>
-                      </div>
+                      </span>
                       <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md text-[11px] text-white/85 opacity-0 group-hover:opacity-100 transition-opacity">
                         Focus
                       </span>
@@ -822,7 +1142,8 @@ export function AudioCallOverlay() {
 
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         hapticTap('light');
                         setStageMode('local_screen');
                       }}
@@ -834,10 +1155,10 @@ export function AudioCallOverlay() {
                         label="Your shared screen"
                         className="w-full h-full object-contain"
                       />
-                      <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1.5">
+                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
                         <span>Your screen</span>
-                      </div>
+                      </span>
                       <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md text-[11px] text-white/85 opacity-0 group-hover:opacity-100 transition-opacity">
                         Focus
                       </span>
@@ -845,7 +1166,7 @@ export function AudioCallOverlay() {
                   </div>
                 ) : stageMode === 'remote_screen' && hasRemoteScreen ? (
                   /* PEER'S SHARED SCREEN PRIMARY VIEW */
-                  <div className="w-full h-full bg-[#05080F] flex items-center justify-center">
+                  <div className="w-full h-full bg-[#05070C] flex items-center justify-center">
                     <VideoFeed
                       stream={remoteScreenStream}
                       mediaVersion={screenMediaVersion}
@@ -854,9 +1175,9 @@ export function AudioCallOverlay() {
                     />
                   </div>
                 ) : stageMode === 'local_screen' && hasLocalScreen ? (
-                  /* LOCAL USER'S SHARED SCREEN PRIMARY VIEW (or interactive canvas presenter when active) */
+                  /* LOCAL USER'S SHARED SCREEN PRIMARY VIEW */
                   presenterSession ? null : (
-                    <div className="w-full h-full bg-[#05080F] flex items-center justify-center">
+                    <div className="w-full h-full bg-[#05070C] flex items-center justify-center">
                       <VideoFeed
                         stream={localScreenStream}
                         mediaVersion={screenMediaVersion}
@@ -865,8 +1186,88 @@ export function AudioCallOverlay() {
                       />
                     </div>
                   )
+                ) : videoLayout === 'split' && !anyScreenSharing ? (
+                  /* INSTAGRAM 50/50 SPLIT-SCREEN CAMERA LAYOUT (Peer top/left · You bottom/right) */
+                  <div className="w-full h-full grid grid-rows-2 md:grid-rows-1 md:grid-cols-2 gap-1.5 p-1.5 bg-black">
+                    {/* Peer Half */}
+                    <div className="relative w-full h-full rounded-[22px] overflow-hidden bg-[#0E1119]">
+                      {showRemoteVideoFeed ? (
+                        <VideoFeed
+                          stream={remoteStream}
+                          mediaVersion={remoteMediaVersion}
+                          label={`Live video from ${activeCall.peerName}`}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <AvatarPortraitStage
+                          avatarUrl={activeCall.peerAvatarUrl}
+                          name={activeCall.peerName}
+                          subtitle={remoteFallbackMessage}
+                          isMuted={isRemoteMuted}
+                          audioLevel={remoteAudioLevel}
+                          ringVariant={
+                            activeCall.phase === 'reconnecting'
+                              ? 'reconnecting'
+                              : activeCall.phase === 'connected'
+                                ? 'connected'
+                                : 'ringing'
+                          }
+                          compact
+                        />
+                      )}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-white">
+                        <span className="truncate">{peerFirstName}</span>
+                        {isRemoteMuted && <MicOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                      </div>
+                    </div>
+
+                    {/* Local Self Half */}
+                    <div className="relative w-full h-full rounded-[22px] overflow-hidden bg-[#0E1119]">
+                      {showLocalVideoFeed ? (
+                        <VideoFeed
+                          stream={localStream}
+                          mediaVersion={localMediaVersion}
+                          mirrored={facingMode === 'user'}
+                          cssFilter={localCssFilterFallback}
+                          label="Your camera preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <AvatarPortraitStage
+                          avatarUrl={selfAvatarUrl}
+                          name={selfName}
+                          subtitle="Camera off"
+                          isMuted={isMuted}
+                          compact
+                        />
+                      )}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-white">
+                        <span>You</span>
+                        {isMuted && <MicOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                      </div>
+                    </div>
+                  </div>
+                ) : isLocalFocused ? (
+                  /* SWAPPED MAIN STAGE: LOCAL USER FULL-BLEED (CAMERA OR SELF PROFILE PICTURE) */
+                  showLocalVideoFeed ? (
+                    <VideoFeed
+                      stream={localStream}
+                      mediaVersion={localMediaVersion}
+                      mirrored={facingMode === 'user'}
+                      cssFilter={localCssFilterFallback}
+                      label="Your camera preview"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <AvatarPortraitStage
+                      avatarUrl={selfAvatarUrl}
+                      name={selfName}
+                      subtitle="Your camera is off"
+                      isMuted={isMuted}
+                    />
+                  )
                 ) : showRemoteVideoFeed ? (
-                  /* REMOTE CAMERA FULL-BLEED VIEW */
+                  /* DEFAULT MAIN STAGE: PEER LIVE VIDEO FULL-BLEED */
                   <VideoFeed
                     stream={remoteStream}
                     mediaVersion={remoteMediaVersion}
@@ -874,61 +1275,27 @@ export function AudioCallOverlay() {
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  /* CAMERA OFF / CONNECTING AMBIENT PORTRAIT */
-                  <div className="relative w-full h-full flex flex-col items-center justify-center px-6 text-center">
-                    <CallAmbientBackdrop avatarUrl={activeCall.peerAvatarUrl} tone="ocean" />
-                    <div className="relative z-10 flex flex-col items-center space-y-5">
-                      <div className="relative flex items-center justify-center">
-                        {(activeCall.phase === 'ringing_out' ||
-                          activeCall.phase === 'calling' ||
-                          activeCall.phase === 'connecting') && (
-                          <span className="pointer-events-none absolute w-32 h-32 rounded-full border border-sky-300/35 animate-call-ring" />
-                        )}
-                        <div
-                          className="rounded-full transition-transform duration-100"
-                          style={{
-                            boxShadow:
-                              remoteAudioLevel > 0.05
-                                ? `0 0 0 ${Math.round(6 + remoteAudioLevel * 18)}px rgba(56, 189, 248, ${(
-                                    0.14 +
-                                    remoteAudioLevel * 0.28
-                                  ).toFixed(2)})`
-                                : undefined,
-                          }}
-                        >
-                          <Avatar
-                            src={activeCall.peerAvatarUrl}
-                            name={activeCall.peerName}
-                            size="xl"
-                            className={`w-28 h-28 text-3xl ring-4 shadow-2xl ${
-                              activeCall.phase === 'reconnecting'
-                                ? 'ring-amber-400/70'
-                                : activeCall.phase === 'connected'
-                                  ? 'ring-emerald-400/70'
-                                  : 'ring-white/20'
-                            }`}
-                          />
-                        </div>
-                      </div>
-                      <div className="space-y-1.5 max-w-sm">
-                        <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-                          {activeCall.peerName}
-                        </h2>
-                        <p
-                          className={`text-sm ${
-                            activeCall.phase === 'reconnecting'
-                              ? 'text-amber-300 font-medium'
-                              : 'text-white/75'
-                          }`}
-                        >
-                          {remoteFallbackMessage}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  /* PEER CAMERA OFF / RINGING / RECONNECTING: BLURRED PHOTO BACKDROP + LARGE PROFILE PICTURE */
+                  <AvatarPortraitStage
+                    avatarUrl={activeCall.peerAvatarUrl}
+                    name={activeCall.peerName}
+                    subtitle={remoteFallbackMessage}
+                    isMuted={isRemoteMuted}
+                    audioLevel={remoteAudioLevel}
+                    ringVariant={
+                      activeCall.phase === 'reconnecting'
+                        ? 'reconnecting'
+                        : activeCall.phase === 'connected'
+                          ? 'connected'
+                          : 'ringing'
+                    }
+                  />
                 )}
 
-                {/* Live Mobile Photo / Screenshot / Whiteboard Presenter (stays mounted while streaming so switching views never interrupts the WebRTC stream) */}
+                {/* Floating Live Reactions Overlay */}
+                {floatingReactionsLayer}
+
+                {/* Live Mobile Photo / Screenshot / Whiteboard Presenter */}
                 {presenterSession && (
                   <MobileScreenPresenter
                     key={presenterSession.id}
@@ -943,7 +1310,7 @@ export function AudioCallOverlay() {
                   />
                 )}
 
-                {/* Hidden Photo/Screenshot Picker triggered synchronously from Mobile Share Sheet */}
+                {/* Hidden Photo/Screenshot Picker */}
                 <input
                   ref={quickPhotoInputRef}
                   type="file"
@@ -964,72 +1331,144 @@ export function AudioCallOverlay() {
                   }}
                 />
 
-                {/* Top Overlay Header + Two-Way Screen Share Switcher */}
-                <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/80 via-black/38 to-transparent px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+14px)] sm:pt-5 pb-12 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="font-display text-base sm:text-lg font-bold tracking-tight truncate drop-shadow-sm">
-                        {activeCall.peerName}
-                      </h2>
-                      <div className="mt-0.5 flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs font-mono tabular-nums">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              activeCall.phase === 'reconnecting'
-                                ? 'bg-amber-400'
-                                : activeCall.phase === 'connected'
-                                  ? 'bg-emerald-400'
-                                  : 'bg-sky-300 animate-pulse'
-                            }`}
-                          />
-                          <span
-                            className={
-                              activeCall.phase === 'reconnecting'
-                                ? 'text-amber-300'
-                                : activeCall.phase === 'connected'
-                                  ? 'text-emerald-300'
-                                  : 'text-white/80'
-                            }
-                          >
-                            {activeCall.phase === 'reconnecting' ? 'Reconnecting...' : statusLabel}
-                          </span>
-                        </span>
-                        <span className="text-white/35">·</span>
-                        <span className="text-white/70 uppercase tracking-[0.08em] text-[10px]">
-                          {bothScreensActive
-                            ? '2 Screens Live'
-                            : anyScreenSharing
-                              ? 'Screen Share'
-                              : 'P2P Video'}
-                        </span>
-                        {isRemoteMuted && activeCall.phase === 'connected' && (
-                          <>
-                            <span className="text-white/35">·</span>
-                            <span className="text-amber-300 inline-flex items-center gap-1">
-                              <MicOff className="w-3 h-3" />
-                              {peerFirstName} muted
+                {/* Top Overlay Header + Instagram Quick Actions */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={`pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/78 via-black/32 to-transparent px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+14px)] sm:pt-5 pb-12 space-y-3 transition-all duration-200 ${
+                    hudShown ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hapticTap('light');
+                          setMinimized(true);
+                        }}
+                        aria-label="Minimize video call"
+                        title="Minimize"
+                        className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-xl border border-white/14 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
+                      >
+                        <ChevronDown className="w-5 h-5" />
+                      </button>
+
+                      <div className="min-w-0">
+                        <h2 className="font-display text-base sm:text-lg font-bold tracking-tight truncate drop-shadow-sm">
+                          {activeCall.peerName}
+                        </h2>
+                        <div className="mt-0.5 flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs font-mono tabular-nums">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                activeCall.phase === 'reconnecting'
+                                  ? 'bg-amber-400'
+                                  : activeCall.phase === 'connected'
+                                    ? 'bg-emerald-400'
+                                    : 'bg-sky-300 animate-pulse'
+                              }`}
+                            />
+                            <span
+                              className={
+                                activeCall.phase === 'reconnecting'
+                                  ? 'text-amber-300'
+                                  : 'text-white/85'
+                              }
+                            >
+                              {statusLabel}
                             </span>
-                          </>
-                        )}
+                          </span>
+                          <span className="text-white/35">·</span>
+                          <span className="text-white/70 text-[11px] font-sans">
+                            {bothScreensActive
+                              ? '2 Screens Live'
+                              : anyScreenSharing
+                                ? 'Screen Share'
+                                : videoLayout === 'split'
+                                  ? 'Split View'
+                                  : 'Video'}
+                          </span>
+                          {isRemoteMuted && activeCall.phase === 'connected' && (
+                            <>
+                              <span className="text-white/35">·</span>
+                              <span className="text-amber-300 inline-flex items-center gap-1 font-sans">
+                                <MicOff className="w-3 h-3" />
+                                {peerFirstName} muted
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hapticTap('light');
-                        setMinimized(true);
-                      }}
-                      aria-label="Minimize video call"
-                      className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
-                    >
-                      <Minimize2 className="w-4 h-4" />
-                    </button>
+                    {/* Top-Right Instagram Controls: Flip · Layout · Audio-only */}
+                    <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+                      {canSwitchCamera && !isCameraOff && (
+                        <button
+                          type="button"
+                          disabled={isSwitchingCamera}
+                          onClick={() => {
+                            hapticTap('light');
+                            void switchCamera();
+                          }}
+                          aria-label="Flip front or rear camera"
+                          title="Flip camera"
+                          className="min-h-[44px] min-w-[44px] rounded-full bg-black/40 hover:bg-black/60 disabled:opacity-50 backdrop-blur-xl border border-white/14 flex items-center justify-center text-white transition-colors cursor-pointer"
+                        >
+                          {isSwitchingCamera ? (
+                            <Loader2 className="w-4.5 h-4.5 animate-spin" />
+                          ) : (
+                            <SwitchCamera className="w-4.5 h-4.5" />
+                          )}
+                        </button>
+                      )}
+
+                      {!anyScreenSharing && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            hapticTap('light');
+                            setIsLocalFocused(false);
+                            setVideoLayout((cur) => (cur === 'pip' ? 'split' : 'pip'));
+                          }}
+                          aria-label={
+                            videoLayout === 'split'
+                              ? 'Switch to floating picture-in-picture layout'
+                              : 'Switch to 50/50 split-screen layout'
+                          }
+                          aria-pressed={videoLayout === 'split'}
+                          title={videoLayout === 'split' ? 'Floating view' : 'Split layout'}
+                          className={`min-h-[44px] min-w-[44px] rounded-full backdrop-blur-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                            videoLayout === 'split'
+                              ? 'bg-white text-slate-900 border-white'
+                              : 'bg-black/40 hover:bg-black/60 text-white border-white/14'
+                          }`}
+                        >
+                          {isMobileDevice ? (
+                            <Rows2 className="w-4.5 h-4.5" />
+                          ) : (
+                            <Columns2 className="w-4.5 h-4.5" />
+                          )}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hapticTap('light');
+                          void switchToAudioOnly();
+                        }}
+                        aria-label="Switch to audio only without disconnecting"
+                        title="Switch to audio only"
+                        className="min-h-[44px] min-w-[44px] rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-xl border border-white/14 flex items-center justify-center text-white transition-colors cursor-pointer"
+                      >
+                        <Phone className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Active Screen-Sharing Switcher Bar */}
                   {bothScreensActive ? (
-                    /* BOTH PARTICIPANTS ARE SHARING — Full Interactive Stage Switcher */
                     <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
                       <div className="inline-flex items-center p-1 rounded-2xl bg-[#0B101B]/82 backdrop-blur-xl border border-white/15 shadow-xl text-xs">
                         <button
@@ -1106,7 +1545,6 @@ export function AudioCallOverlay() {
                       </button>
                     </div>
                   ) : anyScreenSharing ? (
-                    /* SINGLE PARTICIPANT SHARING */
                     <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#0B101B]/82 border border-white/15 backdrop-blur-xl shadow-xl text-xs">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
                         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -1139,129 +1577,244 @@ export function AudioCallOverlay() {
                   ) : null}
                 </div>
 
-                {/* Floating Picture-in-Picture Preview */}
-                {anyScreenSharing ? (
-                  <button
-                    type="button"
-                    onClick={handleToggleScreenCamera}
+                {/* Draggable 4-Corner Snapping + Tap-to-Swap Floating PiP Preview */}
+                {(anyScreenSharing || videoLayout === 'pip') && (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handlePipTapAction();
+                      }
+                    }}
+                    onPointerDown={handlePipPointerDown}
+                    onPointerMove={handlePipPointerMove}
+                    onPointerUp={handlePipPointerUp}
+                    onPointerCancel={() => {
+                      dragOriginRef.current = null;
+                      setDragOffset(null);
+                    }}
                     aria-label={
-                      stageMode === 'camera'
-                        ? 'Switch main view to shared screen'
-                        : 'Switch main view to camera'
+                      anyScreenSharing
+                        ? stageMode === 'camera'
+                          ? 'Switch main view to shared screen'
+                          : 'Switch main view to camera'
+                        : isLocalFocused
+                          ? `Tap to focus ${peerFirstName}'s view, or drag to reposition`
+                          : 'Tap to swap self view to main screen, or drag to reposition'
                     }
                     title={
-                      stageMode === 'camera'
-                        ? 'Tap to return to shared screen'
-                        : 'Tap to focus camera view'
+                      anyScreenSharing
+                        ? 'Tap to switch view · Drag to move'
+                        : 'Tap to swap views · Drag to move'
                     }
-                    className={`absolute right-3 sm:right-5 z-20 w-[124px] h-[92px] sm:w-[206px] sm:h-[128px] rounded-[20px] overflow-hidden border border-white/25 bg-[#101624] shadow-[0_18px_40px_-10px_rgba(0,0,0,0.75)] transition-all hover:scale-[1.02] cursor-pointer ${
-                      pipCorner === 'bottom-right'
-                        ? 'bottom-[calc(env(safe-area-inset-bottom)+106px)] sm:bottom-24'
-                        : 'top-[calc(env(safe-area-inset-top)+120px)] sm:top-28'
-                    }`}
+                    style={
+                      dragOffset
+                        ? {
+                            transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) scale(1.03)`,
+                            touchAction: 'none',
+                          }
+                        : { touchAction: 'none' }
+                    }
+                    className={`absolute z-20 ${
+                      anyScreenSharing
+                        ? 'w-[126px] h-[94px] sm:w-[206px] sm:h-[128px]'
+                        : 'w-[104px] h-[152px] sm:w-[178px] sm:h-[122px]'
+                    } rounded-[22px] overflow-hidden border border-white/25 bg-[#10131C] shadow-[0_20px_44px_-10px_rgba(0,0,0,0.8)] select-none cursor-grab active:cursor-grabbing ${
+                      dragOffset ? '' : 'transition-all duration-300'
+                    } ${pipCornerClasses}`}
                   >
-                    {stageMode !== 'camera' ? (
-                      /* Always show the OTHER participant's camera while presenting or viewing a screen */
-                      showRemoteVideoFeed ? (
+                    {anyScreenSharing ? (
+                      stageMode !== 'camera' ? (
+                        showRemoteVideoFeed ? (
+                          <VideoFeed
+                            stream={remoteStream}
+                            mediaVersion={remoteMediaVersion}
+                            label={`${activeCall.peerName}'s camera`}
+                            className="w-full h-full object-cover pointer-events-none"
+                          />
+                        ) : (
+                          <div className="relative w-full h-full flex flex-col items-center justify-center">
+                            <CallAmbientBackdrop avatarUrl={activeCall.peerAvatarUrl} tone="neutral" />
+                            <Avatar
+                              src={activeCall.peerAvatarUrl}
+                              name={activeCall.peerName}
+                              size="md"
+                              className="relative z-10 w-12 h-12 ring-2 ring-white/25 shadow-lg"
+                            />
+                          </div>
+                        )
+                      ) : preferredScreenStream ? (
                         <VideoFeed
-                          stream={remoteStream}
-                          mediaVersion={remoteMediaVersion}
-                          label={`${activeCall.peerName}'s camera`}
-                          className="w-full h-full object-cover"
+                          stream={preferredScreenStream}
+                          mediaVersion={screenMediaVersion}
+                          label="Shared screen preview"
+                          className="w-full h-full object-contain bg-black pointer-events-none"
+                        />
+                      ) : null
+                    ) : pipIsShowingSelf ? (
+                      /* Self-View inside PiP: Live camera OR Local user's Profile Picture! */
+                      showLocalVideoFeed ? (
+                        <VideoFeed
+                          stream={localStream}
+                          mediaVersion={localMediaVersion}
+                          mirrored={facingMode === 'user'}
+                          cssFilter={localCssFilterFallback}
+                          label="Your camera preview"
+                          className="w-full h-full object-cover pointer-events-none"
                         />
                       ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-300 px-2">
+                        <div className="relative w-full h-full flex flex-col items-center justify-center gap-1.5">
+                          <CallAmbientBackdrop avatarUrl={selfAvatarUrl} tone="neutral" />
+                          <div className="relative z-10 flex flex-col items-center gap-1.5">
+                            <Avatar
+                              src={selfAvatarUrl}
+                              name={selfName}
+                              size="md"
+                              className="w-12 h-12 sm:w-14 sm:h-14 ring-2 ring-white/25 shadow-xl"
+                            />
+                            <span className="text-[10px] font-medium text-white/70 inline-flex items-center gap-1">
+                              <VideoOff className="w-2.5 h-2.5" />
+                              Off
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    ) : /* Swapped: Remote Peer inside PiP (Live camera OR Peer's Profile Picture!) */
+                    showRemoteVideoFeed ? (
+                      <VideoFeed
+                        stream={remoteStream}
+                        mediaVersion={remoteMediaVersion}
+                        label={`${activeCall.peerName}'s camera`}
+                        className="w-full h-full object-cover pointer-events-none"
+                      />
+                    ) : (
+                      <div className="relative w-full h-full flex flex-col items-center justify-center gap-1.5">
+                        <CallAmbientBackdrop avatarUrl={activeCall.peerAvatarUrl} tone="neutral" />
+                        <div className="relative z-10 flex flex-col items-center gap-1.5">
                           <Avatar
                             src={activeCall.peerAvatarUrl}
                             name={activeCall.peerName}
-                            size="sm"
+                            size="md"
+                            className="w-12 h-12 sm:w-14 sm:h-14 ring-2 ring-white/25 shadow-xl"
                           />
-                          <span className="text-[11px] font-medium truncate max-w-full">
-                            {peerFirstName}
+                          <span className="text-[10px] font-medium text-white/70 inline-flex items-center gap-1">
+                            <VideoOff className="w-2.5 h-2.5" />
+                            Off
                           </span>
                         </div>
-                      )
-                    ) : preferredScreenStream ? (
-                      <VideoFeed
-                        stream={preferredScreenStream}
-                        mediaVersion={screenMediaVersion}
-                        label="Shared screen preview"
-                        className="w-full h-full object-contain bg-black"
-                      />
-                    ) : null}
-
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-2.5 py-1.5 flex items-center justify-between text-[11px] font-medium text-white">
-                      <span className="truncate">
-                        {stageMode !== 'camera'
-                          ? peerFirstName
-                          : hasRemoteScreen
-                            ? `${peerFirstName}'s screen`
-                            : 'Your screen'}
-                      </span>
-                      <ArrowLeftRight className="w-3 h-3 shrink-0 opacity-85" />
-                    </div>
-                  </button>
-                ) : (
-                  /* Normal 1:1 Video Call — Self-View PiP (Tap to switch corner) */
-                  <button
-                    type="button"
-                    onClick={() => {
-                      hapticTap('light');
-                      setPipCorner((c) => (c === 'bottom-right' ? 'top-right' : 'bottom-right'));
-                    }}
-                    aria-label="Move self-view preview position"
-                    title="Tap to move preview"
-                    className={`absolute right-3 sm:right-5 z-20 w-[108px] h-[152px] sm:w-[186px] sm:h-[124px] rounded-[22px] overflow-hidden border border-white/24 bg-[#101624] shadow-[0_18px_40px_-10px_rgba(0,0,0,0.75)] transition-all duration-300 cursor-pointer ${
-                      pipCorner === 'bottom-right'
-                        ? 'bottom-[calc(env(safe-area-inset-bottom)+106px)] sm:bottom-24'
-                        : 'top-[calc(env(safe-area-inset-top)+74px)] sm:top-20'
-                    }`}
-                  >
-                    {showLocalVideoFeed ? (
-                      <VideoFeed
-                        stream={localStream}
-                        mediaVersion={localMediaVersion}
-                        mirrored={facingMode === 'user'}
-                        label="Your camera preview"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-300 px-2">
-                        <VideoOff className="w-5 h-5 text-slate-400" />
-                        <span className="text-[11px] font-medium">Camera off</span>
                       </div>
                     )}
 
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2.5 py-1.5 flex items-center justify-between text-[11px] font-medium text-white">
-                      <span>You</span>
-                      {isMuted && <MicOff className="w-3.5 h-3.5 text-amber-300" />}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/82 to-transparent px-2.5 py-1.5 flex items-center justify-between text-[11px] font-semibold text-white">
+                      <span className="truncate">
+                        {anyScreenSharing
+                          ? stageMode !== 'camera'
+                            ? peerFirstName
+                            : hasRemoteScreen
+                              ? `${peerFirstName}'s screen`
+                              : 'Your screen'
+                          : pipIsShowingSelf
+                            ? 'You'
+                            : peerFirstName}
+                      </span>
+                      <span className="inline-flex items-center gap-1 shrink-0">
+                        {(pipIsShowingSelf ? isMuted : isRemoteMuted) && (
+                          <MicOff className="w-3 h-3 text-amber-300" />
+                        )}
+                        <ArrowLeftRight className="w-3 h-3 opacity-80" />
+                      </span>
                     </div>
-                  </button>
+                  </div>
                 )}
 
-                {/* Bottom Frosted Floating Control Dock */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-3 sm:px-6 pt-12 pb-[calc(env(safe-area-inset-bottom)+18px)] sm:pb-6 flex justify-center">
-                  <div className="pointer-events-auto inline-flex items-center justify-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-3.5 py-2 rounded-[28px] bg-[#0D1320]/78 backdrop-blur-2xl border border-white/14 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.75)]">
-                    {/* Mute / Unmute */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hapticTap('light');
-                        toggleMute();
-                      }}
-                      aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-                      aria-pressed={isMuted}
-                      title={isMuted ? 'Unmute' : 'Mute'}
-                      className={`min-h-[48px] min-w-[48px] sm:px-4 rounded-full font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer ${
-                        isMuted
-                          ? 'bg-white text-slate-900 shadow-md'
-                          : 'bg-white/12 hover:bg-white/22 text-white'
-                      }`}
-                    >
-                      {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-                      <span className="hidden sm:inline">{isMuted ? 'Unmute' : 'Mute'}</span>
-                    </button>
+                {/* Bottom Instagram Trays (Camera Effects or Live Reactions) + Floating Control Dock */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/84 via-black/38 to-transparent px-3 sm:px-6 pt-12 pb-[calc(env(safe-area-inset-bottom)+18px)] sm:pb-6 flex flex-col items-center gap-3 transition-all duration-200 ${
+                    hudShown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
+                  }`}
+                >
+                  {/* Tray 1: Instagram Live Camera Effects Strip */}
+                  {activeTray === 'effects' && (
+                    <div className="pointer-events-auto max-w-full rounded-[26px] bg-[#11151F]/88 backdrop-blur-2xl border border-white/14 shadow-2xl px-3 py-2.5 animate-sheet-up">
+                      <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
+                        {CAMERA_FILTERS.map((filter) => {
+                          const selected = activeCameraFilter === filter.id;
+                          return (
+                            <button
+                              key={filter.id}
+                              type="button"
+                              onClick={() => {
+                                hapticTap('light');
+                                if (isCameraOff) {
+                                  void toggleCamera();
+                                }
+                                void setCameraFilter(filter.id);
+                              }}
+                              className="flex flex-col items-center gap-1.5 shrink-0 min-w-[54px] cursor-pointer group"
+                            >
+                              <div
+                                className={`w-12 h-12 rounded-full p-0.5 transition-all ${
+                                  selected
+                                    ? 'ring-2 ring-white scale-105'
+                                    : 'ring-1 ring-white/20 opacity-85 group-hover:opacity-100'
+                                }`}
+                              >
+                                <div
+                                  className={`w-full h-full rounded-full overflow-hidden bg-gradient-to-br ${filter.swatch} flex items-center justify-center`}
+                                >
+                                  {selfAvatarUrl ? (
+                                    <img
+                                      src={selfAvatarUrl}
+                                      alt=""
+                                      referrerPolicy="no-referrer"
+                                      style={{ filter: CALL_CAMERA_FILTER_CSS[filter.id] }}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <Sparkles className="w-4 h-4 text-white/90" />
+                                  )}
+                                </div>
+                              </div>
+                              <span
+                                className={`text-[10.5px] font-medium whitespace-nowrap ${
+                                  selected ? 'text-white font-semibold' : 'text-white/70'
+                                }`}
+                              >
+                                {filter.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
+                  {/* Tray 2: Instagram Live Emoji Reaction Bar */}
+                  {activeTray === 'reactions' && (
+                    <div className="pointer-events-auto max-w-full rounded-full bg-[#11151F]/88 backdrop-blur-2xl border border-white/14 shadow-2xl px-2.5 py-2 flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar animate-sheet-up">
+                      {CALL_REACTIONS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => {
+                            hapticTap('light');
+                            sendCallReaction(emoji);
+                          }}
+                          aria-label={`Send ${emoji} reaction`}
+                          className="min-h-[44px] min-w-[44px] rounded-full hover:bg-white/14 active:scale-125 flex items-center justify-center text-2xl transition-transform cursor-pointer shrink-0"
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Instagram Frosted Bottom Control Dock */}
+                  <div className="pointer-events-auto inline-flex items-center justify-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 rounded-[30px] bg-[#11151F]/80 backdrop-blur-2xl border border-white/12 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.82)]">
                     {/* Camera On / Off */}
                     <button
                       type="button"
@@ -1272,10 +1825,10 @@ export function AudioCallOverlay() {
                       aria-label={isCameraOff ? 'Turn camera on' : 'Turn camera off'}
                       aria-pressed={isCameraOff}
                       title={isCameraOff ? 'Turn camera on' : 'Turn camera off'}
-                      className={`min-h-[48px] min-w-[48px] sm:px-4 rounded-full font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer ${
+                      className={`min-h-[46px] min-w-[46px] sm:min-h-[50px] sm:min-w-[50px] rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
                         isCameraOff
                           ? 'bg-white text-slate-900 shadow-md'
-                          : 'bg-white/12 hover:bg-white/22 text-white'
+                          : 'bg-white/14 hover:bg-white/24 text-white'
                       }`}
                     >
                       {isCameraOff ? (
@@ -1283,17 +1836,77 @@ export function AudioCallOverlay() {
                       ) : (
                         <Video className="w-5 h-5" />
                       )}
-                      <span className="hidden sm:inline">
-                        {isCameraOff ? 'Cam Off' : 'Camera'}
-                      </span>
                     </button>
 
-                    {/* Share / Stop Screen (Works on Desktop, Android & iPhone!) */}
+                    {/* Mic Mute / Unmute */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('light');
+                        toggleMute();
+                      }}
+                      aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                      aria-pressed={isMuted}
+                      title={isMuted ? 'Unmute' : 'Mute'}
+                      className={`min-h-[46px] min-w-[46px] sm:min-h-[50px] sm:min-w-[50px] rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                        isMuted
+                          ? 'bg-white text-slate-900 shadow-md'
+                          : 'bg-white/14 hover:bg-white/24 text-white'
+                      }`}
+                    >
+                      {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+                    </button>
+
+                    {/* Instagram Camera Effects */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('light');
+                        setActiveTray((t) => (t === 'effects' ? 'none' : 'effects'));
+                      }}
+                      aria-label="Camera effects and filters"
+                      aria-pressed={activeTray === 'effects' || activeCameraFilter !== 'none'}
+                      title="Effects"
+                      className={`relative min-h-[46px] min-w-[46px] sm:min-h-[50px] sm:min-w-[50px] rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                        activeTray === 'effects'
+                          ? 'bg-white text-slate-900 shadow-md'
+                          : activeCameraFilter !== 'none'
+                            ? 'bg-white/28 text-white ring-1 ring-white/40'
+                            : 'bg-white/14 hover:bg-white/24 text-white'
+                      }`}
+                    >
+                      <Sparkles className="w-5 h-5" />
+                      {activeCameraFilter !== 'none' && activeTray !== 'effects' && (
+                        <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-amber-300" />
+                      )}
+                    </button>
+
+                    {/* Live Call Reactions */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('light');
+                        setActiveTray((t) => (t === 'reactions' ? 'none' : 'reactions'));
+                      }}
+                      aria-label="Send live reaction"
+                      aria-pressed={activeTray === 'reactions'}
+                      title="Reactions"
+                      className={`min-h-[46px] min-w-[46px] sm:min-h-[50px] sm:min-w-[50px] rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                        activeTray === 'reactions'
+                          ? 'bg-white text-slate-900 shadow-md'
+                          : 'bg-white/14 hover:bg-white/24 text-white'
+                      }`}
+                    >
+                      <SmilePlus className="w-5 h-5" />
+                    </button>
+
+                    {/* Share Screen / Photos / Whiteboard */}
                     <button
                       type="button"
                       disabled={!isScreenShareSupported || activeCall.phase !== 'connected'}
                       onClick={() => {
                         hapticTap('medium');
+                        setActiveTray('none');
                         if (isScreenSharing || presenterSession) {
                           setPresenterSession(null);
                           void stopScreenShare();
@@ -1314,14 +1927,12 @@ export function AudioCallOverlay() {
                       title={
                         isScreenSharing || presenterSession
                           ? 'Stop sharing'
-                          : isMobileDevice || !isNativeScreenShareSupported
-                            ? 'Share screen, photos, or live whiteboard'
-                            : 'Share your screen, window, or tab'
+                          : 'Share screen, photos, or whiteboard'
                       }
-                      className={`min-h-[48px] min-w-[48px] sm:px-4 rounded-full font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+                      className={`min-h-[46px] min-w-[46px] sm:min-h-[50px] sm:min-w-[50px] rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                         isScreenSharing || presenterSession
                           ? 'bg-[#FF5A36] hover:bg-[#E54522] text-white shadow-[0_8px_22px_-4px_rgba(255,90,54,0.6)]'
-                          : 'bg-white/12 hover:bg-white/22 text-white'
+                          : 'bg-white/14 hover:bg-white/24 text-white'
                       }`}
                     >
                       {isScreenSharing || presenterSession ? (
@@ -1329,46 +1940,6 @@ export function AudioCallOverlay() {
                       ) : (
                         <MonitorUp className="w-5 h-5" />
                       )}
-                      <span className="hidden sm:inline">
-                        {isScreenSharing || presenterSession ? 'Stop Share' : 'Share'}
-                      </span>
-                    </button>
-
-                    {/* Switch Front/Rear Camera */}
-                    {canSwitchCamera && !isCameraOff && (
-                      <button
-                        type="button"
-                        disabled={isSwitchingCamera}
-                        onClick={() => {
-                          hapticTap('light');
-                          void switchCamera();
-                        }}
-                        aria-label="Switch front or rear camera"
-                        title="Switch camera"
-                        className="min-h-[48px] min-w-[48px] sm:px-3.5 rounded-full bg-white/12 hover:bg-white/22 disabled:opacity-50 text-white font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                      >
-                        {isSwitchingCamera ? (
-                          <Loader2 className="w-5 h-5 animate-spin" />
-                        ) : (
-                          <SwitchCamera className="w-5 h-5" />
-                        )}
-                        <span className="hidden md:inline">Flip</span>
-                      </button>
-                    )}
-
-                    {/* Switch to Audio Only */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hapticTap('light');
-                        void switchToAudioOnly();
-                      }}
-                      aria-label="Switch to audio only without disconnecting"
-                      title="Switch to audio only"
-                      className="min-h-[48px] min-w-[48px] sm:px-3.5 rounded-full bg-white/12 hover:bg-white/22 text-white font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                    >
-                      <Phone className="w-4.5 h-4.5" />
-                      <span className="hidden md:inline">Audio</span>
                     </button>
 
                     {/* End Call */}
@@ -1380,10 +1951,9 @@ export function AudioCallOverlay() {
                       }}
                       aria-label="End video call"
                       title="End call"
-                      className="min-h-[48px] min-w-[54px] sm:px-5 rounded-full bg-rose-500 hover:bg-rose-600 text-white font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(244,63,94,0.65)] transition-all active:scale-95 cursor-pointer"
+                      className="min-h-[46px] min-w-[54px] sm:min-h-[50px] sm:min-w-[60px] rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center shadow-[0_10px_24px_-6px_rgba(244,63,94,0.65)] transition-all active:scale-95 cursor-pointer"
                     >
                       <PhoneOff className="w-5 h-5" />
-                      <span className="hidden sm:inline">End</span>
                     </button>
                   </div>
                 </div>
@@ -1392,11 +1962,11 @@ export function AudioCallOverlay() {
                 {shareSheetOpen && (
                   <div
                     onClick={() => setShareSheetOpen(false)}
-                    className="absolute inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-5 animate-page-enter"
+                    className="absolute inset-0 z-40 bg-black/62 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-5 animate-page-enter"
                   >
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="w-full max-w-sm rounded-[28px] bg-[#101624]/96 backdrop-blur-2xl border border-white/14 shadow-2xl p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:pb-4 space-y-2.5 text-white animate-sheet-up"
+                      className="w-full max-w-sm rounded-[28px] bg-[#10141E]/96 backdrop-blur-2xl border border-white/14 shadow-2xl p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] sm:pb-4 space-y-2.5 text-white animate-sheet-up"
                     >
                       <div className="flex items-center justify-between px-1 pb-1">
                         <div>
@@ -1411,13 +1981,12 @@ export function AudioCallOverlay() {
                           type="button"
                           onClick={() => setShareSheetOpen(false)}
                           aria-label="Close share options"
-                          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/18 flex items-center justify-center text-white/80 cursor-pointer"
+                          className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/18 flex items-center justify-center text-white/80 cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </div>
 
-                      {/* Option 1: Native Phone Screen Capture (when browser supports getDisplayMedia, e.g. Android Chrome/Edge) */}
                       {isNativeScreenShareSupported && (
                         <button
                           type="button"
@@ -1440,7 +2009,6 @@ export function AudioCallOverlay() {
                         </button>
                       )}
 
-                      {/* Option 2: Share Photos, Screenshots & Slides (Works on 100% of iOS & Android phones) */}
                       <button
                         type="button"
                         onClick={() => {
@@ -1462,7 +2030,6 @@ export function AudioCallOverlay() {
                         </div>
                       </button>
 
-                      {/* Option 3: Interactive Live Whiteboard (Works on 100% of iOS & Android phones) */}
                       <button
                         type="button"
                         onClick={() => {
@@ -1487,7 +2054,6 @@ export function AudioCallOverlay() {
                         </div>
                       </button>
 
-                      {/* Option 4: Quick Switch to Rear Camera (point at laptop/notebook) */}
                       {canSwitchCamera && !isCameraOff && facingMode === 'user' && (
                         <button
                           type="button"
@@ -1522,15 +2088,29 @@ export function AudioCallOverlay() {
               </div>
             </div>
           ) : (
-            /* 5. ACTIVE AUDIO CALL SCREEN (Voice-reactive avatar + ambient portrait backdrop) */
-            <div className="relative w-full h-[100dvh] sm:h-[min(640px,86vh)] sm:max-w-[400px] sm:rounded-[36px] text-white sm:border sm:border-white/14 shadow-2xl overflow-hidden flex flex-col justify-between">
-              <CallAmbientBackdrop avatarUrl={activeCall.peerAvatarUrl} tone="ocean" />
+            /* 5. INSTAGRAM-STYLE ACTIVE AUDIO CALL SCREEN */
+            <div className="relative w-full h-[100dvh] sm:h-[min(660px,86vh)] sm:max-w-[400px] sm:rounded-[36px] text-white sm:border sm:border-white/14 shadow-2xl overflow-hidden flex flex-col justify-between">
+              <CallAmbientBackdrop avatarUrl={activeCall.peerAvatarUrl} tone="neutral" />
+
+              {floatingReactionsLayer}
 
               {/* Top Bar */}
               <div className="relative z-10 px-5 pt-[calc(env(safe-area-inset-top)+18px)] sm:pt-6 flex items-center justify-between">
-                <div className="inline-flex items-center gap-2 text-xs font-medium text-white/75">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap('light');
+                    setMinimized(true);
+                  }}
+                  aria-label="Minimize audio call"
+                  className="min-h-[44px] min-w-[44px] rounded-full bg-white/12 hover:bg-white/22 backdrop-blur-xl border border-white/12 flex items-center justify-center text-white transition-colors cursor-pointer"
+                >
+                  <ChevronDown className="w-5 h-5" />
+                </button>
+
+                <div className="inline-flex items-center gap-2 text-xs font-medium text-white/80">
                   <span
-                    className={`w-2 h-2 rounded-full ${
+                    className={`w-1.5 h-1.5 rounded-full ${
                       activeCall.phase === 'reconnecting'
                         ? 'bg-amber-400'
                         : activeCall.phase === 'connected'
@@ -1538,19 +2118,10 @@ export function AudioCallOverlay() {
                           : 'bg-sky-300 animate-pulse'
                     }`}
                   />
-                  <span>Campusly Audio</span>
+                  <span>Audio call</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap('light');
-                    setMinimized(true);
-                  }}
-                  aria-label="Minimize call"
-                  className="min-h-[42px] min-w-[42px] rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/12 flex items-center justify-center text-white transition-colors cursor-pointer"
-                >
-                  <Minimize2 className="w-4 h-4" />
-                </button>
+
+                <div className="w-[44px]" aria-hidden="true" />
               </div>
 
               {/* Center Voice-Reactive Portrait */}
@@ -1560,9 +2131,9 @@ export function AudioCallOverlay() {
                     activeCall.phase === 'ringing_out' ||
                     activeCall.phase === 'connecting') && (
                     <>
-                      <span className="pointer-events-none absolute w-36 h-36 rounded-full border border-sky-300/35 animate-call-ring" />
+                      <span className="pointer-events-none absolute w-36 h-36 rounded-full border border-white/28 animate-call-ring" />
                       <span
-                        className="pointer-events-none absolute w-36 h-36 rounded-full border border-white/20 animate-call-ring"
+                        className="pointer-events-none absolute w-36 h-36 rounded-full border border-white/16 animate-call-ring"
                         style={{ animationDelay: '0.8s' }}
                       />
                     </>
@@ -1572,9 +2143,9 @@ export function AudioCallOverlay() {
                     style={{
                       boxShadow:
                         activeCall.phase === 'connected' && remoteAudioLevel > 0.04
-                          ? `0 0 0 ${Math.round(8 + remoteAudioLevel * 22)}px rgba(52, 211, 153, ${(
+                          ? `0 0 0 ${Math.round(8 + remoteAudioLevel * 22)}px rgba(255, 255, 255, ${(
                               0.14 +
-                              remoteAudioLevel * 0.3
+                              remoteAudioLevel * 0.28
                             ).toFixed(2)})`
                           : undefined,
                     }}
@@ -1583,12 +2154,10 @@ export function AudioCallOverlay() {
                       src={activeCall.peerAvatarUrl}
                       name={activeCall.peerName}
                       size="xl"
-                      className={`w-32 h-32 text-4xl ring-4 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ${
+                      className={`w-32 h-32 text-4xl ring-2 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ${
                         activeCall.phase === 'reconnecting'
-                          ? 'ring-amber-400/75'
-                          : activeCall.phase === 'connected'
-                            ? 'ring-emerald-400/75'
-                            : 'ring-white/20'
+                          ? 'ring-amber-400/80'
+                          : 'ring-white/25'
                       }`}
                     />
                   </div>
@@ -1602,23 +2171,29 @@ export function AudioCallOverlay() {
                     activeCall.phase === 'reconnecting'
                       ? 'text-amber-300'
                       : activeCall.phase === 'connected'
-                        ? 'font-mono text-emerald-300'
+                        ? 'font-mono text-white/85'
                         : 'text-white/75'
                   }`}
                 >
                   {statusLabel}
                 </p>
 
-                <div className="mt-3 min-h-[24px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-white/65">
+                <div className="mt-3 min-h-[24px] flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-white/70">
                   {activeCall.callType === 'video' && <span>Audio-only mode</span>}
+                  {activeCall.callType === 'video' &&
+                    activeCall.phase === 'connected' &&
+                    (isMuted || isRemoteMuted) && <span className="text-white/35">·</span>}
                   {activeCall.phase === 'connected' && isMuted && (
                     <span className="text-amber-300 inline-flex items-center gap-1">
                       <MicOff className="w-3.5 h-3.5" />
                       You&apos;re muted
                     </span>
                   )}
+                  {activeCall.phase === 'connected' && isMuted && isRemoteMuted && (
+                    <span className="text-white/35">·</span>
+                  )}
                   {activeCall.phase === 'connected' && isRemoteMuted && (
-                    <span className="text-white/75 inline-flex items-center gap-1">
+                    <span className="text-white/80 inline-flex items-center gap-1">
                       <MicOff className="w-3.5 h-3.5" />
                       {peerFirstName} is muted
                     </span>
@@ -1626,60 +2201,117 @@ export function AudioCallOverlay() {
                 </div>
               </div>
 
-              {/* Bottom Tactile Audio Controls */}
-              <div className="relative z-10 px-6 pb-[calc(env(safe-area-inset-bottom)+34px)] sm:pb-9 flex justify-center">
-                <div className="inline-flex items-center gap-5 px-6 py-3.5 rounded-[32px] bg-[#0D1320]/70 backdrop-blur-2xl border border-white/14 shadow-2xl">
-                  <div className="flex flex-col items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hapticTap('light');
-                        toggleMute();
-                      }}
-                      aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-                      aria-pressed={isMuted}
-                      className={`w-14 h-14 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                        isMuted
-                          ? 'bg-white text-slate-900 shadow-md'
-                          : 'bg-white/14 hover:bg-white/24 text-white'
-                      }`}
-                    >
-                      {isMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
-                    </button>
-                    <span className="text-[11px] font-medium text-white/75">
-                      {isMuted ? 'Unmute' : 'Mute'}
-                    </span>
+              {/* Bottom Tactile Instagram Audio Controls + Reaction Pop Bar */}
+              <div className="relative z-10 px-4 pb-[calc(env(safe-area-inset-bottom)+28px)] sm:pb-8 flex flex-col items-center gap-3">
+                {activeTray === 'reactions' && (
+                  <div className="max-w-full rounded-full bg-[#11151F]/88 backdrop-blur-2xl border border-white/14 shadow-2xl px-2.5 py-2 flex items-center gap-1 overflow-x-auto no-scrollbar animate-sheet-up">
+                    {CALL_REACTIONS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => {
+                          hapticTap('light');
+                          sendCallReaction(emoji);
+                        }}
+                        aria-label={`Send ${emoji} reaction`}
+                        className="min-h-[42px] min-w-[42px] rounded-full hover:bg-white/14 active:scale-125 flex items-center justify-center text-2xl transition-transform cursor-pointer shrink-0"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
                   </div>
+                )}
 
-                  <div className="flex flex-col items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hapticTap('light');
-                        setMinimized(true);
-                      }}
-                      aria-label="Minimize call"
-                      className="w-14 h-14 rounded-full bg-white/14 hover:bg-white/24 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
-                    >
-                      <Minimize2 className="w-5 h-5" />
-                    </button>
-                    <span className="text-[11px] font-medium text-white/75">Hide</span>
-                  </div>
+                <div className="inline-flex items-center justify-center gap-3 sm:gap-4 px-4 py-3 rounded-[30px] bg-[#11151F]/76 backdrop-blur-2xl border border-white/12 shadow-2xl">
+                  {/* Switch Live to Video Call */}
+                  <button
+                    type="button"
+                    disabled={
+                      isUpgradingVideo ||
+                      (activeCall.phase !== 'connected' && activeCall.phase !== 'connecting')
+                    }
+                    onClick={() => {
+                      hapticTap('light');
+                      setActiveTray('none');
+                      setIsUpgradingVideo(true);
+                      void upgradeToVideo().finally(() => setIsUpgradingVideo(false));
+                    }}
+                    aria-label="Turn camera on and switch to video call"
+                    title="Turn on video"
+                    className="w-12 h-12 sm:w-13 sm:h-13 rounded-full bg-white/14 hover:bg-white/24 disabled:opacity-40 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                  >
+                    {isUpgradingVideo ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <Video className="w-5 h-5" />
+                    )}
+                  </button>
 
-                  <div className="flex flex-col items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hapticTap('medium');
-                        void endActiveCall();
-                      }}
-                      aria-label="End audio call"
-                      className="w-14 h-14 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center shadow-[0_12px_28px_-6px_rgba(244,63,94,0.65)] transition-all active:scale-95 cursor-pointer"
-                    >
-                      <PhoneOff className="w-6 h-6" />
-                    </button>
-                    <span className="text-[11px] font-medium text-white/75">End</span>
-                  </div>
+                  {/* Mute / Unmute */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap('light');
+                      toggleMute();
+                    }}
+                    aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                    aria-pressed={isMuted}
+                    title={isMuted ? 'Unmute' : 'Mute'}
+                    className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                      isMuted
+                        ? 'bg-white text-slate-900 shadow-md'
+                        : 'bg-white/14 hover:bg-white/24 text-white'
+                    }`}
+                  >
+                    {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+                  </button>
+
+                  {/* Live Reactions */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap('light');
+                      setActiveTray((t) => (t === 'reactions' ? 'none' : 'reactions'));
+                    }}
+                    aria-label="Send live reaction"
+                    aria-pressed={activeTray === 'reactions'}
+                    title="Reactions"
+                    className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                      activeTray === 'reactions'
+                        ? 'bg-white text-slate-900 shadow-md'
+                        : 'bg-white/14 hover:bg-white/24 text-white'
+                    }`}
+                  >
+                    <SmilePlus className="w-5 h-5" />
+                  </button>
+
+                  {/* Minimize */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap('light');
+                      setMinimized(true);
+                    }}
+                    aria-label="Minimize call"
+                    title="Hide"
+                    className="w-12 h-12 sm:w-13 sm:h-13 rounded-full bg-white/14 hover:bg-white/24 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                  >
+                    <Minimize2 className="w-5 h-5" />
+                  </button>
+
+                  {/* End Call */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap('medium');
+                      void endActiveCall();
+                    }}
+                    aria-label="End audio call"
+                    title="End call"
+                    className="w-14 h-12 sm:h-13 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center shadow-[0_12px_28px_-6px_rgba(244,63,94,0.65)] transition-all active:scale-95 cursor-pointer"
+                  >
+                    <PhoneOff className="w-5 h-5" />
+                  </button>
                 </div>
               </div>
             </div>

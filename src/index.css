@@ -563,6 +563,33 @@
   animation: campus-call-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+@keyframes campus-call-reaction-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.45) rotate(-6deg);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(-8px, -28px, 0) scale(1.18) rotate(5deg);
+  }
+  52% {
+    opacity: 1;
+    transform: translate3d(10px, -115px, 0) scale(1.04) rotate(-4deg);
+  }
+  82% {
+    opacity: 0.72;
+    transform: translate3d(-6px, -195px, 0) scale(0.96) rotate(3deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(4px, -255px, 0) scale(0.84) rotate(-2deg);
+  }
+}
+
+.animate-call-reaction-float {
+  animation: campus-call-reaction-float 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

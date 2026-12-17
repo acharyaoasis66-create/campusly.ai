@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { COMMUNITY_CATEGORIES, isSafeUrl } from '../lib/constants';
 import { emitPipEvent } from '../lib/pipEvents';
 import {
+  cleanupDiscardedMediaUrl,
   createCommunity,
   fetchCommunityById,
   subscribeCommunities,
@@ -624,7 +625,11 @@ export function CommunitiesView({
                   />
                   <button
                     type="button"
-                    onClick={() => setForm((f) => ({ ...f, coverUrl: '' }))}
+                    onClick={() => {
+                      const removed = form.coverUrl;
+                      setForm((f) => ({ ...f, coverUrl: '' }));
+                      if (removed) void cleanupDiscardedMediaUrl(removed);
+                    }}
                     aria-label="Remove cover image"
                     className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center"
                   >

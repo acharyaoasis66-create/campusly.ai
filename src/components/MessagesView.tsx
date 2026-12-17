@@ -41,6 +41,7 @@ import { hapticTap } from '../lib/haptics';
 import type { MentionCandidate } from '../lib/mentions';
 import { supabase } from '../lib/supabase';
 import {
+  cleanupDiscardedMediaUrl,
   deleteDirectMessage,
   editDirectMessage,
   ensureConversation,
@@ -1011,9 +1012,13 @@ export function MessagesView({
   const handleImageUpload = async (file: File) => {
     setUploadingLabel('Uploading photo...');
     setMediaError(null);
+    const prevUrl = pendingImageUrl;
     try {
       const url = await uploadMediaFile(profile.uid, 'messages', file);
       setPendingImageUrl(url);
+      if (prevUrl && prevUrl !== url) {
+        void cleanupDiscardedMediaUrl(prevUrl);
+      }
     } catch (err) {
       setMediaError(err instanceof Error ? err.message : 'Photo upload failed.');
     } finally {
@@ -1024,9 +1029,13 @@ export function MessagesView({
   const handleFileUpload = async (file: File) => {
     setUploadingLabel(`Uploading ${file.name.slice(0, 24)}...`);
     setMediaError(null);
+    const prevFileUrl = pendingFile?.url || '';
     try {
       const uploaded = await uploadAttachmentFile(profile.uid, file);
       setPendingFile(uploaded);
+      if (prevFileUrl && prevFileUrl !== uploaded.url) {
+        void cleanupDiscardedMediaUrl(prevFileUrl);
+      }
     } catch (err) {
       setMediaError(err instanceof Error ? err.message : 'File upload failed.');
     } finally {
@@ -2393,7 +2402,11 @@ export function MessagesView({
                       />
                       <button
                         type="button"
-                        onClick={() => setPendingImageUrl('')}
+                        onClick={() => {
+                          const removed = pendingImageUrl;
+                          setPendingImageUrl('');
+                          if (removed) void cleanupDiscardedMediaUrl(removed);
+                        }}
                         aria-label="Remove photo"
                         className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center shadow-sm cursor-pointer"
                       >
@@ -2412,7 +2425,11 @@ export function MessagesView({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setPendingFile(null)}
+                        onClick={() => {
+                          const removed = pendingFile?.url || '';
+                          setPendingFile(null);
+                          if (removed) void cleanupDiscardedMediaUrl(removed);
+                        }}
                         aria-label="Remove file"
                         className="text-slate-400 hover:text-rose-500 cursor-pointer"
                       >
