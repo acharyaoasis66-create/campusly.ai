@@ -152,7 +152,6 @@ export function OpportunitiesView() {
       if (trackerTab === 'tracker') {
         if (!savedMap[o.id]) return false;
       } else if (expired) {
-        // Keep active listings clean by hiding expired/unavailable listings from default browse
         return false;
       }
       if (categoryFilter !== 'all' && o.category !== categoryFilter) return false;
@@ -243,9 +242,10 @@ export function OpportunitiesView() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+    <div className="w-full max-w-full min-w-0 space-y-4 sm:space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="font-display text-2xl sm:text-[30px] font-bold text-[#0F172A] dark:text-white tracking-tight leading-tight">
             Opportunities
           </h1>
@@ -253,28 +253,30 @@ export function OpportunitiesView() {
             Internships, hackathons, scholarships, workshops, and student programs.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {profile.isAdmin && (
             <button
               type="button"
               onClick={() => setAdminPanelOpen((open) => !open)}
-              className="min-h-[42px] px-3.5 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 border border-slate-900/10 dark:border-white/10 bg-white/90 dark:bg-[#101522] text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer"
+              className="min-h-[40px] sm:min-h-[42px] px-3.5 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 border border-slate-900/10 dark:border-white/10 bg-white/90 dark:bg-[#101522] text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <ShieldCheck className="w-4 h-4 text-indigo-500" />
+              <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
               <span>Unstop Sync</span>
               {adminPanelOpen ? (
-                <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               )}
             </button>
           )}
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="campus-btn-primary min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            className={`campus-btn-primary min-h-[40px] sm:min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              profile.isAdmin ? 'flex-1 sm:flex-initial' : 'w-full sm:w-auto'
+            }`}
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>Share opportunity</span>
           </button>
         </div>
@@ -282,25 +284,25 @@ export function OpportunitiesView() {
 
       {/* Admin-Only Unstop Sync Controls & Diagnostics */}
       {profile.isAdmin && adminPanelOpen && (
-        <div className="campus-card rounded-[24px] p-4 sm:p-5 space-y-4 border border-indigo-500/15">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+        <div className="campus-card rounded-[22px] sm:rounded-[24px] p-4 sm:p-5 space-y-4 border border-indigo-500/15 min-w-0 overflow-hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="min-w-0">
               <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-white flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-indigo-500" />
+                <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
                 <span>Unstop Synchronization Controls (Admin)</span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">
                 Scheduled backend sync every {syncConfig?.scheduleHours ?? 48} hours · Last
                 successful sync: {formatDateTime(syncConfig?.lastSuccessfulSyncAt)}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={syncToggling || !syncConfig}
                 onClick={handleToggleAutoSync}
-                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
                   syncConfig?.enabled
                     ? 'border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400'
                     : 'border-slate-900/10 dark:border-white/10 text-slate-600 dark:text-slate-300'
@@ -313,26 +315,30 @@ export function OpportunitiesView() {
                 type="button"
                 disabled={syncTriggering}
                 onClick={handleManualSync}
-                className="min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] flex items-center gap-1.5 hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncTriggering ? 'animate-spin' : ''}`} />
+                <RefreshCw
+                  className={`w-3.5 h-3.5 shrink-0 ${syncTriggering ? 'animate-spin' : ''}`}
+                />
                 <span>{syncTriggering ? 'Syncing Unstop...' : 'Sync Unstop Now'}</span>
               </button>
             </div>
           </div>
 
           {syncMessage && (
-            <p className="text-xs text-emerald-700 dark:text-emerald-400">{syncMessage}</p>
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 break-words">
+              {syncMessage}
+            </p>
           )}
           {syncError && (
-            <p className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>{syncError}</span>
+            <p className="text-xs text-rose-600 dark:text-rose-400 flex items-start gap-1.5 break-words">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span className="min-w-0 break-words">{syncError}</span>
             </p>
           )}
 
           {latestRun && (
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
               {[
                 { label: 'Discovered', value: latestRun.discoveredCount },
                 { label: 'Added', value: latestRun.insertedCount },
@@ -354,7 +360,7 @@ export function OpportunitiesView() {
           )}
 
           <div className="space-y-2 pt-1 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Recent Sync Runs
               </p>
@@ -380,10 +386,10 @@ export function OpportunitiesView() {
                   return (
                     <div
                       key={run.id}
-                      className="rounded-xl px-3 py-2 text-xs bg-[#F5F7FB]/80 dark:bg-[#0B0F1A]/80 border border-slate-900/[0.05] dark:border-white/[0.06] space-y-1"
+                      className="rounded-xl px-3 py-2 text-xs bg-[#F5F7FB]/80 dark:bg-[#0B0F1A]/80 border border-slate-900/[0.05] dark:border-white/[0.06] space-y-1 min-w-0"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                           <span
                             className={`font-semibold capitalize ${
                               run.status === 'completed'
@@ -411,7 +417,7 @@ export function OpportunitiesView() {
                       </div>
 
                       {hasErrors && (
-                        <div>
+                        <div className="min-w-0">
                           <button
                             type="button"
                             onClick={() =>
@@ -422,7 +428,7 @@ export function OpportunitiesView() {
                             {showErr ? 'Hide error details' : 'View error details'}
                           </button>
                           {showErr && (
-                            <div className="mt-1 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400 font-mono">
+                            <div className="mt-1 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400 font-mono break-all">
                               {run.errorSummary && <p>{run.errorSummary}</p>}
                               {run.errorDetails.slice(0, 6).map((err, idx) => (
                                 <p key={`${run.id}_${idx}`}>
@@ -443,12 +449,13 @@ export function OpportunitiesView() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center p-1 bg-[#EEF1F7] dark:bg-[#101522] rounded-2xl border border-slate-900/[0.05] dark:border-white/[0.07]">
+      {/* Tabs + Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 min-w-0">
+        <div className="grid grid-cols-2 sm:inline-flex items-center p-1 bg-[#EEF1F7] dark:bg-[#101522] rounded-2xl border border-slate-900/[0.05] dark:border-white/[0.07] shrink-0">
           <button
             type="button"
             onClick={() => setTrackerTab('browse')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
               trackerTab === 'browse'
                 ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -459,7 +466,7 @@ export function OpportunitiesView() {
           <button
             type="button"
             onClick={() => setTrackerTab('tracker')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold tabular-nums transition-all cursor-pointer ${
+            className={`px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold tabular-nums whitespace-nowrap transition-all cursor-pointer ${
               trackerTab === 'tracker'
                 ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -469,50 +476,53 @@ export function OpportunitiesView() {
           </button>
         </div>
 
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <div className="relative w-full sm:flex-1 sm:max-w-sm min-w-0">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search role, org, skills, or location..."
-            className="w-full min-h-[42px] pl-10 pr-3 py-1.5 text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
+            className="w-full min-h-[42px] pl-10 pr-3 py-1.5 text-sm sm:text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
           />
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        <button
-          type="button"
-          onClick={() => setCategoryFilter('all')}
-          className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-            categoryFilter === 'all'
-              ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
-              : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
-          }`}
-        >
-          All
-        </button>
-        {OPPORTUNITY_CATEGORIES.map((c) => (
+      {/* Horizontal Category Filter Strip — Contained cleanly for mobile swipe */}
+      <div className="-mx-3.5 px-3.5 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 pb-1 w-max min-w-full">
           <button
-            key={c.value}
             type="button"
-            onClick={() => setCategoryFilter(c.value)}
+            onClick={() => setCategoryFilter('all')}
             className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-              categoryFilter === c.value
+              categoryFilter === 'all'
                 ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
                 : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
-            {c.label}
+            All
           </button>
-        ))}
+          {OPPORTUNITY_CATEGORIES.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              onClick={() => setCategoryFilter(c.value)}
+              className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                categoryFilter === c.value
+                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
+                  : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {actionError && <p className="text-xs text-rose-600">{actionError}</p>}
+      {actionError && <p className="text-xs text-rose-600 break-words">{actionError}</p>}
 
       {filtered.length === 0 ? (
-        <div className="campus-card rounded-[26px] p-10 text-center space-y-2">
+        <div className="campus-card rounded-[24px] sm:rounded-[26px] p-8 sm:p-10 text-center space-y-2">
           <Briefcase className="w-6 h-6 text-indigo-400 mx-auto" />
           <p className="font-display text-base font-bold text-[#0F172A] dark:text-white">
             {trackerTab === 'tracker' ? 'No saved or applied opportunities yet' : 'No listings found'}
@@ -522,7 +532,7 @@ export function OpportunitiesView() {
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3.5 sm:space-y-4">
           {filtered.map((opp) => {
             const saved = savedMap[opp.id];
             const expired = isOpportunityExpired(opp);
@@ -542,9 +552,9 @@ export function OpportunitiesView() {
             return (
               <div
                 key={opp.id}
-                className="campus-card campus-card-interactive rounded-[26px] p-5 sm:p-6 space-y-3"
+                className="campus-card campus-card-interactive rounded-[22px] sm:rounded-[26px] p-4 sm:p-6 space-y-3 min-w-0 overflow-hidden"
               >
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3 min-w-0">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
                     {safeLogoUrl && (
                       <img
@@ -555,8 +565,8 @@ export function OpportunitiesView() {
                         className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-900/[0.07] p-1 shrink-0 mt-0.5"
                       />
                     )}
-                    <div className="min-w-0">
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 break-words leading-relaxed">
                         <span className="capitalize font-semibold text-indigo-600 dark:text-indigo-400">
                           {opp.category.replace('_', ' ')}
                         </span>
@@ -582,7 +592,7 @@ export function OpportunitiesView() {
                           </span>
                         )}
                       </p>
-                      <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
+                      <h3 className="font-display text-base sm:text-lg font-bold text-[#0F172A] dark:text-white mt-0.5 break-words leading-snug">
                         {opp.title}
                       </h3>
                     </div>
@@ -596,7 +606,7 @@ export function OpportunitiesView() {
                 </div>
 
                 {(opp.rewardText || participationLabel || startLabel || endLabel) && (
-                  <p className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1 break-words">
                     {opp.rewardText && (
                       <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                         {opp.rewardText}
@@ -614,8 +624,8 @@ export function OpportunitiesView() {
                 )}
 
                 {visibleDescription && (
-                  <div className="space-y-1">
-                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line break-words">
                       {visibleDescription}
                     </p>
                     {hasLongDesc && (
@@ -633,18 +643,18 @@ export function OpportunitiesView() {
                 )}
 
                 {opp.eligibility && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
                     Eligibility: {opp.eligibility}
                   </p>
                 )}
 
                 {opp.skills && opp.skills.length > 0 && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
                     Skills: {opp.skills.slice(0, 6).join(', ')}
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
@@ -662,7 +672,7 @@ export function OpportunitiesView() {
                           );
                         }
                       }}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                      className={`min-h-[38px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
                         saved
                           ? 'border-indigo-500/60 text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15'
                           : 'border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5'
@@ -684,7 +694,7 @@ export function OpportunitiesView() {
                           );
                         }
                       }}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                      className={`min-h-[38px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
                         saved?.status === 'applied' ||
                         saved?.status === 'interviewing' ||
                         saved?.status === 'accepted'
@@ -723,7 +733,7 @@ export function OpportunitiesView() {
                           }
                         }}
                         aria-label="Application status"
-                        className="min-h-[36px] px-2.5 py-1 text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#0B0F1A]"
+                        className="min-h-[38px] sm:min-h-[36px] px-2.5 py-1 text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#0B0F1A]"
                       >
                         <option value="saved">Saved</option>
                         <option value="applied">Applied</option>
@@ -738,10 +748,10 @@ export function OpportunitiesView() {
                       href={opp.applyUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
                     >
                       <span>{opp.source === 'unstop' ? 'Apply on Unstop' : 'Apply link'}</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     </a>
                   )}
                 </div>
@@ -752,10 +762,10 @@ export function OpportunitiesView() {
       )}
 
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-lg campus-card rounded-3xl p-6 space-y-4 my-8"
+            className="w-full max-w-lg max-h-[92dvh] overflow-y-auto campus-card rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold text-[#121417] dark:text-white">
@@ -764,12 +774,12 @@ export function OpportunitiesView() {
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {formError && <p className="text-xs text-rose-600">{formError}</p>}
+            {formError && <p className="text-xs text-rose-600 break-words">{formError}</p>}
             <input
               required
               minLength={3}
@@ -853,14 +863,14 @@ export function OpportunitiesView() {
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creating}
-                className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50"
+                className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50 cursor-pointer"
               >
                 {creating ? 'Publishing...' : 'Publish'}
               </button>

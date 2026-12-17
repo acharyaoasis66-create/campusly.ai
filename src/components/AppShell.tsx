@@ -1108,7 +1108,7 @@ export function AppShell() {
 
         {/* Center Main Content */}
         <main
-          className={`${
+          className={`min-w-0 ${
             isMessagesRoute
               ? 'h-full lg:h-auto lg:col-span-9 xl:col-span-10 py-0 lg:py-4'
               : 'lg:col-span-9 xl:col-span-7 py-4 sm:py-6 pb-24 lg:pb-10'
