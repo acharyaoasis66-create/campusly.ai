@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, Check, Copy, Play, RotateCcw, Share2, Swords, Users } from 'lucide-react';
+import { AlertCircle, Bot, Check, Copy, Play, RotateCcw, Share2, Swords, Users } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   playArenaPop,
@@ -9,16 +9,23 @@ import {
 } from '../../lib/arenaAudio';
 import { hapticTap } from '../../lib/haptics';
 import { supabase } from '../../lib/supabase';
-import { type ArenaStats, awardArenaProgress } from '../../services/arenaService';
+import {
+  type ArenaStats,
+  GHOST_DIFFICULTIES,
+  type GhostDifficulty,
+  type SubmitArenaRunResponse,
+  submitArenaRunToServer,
+} from '../../services/arenaService';
 import { createPost } from '../../services/campuslyService';
 
 interface LiveDuelGameProps {
   stats: ArenaStats;
   onStatsUpdated: (next: ArenaStats) => void;
+  onRunSubmitted?: (res: SubmitArenaRunResponse) => void;
 }
 
 type DuelMode = 'lobby' | 'waiting_friend' | 'playing' | 'match_over';
-type RoundPhase = 'arming' | 'active' | 'round_result';
+type RoundPhase = 'countdown' | 'arming' | 'active' | 'round_result';
 
 interface ColorOption {
   name: string;
@@ -73,36 +80,49 @@ const CONFETTI_PIECES = [
   { left: '88%', dx: '14px', color: '#FF5C35', delay: '100ms' },
 ];
 
-export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
+export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuelGameProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || `guest_${Math.random().toString(36).slice(2, 7)}`;
   const myName = profile?.displayName || 'You';
 
   const [duelMode, setDuelMode] = useState<DuelMode>('lobby');
   const [vsGhost, setVsGhost] = useState(false);
+  const [ghostDifficulty, setGhostDifficulty] = useState<GhostDifficulty>('varsity');
   const [roomCode, setRoomCode] = useState('');
   const [joinInput, setJoinInput] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
   const [opponentName, setOpponentName] = useState('Opponent');
+  const [opponentLeft, setOpponentLeft] = useState(false);
   const [isHost, setIsHost] = useState(false);
 
   const [round, setRound] = useState(1);
-  const [roundPhase, setRoundPhase] = useState<RoundPhase>('arming');
+  const [countdownNum, setCountdownNum] = useState(3);
+  const [roundPhase, setRoundPhase] = useState<RoundPhase>('countdown');
   const [challenge, setChallenge] = useState<DuelChallenge>(() => buildRoundChallenge(1));
   const [myScore, setMyScore] = useState(0);
   const [oppScore, setOppScore] = useState(0);
   const [myRoundMs, setMyRoundMs] = useState<number | null>(null);
   const [oppRoundMs, setOppRoundMs] = useState<number | null>(null);
   const [roundBanner, setRoundBanner] = useState<string>('');
+  const [lastMatchXp, setLastMatchXp] = useState<number | null>(null);
+  const [lastDailyBonus, setLastDailyBonus] = useState(0);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const countdownTimerRef = useRef<number | null>(null);
   const armTimerRef = useRef<number | null>(null);
   const ghostTimerRef = useRef<number | null>(null);
   const nextRoundTimerRef = useRef<number | null>(null);
+  const oppTimeoutRef = useRef<number | null>(null);
   const goTimeRef = useRef<number>(0);
+  const matchSubmittedRef = useRef(false);
+  const peerJoinedRef = useRef(false);
 
   const clearTimers = useCallback(() => {
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
     if (armTimerRef.current !== null) {
       window.clearTimeout(armTimerRef.current);
       armTimerRef.current = null;
@@ -115,6 +135,10 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
       window.clearTimeout(nextRoundTimerRef.current);
       nextRoundTimerRef.current = null;
     }
+    if (oppTimeoutRef.current !== null) {
+      window.clearTimeout(oppTimeoutRef.current);
+      oppTimeoutRef.current = null;
+    }
   }, []);
 
   const leaveChannel = useCallback(() => {
@@ -122,6 +146,7 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
       void supabase.removeChannel(channelRef.current);
       channelRef.current = null;
     }
+    peerJoinedRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -132,33 +157,76 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
   }, [clearTimers, leaveChannel]);
 
   const startRoundChallenge = useCallback(
-    (nextChallenge: DuelChallenge, ghostMode: boolean) => {
+    (nextChallenge: DuelChallenge, ghostMode: boolean, difficulty: GhostDifficulty) => {
       clearTimers();
       setChallenge(nextChallenge);
       setRound(nextChallenge.round);
-      setRoundPhase('arming');
       setMyRoundMs(null);
       setOppRoundMs(null);
       setRoundBanner('');
+      setOpponentLeft(false);
 
-      armTimerRef.current = window.setTimeout(() => {
-        goTimeRef.current = performance.now();
-        setRoundPhase('active');
-        playDuelFlash();
+      const launchArming = () => {
+        setRoundPhase('arming');
+        armTimerRef.current = window.setTimeout(() => {
+          goTimeRef.current = performance.now();
+          setRoundPhase('active');
+          playDuelFlash();
 
-        if (ghostMode) {
-          const botMs =
-            nextChallenge.kind === 'reflex'
-              ? 245 + Math.floor(Math.random() * 145)
-              : 540 + Math.floor(Math.random() * 280);
-          ghostTimerRef.current = window.setTimeout(() => {
-            setOppRoundMs((prev) => (prev === null ? botMs : prev));
-          }, botMs);
-        }
-      }, nextChallenge.delayMs);
+          if (ghostMode) {
+            const preset =
+              GHOST_DIFFICULTIES.find((d) => d.id === difficulty) || GHOST_DIFFICULTIES[1];
+            const [minMs, maxMs] =
+              nextChallenge.kind === 'reflex' ? preset.reflexRangeMs : preset.stroopRangeMs;
+            const botMs = minMs + Math.floor(Math.random() * Math.max(1, maxMs - minMs));
+            ghostTimerRef.current = window.setTimeout(() => {
+              setOppRoundMs((prev) => (prev === null ? botMs : prev));
+            }, botMs);
+          }
+        }, nextChallenge.delayMs);
+      };
+
+      // 3-2-1 countdown on Round 1 (quick crisp anticipation without slowing rounds 2-5)
+      if (nextChallenge.round === 1) {
+        setRoundPhase('countdown');
+        setCountdownNum(3);
+        let c = 3;
+        playArenaPop('agree');
+        countdownTimerRef.current = window.setInterval(() => {
+          c -= 1;
+          if (c <= 0) {
+            if (countdownTimerRef.current !== null) {
+              window.clearInterval(countdownTimerRef.current);
+              countdownTimerRef.current = null;
+            }
+            launchArming();
+          } else {
+            setCountdownNum(c);
+            playArenaPop('agree');
+          }
+        }, 620);
+      } else {
+        launchArming();
+      }
     },
     [clearTimers],
   );
+
+  // Guard against stuck active rounds if a live opponent disconnects silently
+  useEffect(() => {
+    if (duelMode !== 'playing' || vsGhost || roundPhase !== 'active' || myRoundMs === null || oppRoundMs !== null) {
+      return undefined;
+    }
+    oppTimeoutRef.current = window.setTimeout(() => {
+      setOpponentLeft(true);
+    }, 10000);
+    return () => {
+      if (oppTimeoutRef.current !== null) {
+        window.clearTimeout(oppTimeoutRef.current);
+        oppTimeoutRef.current = null;
+      }
+    };
+  }, [duelMode, myRoundMs, oppRoundMs, roundPhase, vsGhost]);
 
   // Resolve a round once both players have recorded a result (ms or 9999 penalty)
   useEffect(() => {
@@ -198,18 +266,32 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
         const didWin = nextMyScore > nextOppScore;
         if (didWin) playVictoryFanfare();
 
-        const nextStats = awardArenaProgress(uid, (prev) => ({
-          xp: prev.xp + (didWin ? 45 : 18),
-          duelWins: prev.duelWins + (didWin ? 1 : 0),
-          duelMatches: prev.duelMatches + 1,
-          fastestReactionMs:
-            validFastest !== null
-              ? prev.fastestReactionMs === null
-                ? validFastest
-                : Math.min(prev.fastestReactionMs, validFastest)
-              : prev.fastestReactionMs,
-        }));
-        onStatsUpdated(nextStats);
+        if (!matchSubmittedRef.current) {
+          matchSubmittedRef.current = true;
+          void submitArenaRunToServer({
+            uid,
+            gameMode: 'duel',
+            score: nextMyScore,
+            reactionMs: validFastest,
+            won: didWin,
+            localXpFallback: didWin ? 45 : 18,
+            localPatch: (prev) => ({
+              duelWins: prev.duelWins + (didWin ? 1 : 0),
+              duelMatches: prev.duelMatches + 1,
+              fastestReactionMs:
+                validFastest !== null
+                  ? prev.fastestReactionMs === null
+                    ? validFastest
+                    : Math.min(prev.fastestReactionMs, validFastest)
+                  : prev.fastestReactionMs,
+            }),
+          }).then((res) => {
+            setLastMatchXp(res.xpEarned);
+            setLastDailyBonus(res.dailyBonusXp);
+            onStatsUpdated(res.stats);
+            onRunSubmitted?.(res);
+          });
+        }
       } else if (vsGhost || isHost) {
         const upcoming = buildRoundChallenge(round + 1);
         if (!vsGhost && channelRef.current) {
@@ -219,16 +301,18 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
             payload: upcoming,
           });
         }
-        startRoundChallenge(upcoming, vsGhost);
+        startRoundChallenge(upcoming, vsGhost, ghostDifficulty);
       }
     }, 1500);
   }, [
     challenge.kind,
     clearTimers,
     duelMode,
+    ghostDifficulty,
     isHost,
     myRoundMs,
     myScore,
+    onRunSubmitted,
     onStatsUpdated,
     oppRoundMs,
     oppScore,
@@ -248,6 +332,10 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
     setRoomCode(cleanCode);
     setIsHost(hostRole);
     setVsGhost(false);
+    setOpponentLeft(false);
+    setLastMatchXp(null);
+    setLastDailyBonus(0);
+    matchSubmittedRef.current = false;
     setMyScore(0);
     setOppScore(0);
     setDuelMode('waiting_friend');
@@ -264,6 +352,8 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
         .map(([, metas]) => (metas as Array<{ name?: string }>)[0]?.name || 'Classmate');
 
       if (peers.length > 0) {
+        peerJoinedRef.current = true;
+        setOpponentLeft(false);
         setOpponentName(peers[0]);
         if (hostRole) {
           const firstChallenge = buildRoundChallenge(1);
@@ -273,14 +363,21 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
             event: 'round_start',
             payload: firstChallenge,
           });
-          startRoundChallenge(firstChallenge, false);
+          startRoundChallenge(firstChallenge, false, ghostDifficulty);
         }
+      } else if (peerJoinedRef.current) {
+        // Opponent disconnected mid-match
+        setOpponentLeft(true);
       }
     })
       .on('broadcast', { event: 'round_start' }, ({ payload }) => {
         if (payload && typeof payload === 'object' && 'round' in payload) {
+          setOpponentLeft(false);
+          setLastMatchXp(null);
+          setLastDailyBonus(0);
+          matchSubmittedRef.current = false;
           setDuelMode('playing');
-          startRoundChallenge(payload as DuelChallenge, false);
+          startRoundChallenge(payload as DuelChallenge, false, ghostDifficulty);
         }
       })
       .on('broadcast', { event: 'player_tap' }, ({ payload }) => {
@@ -300,17 +397,51 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
       });
   };
 
-  const launchGhostDuel = () => {
+  const launchGhostDuel = (difficultyOverride?: GhostDifficulty) => {
+    const activeDifficulty = difficultyOverride ?? ghostDifficulty;
+    const presetLabel =
+      GHOST_DIFFICULTIES.find((d) => d.id === activeDifficulty)?.label || 'Ghost Rival';
     leaveChannel();
     clearTimers();
     setVsGhost(true);
     setIsHost(true);
-    setOpponentName('Ghost Rival');
+    setOpponentLeft(false);
+    setOpponentName(presetLabel);
     setMyScore(0);
     setOppScore(0);
+    setLastMatchXp(null);
+    setLastDailyBonus(0);
+    matchSubmittedRef.current = false;
     setShareMsg(null);
     setDuelMode('playing');
-    startRoundChallenge(buildRoundChallenge(1), true);
+    startRoundChallenge(buildRoundChallenge(1), true, activeDifficulty);
+  };
+
+  const handleClaimForfeitAndFinish = () => {
+    clearTimers();
+    setMyScore((s) => Math.max(s, 3));
+    setDuelMode('match_over');
+    playVictoryFanfare();
+    if (!matchSubmittedRef.current) {
+      matchSubmittedRef.current = true;
+      void submitArenaRunToServer({
+        uid,
+        gameMode: 'duel',
+        score: Math.max(myScore, 3),
+        reactionMs: myRoundMs && myRoundMs < 9000 ? myRoundMs : null,
+        won: true,
+        localXpFallback: 30,
+        localPatch: (prev) => ({
+          duelWins: prev.duelWins + 1,
+          duelMatches: prev.duelMatches + 1,
+        }),
+      }).then((res) => {
+        setLastMatchXp(res.xpEarned);
+        setLastDailyBonus(res.dailyBonusXp);
+        onStatsUpdated(res.stats);
+        onRunSubmitted?.(res);
+      });
+    }
   };
 
   const submitTapResult = (ms: number) => {
@@ -334,7 +465,6 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
 
   const handleReflexAction = () => {
     if (roundPhase === 'arming') {
-      // False start penalty
       submitTapResult(9500);
       return;
     }
@@ -386,29 +516,60 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
   if (duelMode === 'lobby') {
     return (
       <div className="space-y-4">
-        <div className="campus-card rounded-[28px] p-6 sm:p-7 space-y-5">
+        <div className="campus-card rounded-[28px] p-5 sm:p-7 space-y-5">
           <div className="space-y-1.5">
             <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
               Real-Time 1v1 Challenge · Best of 5
             </p>
             <h2 className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white">
-              Live Reflex & Color Duel
+              Live Reflex &amp; Color Duel
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-              Challenge a classmate side-by-side over live Supabase sync or warm up instantly against the Ghost Rival. Fastest millisecond wins each round.
+              Challenge a classmate over live sync or pick a calibrated Ghost Rival tier to sharpen your reaction speed.
             </p>
+          </div>
+
+          {/* Ghost Difficulty Calibration Selector */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Ghost Rival Calibration
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {GHOST_DIFFICULTIES.map((tier) => {
+                const active = ghostDifficulty === tier.id;
+                return (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    onClick={() => setGhostDifficulty(tier.id)}
+                    className={`min-h-[48px] px-3.5 py-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#FF5C35] bg-[#FFF3EE] dark:bg-[#2A1713] text-[#0F172A] dark:text-white'
+                        : 'border-slate-900/[0.08] dark:border-white/[0.08] bg-[#F7F9FD] dark:bg-[#151C2E] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">{tier.label}</p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {tier.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={launchGhostDuel}
+              onClick={() => launchGhostDuel()}
               className="min-h-[56px] px-4 py-3 rounded-2xl campus-btn-warm text-left flex items-center gap-3 cursor-pointer"
             >
               <Bot className="w-5 h-5 shrink-0" />
-              <div>
-                <p className="text-sm font-bold">Instant Ghost Duel</p>
-                <p className="text-[11px] opacity-85">Play immediately · Solo practice</p>
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">Fight Ghost Rival</p>
+                <p className="text-[11px] opacity-85 truncate">
+                  {GHOST_DIFFICULTIES.find((d) => d.id === ghostDifficulty)?.label} · Instant start
+                </p>
               </div>
             </button>
 
@@ -418,9 +579,9 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
               className="min-h-[56px] px-4 py-3 rounded-2xl campus-btn-primary text-left flex items-center gap-3 cursor-pointer"
             >
               <Users className="w-5 h-5 shrink-0" />
-              <div>
-                <p className="text-sm font-bold">Create Friend Room</p>
-                <p className="text-[11px] opacity-85">Get 4-char live duel code</p>
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">Create Friend Room</p>
+                <p className="text-[11px] opacity-85 truncate">Get 4-char live duel code</p>
               </div>
             </button>
           </div>
@@ -452,7 +613,7 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
 
           <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             Duel wins {stats.duelWins}/{stats.duelMatches}
-            {stats.fastestReactionMs !== null ? ` · Fastest reflex ${stats.fastestReactionMs}ms` : ''}
+            {stats.fastestReactionMs !== null ? ` · Your PB reflex: ${stats.fastestReactionMs}ms` : ''}
           </p>
         </div>
       </div>
@@ -486,7 +647,7 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
           </button>
           <button
             type="button"
-            onClick={launchGhostDuel}
+            onClick={() => launchGhostDuel()}
             className="min-h-[44px] px-4 rounded-xl campus-btn-warm text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Play className="w-4 h-4 fill-current" />
@@ -528,17 +689,19 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
             />
           ))}
 
-        <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-          {won ? 'Victory · +45 XP' : 'Match Complete · +18 XP'}
+        <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 tabular-nums">
+          {won ? 'Victory' : 'Match Complete'}
+          {lastMatchXp !== null ? ` · +${lastMatchXp} XP` : ''}
+          {lastDailyBonus > 0 ? ` (+${lastDailyBonus} Daily Bonus!)` : ''}
         </p>
-        <h2 className="font-display text-3xl font-extrabold text-[#0F172A] dark:text-white">
+        <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-white">
           {won ? 'You Dominated the Duel!' : `${opponentName} Took This Set`}
         </h2>
-        <p className="font-display text-xl font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+        <p className="font-display text-lg sm:text-xl font-bold text-slate-600 dark:text-slate-300 tabular-nums">
           {myName} {myScore} — {oppScore} {opponentName}
         </p>
 
-        <div className="flex flex-wrap items-center justify-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -547,12 +710,15 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
               } else {
                 setMyScore(0);
                 setOppScore(0);
+                setLastMatchXp(null);
+                setLastDailyBonus(0);
+                matchSubmittedRef.current = false;
                 const first = buildRoundChallenge(1);
                 setDuelMode('playing');
                 if (channelRef.current) {
                   void channelRef.current.send({ type: 'broadcast', event: 'round_start', payload: first });
                 }
-                startRoundChallenge(first, false);
+                startRoundChallenge(first, false, ghostDifficulty);
               }
             }}
             className="min-h-[46px] px-5 rounded-2xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
@@ -588,20 +754,64 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
   return (
     <div className="space-y-4">
       {/* Live Scoreboard */}
-      <div className="campus-card rounded-2xl px-4 py-3 flex items-center justify-between text-sm tabular-nums">
-        <span className="font-bold text-[#0F172A] dark:text-white">
+      <div className="campus-card rounded-2xl px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm tabular-nums">
+        <span className="font-bold text-[#0F172A] dark:text-white truncate max-w-[110px] sm:max-w-none">
           {myName} <span className="text-indigo-600 dark:text-indigo-400">{myScore}</span>
         </span>
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          Round {round} / 5 · {challenge.kind === 'reflex' ? 'Reflex Flash' : 'Color Trap'}
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          Round {round}/5 · {challenge.kind === 'reflex' ? 'Reflex' : 'Color Trap'}
         </span>
-        <span className="font-bold text-[#0F172A] dark:text-white">
+        <span className="font-bold text-[#0F172A] dark:text-white truncate max-w-[125px] sm:max-w-none">
           <span className="text-[#FF5C35]">{oppScore}</span> {opponentName}
         </span>
       </div>
 
-      {/* Round Interactive Arena */}
-      {challenge.kind === 'reflex' ? (
+      {/* Disconnect Grace Handler for Live Friend Rooms */}
+      {opponentLeft && !vsGhost && (
+        <div className="rounded-2xl p-4 bg-amber-50 dark:bg-amber-500/12 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{opponentName} disconnected or timed out.</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleClaimForfeitAndFinish}
+              className="min-h-[38px] px-3 rounded-xl bg-amber-600 text-white font-bold cursor-pointer"
+            >
+              Claim Forfeit
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearTimers();
+                leaveChannel();
+                setDuelMode('lobby');
+              }}
+              className="min-h-[38px] px-3 rounded-xl border border-amber-600/30 font-semibold text-amber-900 dark:text-amber-200 cursor-pointer"
+            >
+              Exit Room
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Round Countdown Overlay / Stage */}
+      {roundPhase === 'countdown' ? (
+        <div className="campus-card rounded-[28px] min-h-[260px] p-6 flex flex-col items-center justify-center text-center space-y-2 animate-campus-fade">
+          <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+            Get Ready · Round 1 Starting
+          </p>
+          <p key={countdownNum} className="font-display text-6xl font-extrabold text-[#0F172A] dark:text-white animate-arena-tile-pop">
+            {countdownNum}
+          </p>
+          {stats.fastestReactionMs !== null && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              Personal Best Reflex: {stats.fastestReactionMs}ms
+            </p>
+          )}
+        </div>
+      ) : challenge.kind === 'reflex' ? (
         <button
           type="button"
           onClick={handleReflexAction}
@@ -636,7 +846,7 @@ export function LiveDuelGame({ stats, onStatsUpdated }: LiveDuelGameProps) {
           )}
         </button>
       ) : (
-        <div className="campus-card rounded-[28px] p-6 sm:p-7 text-center space-y-5">
+        <div className="campus-card rounded-[28px] p-5 sm:p-7 text-center space-y-5">
           {roundPhase === 'arming' && (
             <div className="py-10 space-y-2">
               <p className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white">

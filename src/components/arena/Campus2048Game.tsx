@@ -1,14 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RotateCcw, Share2, Trophy, Undo2 } from 'lucide-react';
+import { RotateCcw, Share2, Sparkles, Trophy, Undo2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { playMergeChord, playVictoryFanfare } from '../../lib/arenaAudio';
 import { hapticTap } from '../../lib/haptics';
-import { type ArenaStats, awardArenaProgress } from '../../services/arenaService';
+import {
+  type ArenaStats,
+  awardArenaProgress,
+  type SubmitArenaRunResponse,
+  submitArenaRunToServer,
+} from '../../services/arenaService';
 import { createPost } from '../../services/campuslyService';
 
 interface Campus2048GameProps {
   stats: ArenaStats;
   onStatsUpdated: (next: ArenaStats) => void;
+  onRunSubmitted?: (res: SubmitArenaRunResponse) => void;
 }
 
 type Grid = number[][];
@@ -28,6 +34,8 @@ const TIER_LABELS: Record<number, string> = {
   2048: 'Legend',
   4096: 'Dean',
 };
+
+const MILESTONE_TILES = [64, 128, 256, 512, 1024, 2048];
 
 const TIER_STYLES: Record<number, string> = {
   0: 'bg-slate-200/70 dark:bg-white/[0.04] text-transparent',
@@ -126,7 +134,7 @@ function getMaxTile(grid: Grid): number {
   return max;
 }
 
-export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
+export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus2048GameProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || 'guest';
 
@@ -136,12 +144,38 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
   const [history, setHistory] = useState<Array<{ grid: Grid; score: number }>>([]);
   const [poppedKey, setPoppedKey] = useState<string | null>(null);
   const [scoreBurst, setScoreBurst] = useState<{ id: number; amount: number } | null>(null);
+  const [milestoneNotice, setMilestoneNotice] = useState<string | null>(null);
   const [won2048, setWon2048] = useState(false);
   const [keepPlayingAfterWin, setKeepPlayingAfterWin] = useState(false);
   const [gameOver, setGameOver] = useState(false);
+  const [newPbRun, setNewPbRun] = useState(false);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
 
   const swipeRef = useRef<{ x: number; y: number } | null>(null);
+  const sessionInitialBestRef = useRef(stats.best2048Score);
+  const syncedMilestonesRef = useRef<Set<number>>(new Set());
+  const runSubmittedRef = useRef(false);
+
+  const syncServerRun = useCallback(
+    async (finalScore: number, maxTile: number, won: boolean) => {
+      const xpFallback = Math.min(75, Math.max(6, Math.round(finalScore / 110)));
+      const res = await submitArenaRunToServer({
+        uid,
+        gameMode: '2048',
+        score: finalScore,
+        maxTile,
+        won,
+        localXpFallback: xpFallback,
+        localPatch: (prev) => ({
+          best2048Score: Math.max(prev.best2048Score, finalScore),
+          best2048Tile: Math.max(prev.best2048Tile, maxTile),
+        }),
+      });
+      onStatsUpdated(res.stats);
+      onRunSubmitted?.(res);
+    },
+    [onRunSubmitted, onStatsUpdated, uid],
+  );
 
   const applyMove = useCallback(
     (dir: Direction) => {
@@ -191,6 +225,10 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
       setGrid(spawned.grid);
       setScore(nextScore);
 
+      if (sessionInitialBestRef.current > 0 && nextScore > sessionInitialBestRef.current && !newPbRun) {
+        setNewPbRun(true);
+      }
+
       if (mergedCells.length > 0) {
         setPoppedKey(mergedCells[0]);
       } else if (spawned.spawnedAt) {
@@ -202,23 +240,53 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
         playMergeChord(highestMerge || 4);
         setScoreBurst({ id: Date.now(), amount: totalGained });
 
-        const xpGain = highestMerge >= 256 ? 18 : highestMerge >= 64 ? 8 : 2;
+        // Local immediate stats progression (preserves fast feedback without spamming RPC every 2-tile merge)
+        const localXpBump = highestMerge >= 256 ? 12 : highestMerge >= 64 ? 5 : 1;
         const nextStats = awardArenaProgress(uid, (prev) => ({
-          xp: prev.xp + xpGain,
+          xp: prev.xp + localXpBump,
           best2048Score: Math.max(prev.best2048Score, nextScore),
           best2048Tile: Math.max(prev.best2048Tile, maxTile),
         }));
         onStatsUpdated(nextStats);
+
+        // Milestone rewards synced with server RPC cleanly once per milestone tier per run
+        if (highestMerge >= 128 && !syncedMilestonesRef.current.has(highestMerge)) {
+          syncedMilestonesRef.current.add(highestMerge);
+          const tierLabel = TIER_LABELS[highestMerge] || String(highestMerge);
+          setMilestoneNotice(`Unlocked ${highestMerge} · ${tierLabel}!`);
+          window.setTimeout(() => setMilestoneNotice(null), 2400);
+          if (highestMerge >= 256 && !runSubmittedRef.current) {
+            void syncServerRun(nextScore, maxTile, maxTile >= 2048);
+          }
+        }
       }
 
       if (!won2048 && maxTile >= 2048) {
         setWon2048(true);
         playVictoryFanfare();
+        if (!runSubmittedRef.current) {
+          runSubmittedRef.current = true;
+          void syncServerRun(nextScore, maxTile, true);
+        }
       } else if (!hasMovesAvailable(spawned.grid)) {
         setGameOver(true);
+        if (!runSubmittedRef.current) {
+          runSubmittedRef.current = true;
+          void syncServerRun(nextScore, maxTile, maxTile >= 2048);
+        }
       }
     },
-    [gameOver, grid, keepPlayingAfterWin, onStatsUpdated, score, uid, won2048],
+    [
+      gameOver,
+      grid,
+      keepPlayingAfterWin,
+      newPbRun,
+      onStatsUpdated,
+      score,
+      syncServerRun,
+      uid,
+      won2048,
+    ],
   );
 
   // Keyboard support: Arrow keys & WASD
@@ -262,6 +330,9 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
   };
 
   const handleRestart = () => {
+    if (score >= 150 && !runSubmittedRef.current) {
+      void syncServerRun(score, getMaxTile(grid), won2048);
+    }
     setGrid(makeInitialGrid());
     setScore(0);
     setUndosLeft(3);
@@ -270,6 +341,11 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
     setKeepPlayingAfterWin(false);
     setGameOver(false);
     setPoppedKey(null);
+    setMilestoneNotice(null);
+    setNewPbRun(false);
+    sessionInitialBestRef.current = stats.best2048Score;
+    syncedMilestonesRef.current = new Set();
+    runSubmittedRef.current = false;
     hapticTap('light');
   };
 
@@ -316,26 +392,27 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
   };
 
   const currentBest = Math.max(score, stats.best2048Score);
+  const currentMaxTile = getMaxTile(grid);
 
   return (
     <div className="space-y-4">
       {/* Header + Live Scoreboard */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] dark:text-white">
             Campus 2048
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            Merge Nap → Coffee → Notes → Legend · Use swipe or Arrow / WASD keys
+            Merge Nap → Coffee → Notes → Legend · Swipe or Arrow / WASD
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             disabled={undosLeft <= 0 || history.length === 0}
             onClick={handleUndo}
-            className="min-h-[40px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+            className="min-h-[42px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
           >
             <Undo2 className="w-3.5 h-3.5" />
             <span>Undo ({undosLeft})</span>
@@ -343,7 +420,7 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
           <button
             type="button"
             onClick={handleRestart}
-            className="min-h-[40px] px-3 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[42px] px-3 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>New Run</span>
@@ -351,33 +428,57 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
         </div>
       </div>
 
+      {/* College Tier Progression Strip */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {MILESTONE_TILES.map((tier) => {
+          const unlocked = currentMaxTile >= tier;
+          return (
+            <div
+              key={tier}
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 tabular-nums border transition-colors ${
+                unlocked
+                  ? 'border-indigo-500/35 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+                  : 'border-slate-900/[0.06] dark:border-white/[0.06] text-slate-400 dark:text-slate-500'
+              }`}
+            >
+              {tier} {TIER_LABELS[tier]}
+            </div>
+          );
+        })}
+      </div>
+
       {/* Score & Personal Best row */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="relative campus-card rounded-2xl px-4 py-3 flex items-center justify-between">
-          <div>
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+        <div className="relative campus-card rounded-2xl px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Score
             </p>
-            <p className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white tabular-nums">
+            <p className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-white tabular-nums truncate">
               {score.toLocaleString()}
             </p>
           </div>
           {scoreBurst && (
             <span
               key={scoreBurst.id}
-              className="pointer-events-none font-display text-sm font-extrabold text-[#FF5C35] tabular-nums animate-arena-score-rise"
+              className="pointer-events-none font-display text-sm font-extrabold text-[#FF5C35] tabular-nums animate-arena-score-rise shrink-0"
             >
               +{scoreBurst.amount}
             </span>
           )}
         </div>
 
-        <div className="campus-card rounded-2xl px-4 py-3 flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Personal Best
+        <div className="campus-card rounded-2xl px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+              <span>Best</span>
+              {newPbRun && (
+                <span className="text-[#FF5C35] font-extrabold inline-flex items-center gap-0.5">
+                  <Sparkles className="w-3 h-3" />NEW
+                </span>
+              )}
             </p>
-            <p className="font-display text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums">
+            <p className="font-display text-xl sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums truncate">
               {currentBest.toLocaleString()}
             </p>
           </div>
@@ -385,14 +486,21 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
         </div>
       </div>
 
-      {/* 4x4 Interactive Swipe Board */}
+      {milestoneNotice && (
+        <div className="rounded-xl px-3.5 py-2 bg-emerald-500/12 border border-emerald-500/25 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-1.5 animate-campus-fade">
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>{milestoneNotice}</span>
+        </div>
+      )}
+
+      {/* 4x4 Interactive Swipe Board (320px-430px safe sizing) */}
       <div className="relative max-w-[390px] mx-auto w-full">
         <div
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="touch-none select-none rounded-[26px] p-3 bg-[#E4E8F2] dark:bg-[#101626] border border-slate-900/[0.07] dark:border-white/[0.08] shadow-inner"
+          className="touch-none select-none rounded-[24px] sm:rounded-[26px] p-2.5 sm:p-3 bg-[#E4E8F2] dark:bg-[#101626] border border-slate-900/[0.07] dark:border-white/[0.08] shadow-inner"
         >
-          <div className="grid grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
             {grid.map((row, r) =>
               row.map((val, c) => {
                 const key = `${r}-${c}`;
@@ -404,16 +512,20 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
                 return (
                   <div
                     key={key}
-                    className={`aspect-square rounded-2xl flex flex-col items-center justify-center p-1 transition-colors duration-150 ${style} ${
+                    className={`aspect-square rounded-xl sm:rounded-2xl flex flex-col items-center justify-center p-1 transition-colors duration-150 overflow-hidden ${style} ${
                       isPopped ? 'animate-arena-tile-pop' : ''
                     }`}
                   >
                     {val > 0 && (
                       <>
-                        <span className="font-display text-lg sm:text-xl font-extrabold leading-none tabular-nums">
+                        <span
+                          className={`font-display font-extrabold leading-none tabular-nums ${
+                            val >= 1000 ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'
+                          }`}
+                        >
                           {val}
                         </span>
-                        <span className="text-[10px] font-semibold opacity-80 leading-tight mt-0.5 truncate max-w-full">
+                        <span className="text-[9px] sm:text-[10px] font-semibold opacity-80 leading-tight mt-0.5 truncate max-w-full">
                           {label}
                         </span>
                       </>
@@ -427,14 +539,14 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
 
         {/* Win / Game Over Overlay */}
         {(gameOver || (won2048 && !keepPlayingAfterWin)) && (
-          <div className="absolute inset-0 rounded-[26px] bg-white/88 dark:bg-[#0D121E]/90 backdrop-blur-sm flex flex-col items-center justify-center text-center p-6 space-y-4 animate-campus-fade">
+          <div className="absolute inset-0 rounded-[24px] sm:rounded-[26px] bg-white/90 dark:bg-[#0D121E]/92 backdrop-blur-sm flex flex-col items-center justify-center text-center p-5 sm:p-6 space-y-4 animate-campus-fade">
             <h3 className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white">
-              {won2048 ? 'Legend Status Unlocked!' : 'Semester Complete'}
+              {won2048 ? 'Legend Status Unlocked!' : newPbRun ? 'New Personal Best!' : 'Semester Complete'}
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 tabular-nums">
               Final Score <strong className="text-indigo-600 dark:text-indigo-400">{score.toLocaleString()}</strong>
               {' · '}
-              Top Tile <strong>{getMaxTile(grid)}</strong>
+              Top Tile <strong>{currentMaxTile}</strong>
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               {won2048 && !keepPlayingAfterWin && (
@@ -470,7 +582,7 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
       </div>
 
       {/* Tap D-pad fallback for one-handed thumb comfort */}
-      <div className="max-w-[390px] mx-auto grid grid-cols-4 gap-2">
+      <div className="max-w-[390px] mx-auto grid grid-cols-4 gap-1.5 sm:gap-2">
         {(
           [
             { dir: 'left', label: '← Left' },
@@ -483,7 +595,7 @@ export function Campus2048Game({ stats, onStatsUpdated }: Campus2048GameProps) {
             key={btn.dir}
             type="button"
             onClick={() => applyMove(btn.dir)}
-            className="min-h-[44px] rounded-xl bg-white dark:bg-[#171E30] border border-slate-900/[0.08] dark:border-white/[0.08] text-xs font-semibold text-slate-700 dark:text-slate-200 active:scale-95 transition-transform cursor-pointer"
+            className="min-h-[44px] px-1 rounded-xl bg-white dark:bg-[#171E30] border border-slate-900/[0.08] dark:border-white/[0.08] text-xs font-semibold text-slate-700 dark:text-slate-200 active:scale-95 transition-transform cursor-pointer truncate"
           >
             {btn.label}
           </button>

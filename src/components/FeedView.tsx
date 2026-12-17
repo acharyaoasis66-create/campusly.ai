@@ -5,10 +5,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { playArenaPop } from '../lib/arenaAudio';
 import { hapticTap } from '../lib/haptics';
 import {
-  awardArenaProgress,
   getDailyFeaturedTake,
   loadUserTakeVotes,
   saveUserTakeVote,
+  submitArenaRunToServer,
+  voteHotTakeServer,
   type TakeChoice,
 } from '../services/arenaService';
 import { fetchFeedPosts, fetchPostById, subscribeRecentPosts } from '../services/campuslyService';
@@ -333,13 +334,21 @@ export function FeedView({
           if (dailyChoice) return;
           const uid = profile?.uid || 'guest';
           saveUserTakeVote(uid, dailyTake.id, choice);
-          awardArenaProgress(uid, (prev) => ({
-            xp: prev.xp + 12,
-            takesVoted: prev.takesVoted + 1,
-          }));
           setDailyChoice(choice);
           hapticTap('medium');
           playArenaPop(choice);
+          void voteHotTakeServer(dailyTake.id, choice);
+          void submitArenaRunToServer({
+            uid,
+            gameMode: 'hot_takes',
+            score: 1,
+            streak: 0,
+            won: true,
+            localXpFallback: 12,
+            localPatch: (prev) => ({
+              takesVoted: prev.takesVoted + 1,
+            }),
+          });
         };
 
         return (

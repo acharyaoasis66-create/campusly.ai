@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flame, Play, RotateCcw, Share2, Timer, Zap } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Flame, Play, RotateCcw, Share2, Sparkles, Timer, Zap } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   playArenaPop,
@@ -10,15 +10,17 @@ import {
 import { hapticTap } from '../../lib/haptics';
 import {
   type ArenaStats,
-  awardArenaProgress,
   type BlitzQuestion,
   generateBlitzDeck,
+  type SubmitArenaRunResponse,
+  submitArenaRunToServer,
 } from '../../services/arenaService';
 import { createPost } from '../../services/campuslyService';
 
 interface FeverBlitzGameProps {
   stats: ArenaStats;
   onStatsUpdated: (next: ArenaStats) => void;
+  onRunSubmitted?: (res: SubmitArenaRunResponse) => void;
 }
 
 type Phase = 'ready' | 'playing' | 'finished';
@@ -37,12 +39,23 @@ function getFeverLabel(mult: number): string {
   return '1x WARMUP';
 }
 
-export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
+function getTierBadge(tier: BlitzQuestion['tier']): { label: string; colorClass: string } {
+  if (tier === 'overdrive') {
+    return { label: 'Overdrive', colorClass: 'text-[#FF5C35]' };
+  }
+  if (tier === 'pro') {
+    return { label: 'Varsity', colorClass: 'text-amber-600 dark:text-amber-400' };
+  }
+  return { label: 'Warmup', colorClass: 'text-emerald-600 dark:text-emerald-400' };
+}
+
+export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverBlitzGameProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || 'guest';
 
   const [phase, setPhase] = useState<Phase>('ready');
-  const [deck, setDeck] = useState<BlitzQuestion[]>(() => generateBlitzDeck());
+  const recentIdsRef = useRef<string[]>([]);
+  const [deck, setDeck] = useState<BlitzQuestion[]>(() => generateBlitzDeck(40));
   const [qIndex, setQIndex] = useState(0);
   const [timeLeft, setTimeLeft] = useState(60);
   const [score, setScore] = useState(0);
@@ -50,6 +63,8 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
   const [bestRunStreak, setBestRunStreak] = useState(0);
   const [answeredCount, setAnsweredCount] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
+  const [lastXpAwarded, setLastXpAwarded] = useState<number | null>(null);
+  const [lastDailyBonus, setLastDailyBonus] = useState(0);
   const [feedback, setFeedback] = useState<{
     selectedIndex: number;
     isCorrect: boolean;
@@ -63,6 +78,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
   const advanceRef = useRef<number | null>(null);
   const scoreRef = useRef(0);
   const bestRunStreakRef = useRef(0);
+  const previousBestRef = useRef(stats.bestBlitzScore);
 
   scoreRef.current = score;
   bestRunStreakRef.current = bestRunStreak;
@@ -81,16 +97,27 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
 
     const finalScore = scoreRef.current;
     const runStreak = bestRunStreakRef.current;
-    const xpGain = Math.max(15, Math.min(90, Math.round(finalScore / 22)));
+    const xpFallback = Math.max(10, Math.min(95, Math.round(finalScore / 24)));
     if (finalScore >= 200) playVictoryFanfare();
 
-    const nextStats = awardArenaProgress(uid, (prev) => ({
-      xp: prev.xp + xpGain,
-      bestBlitzScore: Math.max(prev.bestBlitzScore, finalScore),
-      bestBlitzStreak: Math.max(prev.bestBlitzStreak, runStreak),
-    }));
-    onStatsUpdated(nextStats);
-  }, [onStatsUpdated, uid]);
+    void submitArenaRunToServer({
+      uid,
+      gameMode: 'blitz',
+      score: finalScore,
+      streak: runStreak,
+      won: finalScore >= 350,
+      localXpFallback: xpFallback,
+      localPatch: (prev) => ({
+        bestBlitzScore: Math.max(prev.bestBlitzScore, finalScore),
+        bestBlitzStreak: Math.max(prev.bestBlitzStreak, runStreak),
+      }),
+    }).then((res) => {
+      setLastXpAwarded(res.xpEarned);
+      setLastDailyBonus(res.dailyBonusXp);
+      onStatsUpdated(res.stats);
+      onRunSubmitted?.(res);
+    });
+  }, [onRunSubmitted, onStatsUpdated, uid]);
 
   useEffect(() => {
     if (phase !== 'playing') return undefined;
@@ -119,7 +146,9 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
   }, []);
 
   const startRound = () => {
-    setDeck(generateBlitzDeck());
+    previousBestRef.current = stats.bestBlitzScore;
+    const freshDeck = generateBlitzDeck(40, recentIdsRef.current);
+    setDeck(freshDeck);
     setQIndex(0);
     setTimeLeft(60);
     setScore(0);
@@ -129,6 +158,8 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
     setCorrectCount(0);
     setFeedback(null);
     setShareMsg(null);
+    setLastXpAwarded(null);
+    setLastDailyBonus(0);
     lockRef.current = false;
     setPhase('playing');
     hapticTap('medium');
@@ -141,6 +172,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
     (optIndex: number) => {
       if (phase !== 'playing' || lockRef.current || !currentQuestion) return;
       lockRef.current = true;
+      recentIdsRef.current = [...recentIdsRef.current.slice(-24), currentQuestion.id];
 
       const isCorrect = optIndex === currentQuestion.correctIndex;
       setAnsweredCount((c) => c + 1);
@@ -148,7 +180,9 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
       if (isCorrect) {
         const nextStreak = streak + 1;
         const mult = getMultiplier(nextStreak);
-        const pointsEarned = 25 * mult;
+        const tierMultBonus =
+          currentQuestion.tier === 'overdrive' ? 10 : currentQuestion.tier === 'pro' ? 5 : 0;
+        const pointsEarned = 25 * mult + tierMultBonus;
         const bonusSec = nextStreak > 0 && nextStreak % 5 === 0 ? 2 : 0;
 
         hapticTap(mult >= 3 ? 'medium' : 'light');
@@ -178,13 +212,13 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
         setQIndex((idx) => {
           const next = idx + 1;
           if (next >= deck.length) {
-            setDeck(generateBlitzDeck());
+            setDeck(generateBlitzDeck(40, recentIdsRef.current));
             return 0;
           }
           return next;
         });
         lockRef.current = false;
-      }, 360);
+      }, 340);
     },
     [currentQuestion, deck.length, phase, streak],
   );
@@ -228,22 +262,22 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
 
   if (phase === 'ready') {
     return (
-      <div className="campus-card rounded-[28px] p-6 sm:p-8 space-y-6">
+      <div className="campus-card rounded-[28px] p-5 sm:p-8 space-y-6">
         <div className="space-y-2">
           <p className="text-xs font-bold uppercase tracking-wider text-[#FF5C35]">
-            60-Second Brain Sprint
+            60-Second Escalating Sprint
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-white">
             Fever Blitz
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 max-w-lg leading-relaxed">
-            Rapid-fire Campus Trivia, Speed Math, and Word Scrambles. Chain correct answers to unlock{' '}
+            Rapid-fire Campus Trivia, Speed Math, and Word Scrambles escalating from Warmup to Overdrive. Chain answers to unlock{' '}
             <strong className="text-[#0F172A] dark:text-white">2x → 3x → 4x Fever</strong> and earn{' '}
             <strong className="text-emerald-600 dark:text-emerald-400">+2s bonus clock</strong> every 5-streak.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-6 text-xs text-slate-500 dark:text-slate-400 tabular-nums border-y border-slate-900/[0.07] dark:border-white/[0.08] py-3.5">
+        <div className="grid grid-cols-3 gap-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums border-y border-slate-900/[0.07] dark:border-white/[0.08] py-3.5">
           <div>
             <span className="block text-[11px] uppercase tracking-wider text-slate-400">Best Score</span>
             <span className="font-display text-lg font-extrabold text-[#0F172A] dark:text-white">
@@ -251,7 +285,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
             </span>
           </div>
           <div>
-            <span className="block text-[11px] uppercase tracking-wider text-slate-400">Longest Streak</span>
+            <span className="block text-[11px] uppercase tracking-wider text-slate-400">Best Streak</span>
             <span className="font-display text-lg font-extrabold text-[#FF5C35]">
               {stats.bestBlitzStreak}x
             </span>
@@ -259,7 +293,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
           <div>
             <span className="block text-[11px] uppercase tracking-wider text-slate-400">Controls</span>
             <span className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
-              Tap or Keys 1–4
+              Tap or 1–4
             </span>
           </div>
         </div>
@@ -267,7 +301,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
         <button
           type="button"
           onClick={startRound}
-          className="min-h-[52px] px-6 rounded-2xl campus-btn-warm text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full sm:w-auto min-h-[52px] px-6 rounded-2xl campus-btn-warm text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
         >
           <Play className="w-4 h-4 fill-current" />
           <span>Start 60s Sprint</span>
@@ -277,24 +311,33 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
   }
 
   if (phase === 'finished') {
+    const beatPb = score > 0 && score > previousBestRef.current;
     return (
-      <div className="campus-card rounded-[28px] p-6 sm:p-8 space-y-6 animate-campus-fade">
-        <div className="space-y-1">
-          <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-            Sprint Complete
-          </p>
-          <h2 className="font-display text-3xl font-extrabold text-[#0F172A] dark:text-white tabular-nums">
+      <div className="campus-card rounded-[28px] p-5 sm:p-8 space-y-6 animate-campus-fade">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider">
+            <span className="text-indigo-600 dark:text-indigo-400">Sprint Complete</span>
+            {beatPb && (
+              <span className="text-[#FF5C35] inline-flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5" /> New Personal Best!
+              </span>
+            )}
+          </div>
+          <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-[#0F172A] dark:text-white tabular-nums">
             {score.toLocaleString()} pts
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {score > 0 && score >= stats.bestBlitzScore
-              ? 'New Personal Best! '
-              : ''}
             {correctCount}/{answeredCount} correct · {accuracy}% accuracy · Best streak {bestRunStreak}x
           </p>
+          {lastXpAwarded !== null && (
+            <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums pt-1">
+              +{lastXpAwarded} Arena XP earned
+              {lastDailyBonus > 0 ? ` (+${lastDailyBonus} Daily Challenge Bonus!)` : ''}
+            </p>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={startRound}
@@ -318,11 +361,13 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
     );
   }
 
+  const tierInfo = currentQuestion ? getTierBadge(currentQuestion.tier) : null;
+
   return (
     <div className="space-y-4">
       {/* Live HUD */}
-      <div className="campus-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-4 tabular-nums">
+      <div className="campus-card rounded-2xl px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3 sm:gap-4 tabular-nums">
           <div className="flex items-center gap-1.5">
             <Timer
               className={`w-4 h-4 ${
@@ -343,7 +388,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 tabular-nums">
+        <div className="flex items-center gap-1.5 tabular-nums">
           <Flame className={`w-4 h-4 ${mult >= 2 ? 'text-[#FF5C35]' : 'text-slate-400'}`} />
           <span
             className={`text-xs font-extrabold ${
@@ -371,15 +416,22 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
 
       {/* Active Prompt Card */}
       {currentQuestion && (
-        <div className="campus-card rounded-[26px] p-5 sm:p-7 space-y-5">
+        <div className="campus-card rounded-[26px] p-4 sm:p-7 space-y-5">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1">
-              <Zap className="w-3.5 h-3.5" />
-              {currentQuestion.tag}
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 shrink-0">
+                <Zap className="w-3.5 h-3.5" />
+                {currentQuestion.tag}
+              </span>
+              {tierInfo && (
+                <span className={`font-bold ${tierInfo.colorClass} truncate`}>
+                  · {tierInfo.label}
+                </span>
+              )}
+            </div>
             {feedback && (
               <span
-                className={`font-bold tabular-nums animate-campus-fade ${
+                className={`font-bold tabular-nums animate-campus-fade shrink-0 ${
                   feedback.isCorrect ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#FF5C35]'
                 }`}
               >
@@ -390,7 +442,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
             )}
           </div>
 
-          <h3 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] dark:text-white leading-snug">
+          <h3 className="font-display text-base sm:text-xl font-bold text-[#0F172A] dark:text-white leading-snug">
             {currentQuestion.prompt}
           </h3>
 
@@ -416,7 +468,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated }: FeverBlitzGameProps) {
                   className={`min-h-[52px] px-4 py-3 rounded-2xl border text-left text-sm font-semibold flex items-center gap-3 active:scale-[0.98] transition-all cursor-pointer ${stateStyle}`}
                 >
                   <span className="font-mono text-xs opacity-55 shrink-0">{idx + 1}</span>
-                  <span className="leading-snug">{opt}</span>
+                  <span className="leading-snug min-w-0 break-words">{opt}</span>
                 </button>
               );
             })}

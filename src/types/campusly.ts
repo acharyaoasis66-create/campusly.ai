@@ -34,6 +34,7 @@ export interface UserProfile {
   coverUrl: string;
   bio: string;
   college: string;
+  collegeVerified?: boolean;
   department: string;
   course: string;
   academicYear: string;
@@ -221,7 +222,9 @@ export type NotificationType =
   | 'quest'
   | 'quest_invite'
   | 'call'
-  | 'mention';
+  | 'mention'
+  | 'lost_found'
+  | 'arena';
 
 export interface NotificationItem {
   id: string;
@@ -687,9 +690,57 @@ export interface CallSignal {
   createdAt: TimestampValue;
 }
 
+export type LostFoundType = 'lost' | 'found';
+
+export type LostFoundStatus = 'active' | 'resolved' | 'closed';
+
+export type LostFoundCategory =
+  | 'electronics'
+  | 'wallets_money'
+  | 'id_cards_documents'
+  | 'books_stationery'
+  | 'clothing_accessories'
+  | 'keys'
+  | 'bags'
+  | 'jewellery'
+  | 'other';
+
+export interface LostFoundMediaItem {
+  id: string;
+  listingId: string;
+  userId: string;
+  imageUrl: string;
+  storagePath: string;
+  sortOrder: number;
+  createdAt: TimestampValue;
+}
+
+export interface LostFoundListing {
+  id: string;
+  userId: string;
+  listingType: LostFoundType;
+  itemName: string;
+  category: LostFoundCategory;
+  collegeName: string;
+  collegeVerified: boolean;
+  location: string;
+  eventDate: string;
+  description: string;
+  additionalDetails: string;
+  status: LostFoundStatus;
+  ownerDisplayName: string;
+  ownerUsername: string;
+  ownerAvatarUrl: string;
+  media: LostFoundMediaItem[];
+  resolvedAt: TimestampValue;
+  createdAt: TimestampValue;
+  updatedAt: TimestampValue;
+}
+
 export type AppRoute =
   | 'feed'
   | 'arena'
+  | 'lost_found'
   | 'explore'
   | 'quests'
   | 'messages'

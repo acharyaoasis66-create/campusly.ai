@@ -12,6 +12,7 @@ import {
   Menu,
   MessageSquare,
   Moon,
+  PackageSearch,
   PenSquare,
   Plus,
   Search,
@@ -62,6 +63,8 @@ const loadEventsView = () => import('./EventsView').then((m) => ({ default: m.Ev
 const loadExploreView = () => import('./ExploreView').then((m) => ({ default: m.ExploreView }));
 const loadGroupInviteAcceptModal = () =>
   import('./GroupInviteAcceptModal').then((m) => ({ default: m.GroupInviteAcceptModal }));
+const loadLostFoundView = () =>
+  import('./LostFoundView').then((m) => ({ default: m.LostFoundView }));
 const loadMessagesView = () =>
   import('./MessagesView').then((m) => ({ default: m.MessagesView }));
 const loadNotificationsView = () =>
@@ -80,6 +83,7 @@ const CommunitiesView = lazy(loadCommunitiesView);
 const EventsView = lazy(loadEventsView);
 const ExploreView = lazy(loadExploreView);
 const GroupInviteAcceptModal = lazy(loadGroupInviteAcceptModal);
+const LostFoundView = lazy(loadLostFoundView);
 const MessagesView = lazy(loadMessagesView);
 const NotificationsView = lazy(loadNotificationsView);
 const OpportunitiesView = lazy(loadOpportunitiesView);
@@ -90,6 +94,7 @@ const StudyView = lazy(loadStudyView);
 
 const ROUTE_PREFETCHERS: Partial<Record<AppRoute, () => Promise<unknown>>> = {
   arena: loadArenaView,
+  lost_found: loadLostFoundView,
   explore: loadExploreView,
   messages: loadMessagesView,
   communities: loadCommunitiesView,
@@ -183,6 +188,7 @@ export function AppShell() {
   const [highlightedPostId, setHighlightedPostId] = useState<string | null>(null);
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [pendingStudySpaceId, setPendingStudySpaceId] = useState<string | null>(null);
+  const [pendingLostFoundId, setPendingLostFoundId] = useState<string | null>(null);
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() =>
     captureInviteTokenFromUrl() || getPendingInviteToken(),
   );
@@ -551,6 +557,7 @@ export function AppShell() {
         const post = parsed.searchParams.get('post');
         const comment = parsed.searchParams.get('comment');
         const space = parsed.searchParams.get('space');
+        const lostFound = parsed.searchParams.get('lostFound');
 
         if (invite) {
           setPendingInviteToken(invite);
@@ -588,6 +595,9 @@ export function AppShell() {
             { route: 'study', pendingStudySpaceId: space },
             { resetScroll: true, silentHaptic: true, immediate: true },
           );
+        } else if (lostFound) {
+          setPendingLostFoundId(lostFound);
+          commitNavigation({ route: 'lost_found' }, { resetScroll: true, silentHaptic: true, immediate: true });
         } else if (post) {
           setHighlightedPostId(post);
           setHighlightedCommentId(comment || null);
@@ -600,6 +610,7 @@ export function AppShell() {
           [
             'feed',
             'arena',
+            'lost_found',
             'explore',
             'quests',
             'messages',
@@ -677,6 +688,9 @@ export function AppShell() {
           { route: 'study', pendingStudySpaceId: data.targetId },
           { resetScroll: true, silentHaptic: true, immediate: true },
         );
+      } else if (data.targetType === 'lost_found') {
+        setPendingLostFoundId(data.targetId || null);
+        commitNavigation({ route: 'lost_found' }, { resetScroll: true, silentHaptic: true, immediate: true });
       } else if (data.targetType === 'post' && data.targetId) {
         const [pId, cId] = data.targetId.split('::');
         setHighlightedPostId(pId || null);
@@ -859,6 +873,9 @@ export function AppShell() {
         { route: 'study', pendingStudySpaceId: item.targetId || null },
         { resetScroll: true },
       );
+    } else if (item.targetType === 'lost_found') {
+      setPendingLostFoundId(item.targetId || null);
+      navigateTo('lost_found', { resetScroll: true });
     } else if (item.targetType === 'story') {
       setActiveStoryId(item.targetId);
       navigateTo('feed');
@@ -894,6 +911,7 @@ export function AppShell() {
       label: 'Campus Life',
       items: [
         { id: 'arena', label: 'Campus Arena', Icon: Gamepad2, accentTone: 'coral' },
+        { id: 'lost_found', label: 'Lost & Found', Icon: PackageSearch, accentTone: 'indigo' },
         { id: 'communities', label: 'Communities', Icon: Users, accentTone: 'violet' },
         { id: 'study', label: 'Study Rooms', Icon: BookOpen, accentTone: 'indigo' },
         { id: 'quests', label: 'Quests', Icon: Flame, accentTone: 'coral' },
@@ -1140,7 +1158,15 @@ export function AppShell() {
                   }}
                 />
               )}
-              {route === 'arena' && <ArenaView />}
+              {route === 'arena' && <ArenaView onOpenProfile={openProfile} />}
+              {route === 'lost_found' && (
+                <LostFoundView
+                  initialListingId={pendingLostFoundId}
+                  onClearInitialListing={() => setPendingLostFoundId(null)}
+                  onOpenProfile={openProfile}
+                  onOpenChat={openChat}
+                />
+              )}
               {route === 'quests' && (
                 <QuestsView
                   initialQuestId={selectedQuestId}
@@ -1245,7 +1271,28 @@ export function AppShell() {
                       Campus Arena
                     </p>
                     <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight truncate">
-                      Hot Takes, 2048 &amp; 1v1 Duel
+                      Daily Challenge &amp; Rankings
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              </button>
+              <button
+                type="button"
+                onMouseEnter={() => prefetchRoute('lost_found')}
+                onClick={() => navigateTo('lost_found')}
+                className="w-full group p-3 rounded-2xl bg-[#EEF2FF] dark:bg-[#171C33] border border-indigo-500/20 hover:border-indigo-500/45 text-left flex items-center justify-between gap-3 transition-all hover:-translate-y-0.5 cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <PackageSearch className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#0F172A] dark:text-white truncate">
+                      Lost &amp; Found
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight truncate">
+                      Report or reunite items
                     </p>
                   </div>
                 </div>
@@ -1546,9 +1593,10 @@ export function AppShell() {
               </button>
               {(
                 [
+                  { id: 'lost_found', label: 'Lost & Found', Icon: PackageSearch, bg: 'bg-indigo-600 text-white' },
                   { id: 'quests', label: 'Quests', Icon: Flame, bg: 'bg-[#FF5C35] text-white' },
                   { id: 'communities', label: 'Communities', Icon: Users, bg: 'bg-violet-600 text-white' },
-                  { id: 'study', label: 'Study Rooms', Icon: BookOpen, bg: 'bg-indigo-600 text-white' },
+                  { id: 'study', label: 'Study Rooms', Icon: BookOpen, bg: 'bg-indigo-500 text-white' },
                   { id: 'opportunities', label: 'Opportunities', Icon: Briefcase, bg: 'bg-emerald-600 text-white' },
                   { id: 'events', label: 'Campus Events', Icon: Calendar, bg: 'bg-sky-600 text-white' },
                   { id: 'notifications', label: 'Notifications', Icon: Bell, bg: 'bg-amber-500 text-white' },

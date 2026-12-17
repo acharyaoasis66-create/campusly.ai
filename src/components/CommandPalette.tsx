@@ -11,6 +11,7 @@ import {
   Home,
   MessageSquare,
   Moon,
+  PackageSearch,
   PenSquare,
   Search,
   Settings,
@@ -116,10 +117,20 @@ export function CommandPalette({
       {
         id: 'nav-arena',
         label: 'Campus Arena',
-        hint: 'Hot Takes, Campus 2048, 60s Blitz & 1v1 Duel',
+        hint: 'Daily Challenge, Hot Takes, 2048, Blitz, Duel & Rankings',
         Icon: Gamepad2,
         run: () => {
           onNavigate('arena');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-lost-found',
+        label: 'Lost & Found',
+        hint: 'Report or recover lost campus items',
+        Icon: PackageSearch,
+        run: () => {
+          onNavigate('lost_found');
           onClose();
         },
       },

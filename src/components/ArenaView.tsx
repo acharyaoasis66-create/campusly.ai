@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
+  Award,
+  CheckCircle2,
+  Clock,
   Flame,
   Gamepad2,
   Grid2x2,
+  Sparkles,
   Swords,
   Trophy,
   Volume2,
@@ -16,23 +21,32 @@ import {
   type ArenaMode,
   type ArenaStats,
   type ArenaTake,
+  fetchArenaProfileAndDailyState,
   getAllHotTakes,
   getArenaRank,
+  getDailyChallengeSpec,
+  getMsUntilDailyUtcReset,
+  isLocalDailyChallengeClaimed,
   loadArenaStats,
+  type SubmitArenaRunResponse,
   subscribeArenaPresenceAndPulse,
   type TakeChoice,
 } from '../services/arenaService';
+import { ArenaLeaderboard } from './arena/ArenaLeaderboard';
 import { Campus2048Game } from './arena/Campus2048Game';
 import { FeverBlitzGame } from './arena/FeverBlitzGame';
 import { HotTakesDeck } from './arena/HotTakesDeck';
 import { LiveDuelGame } from './arena/LiveDuelGame';
 
 interface ArenaViewProps {
-  initialMode?: ArenaMode;
+  initialMode?: ArenaMode | 'leaderboard';
+  onOpenProfile?: (uid: string) => void;
 }
 
+type ArenaTab = ArenaMode | 'leaderboard';
+
 const MODE_TABS: Array<{
-  id: ArenaMode;
+  id: ArenaTab;
   label: string;
   sublabel: string;
   Icon: typeof Flame;
@@ -41,27 +55,68 @@ const MODE_TABS: Array<{
   { id: '2048', label: 'Campus 2048', sublabel: 'Merge puzzle', Icon: Grid2x2 },
   { id: 'blitz', label: '60s Blitz', sublabel: 'Fever sprint', Icon: Zap },
   { id: 'duel', label: '1v1 Duel', sublabel: 'Live reflex', Icon: Swords },
+  { id: 'leaderboard', label: 'Rankings', sublabel: '5 boards', Icon: Trophy },
 ];
 
-export function ArenaView({ initialMode = 'hot_takes' }: ArenaViewProps) {
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const hrs = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+  const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const secs = String(totalSec % 60).padStart(2, '0');
+  return `${hrs}:${mins}:${secs}`;
+}
+
+export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaViewProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || 'guest';
   const displayName = profile?.displayName || 'Student';
 
-  const [mode, setMode] = useState<ArenaMode>(initialMode);
+  const [tab, setTab] = useState<ArenaTab>(initialMode);
   const [muted, setMuted] = useState<boolean>(() => isArenaMuted());
   const [stats, setStats] = useState<ArenaStats>(() => loadArenaStats(uid));
   const [takes, setTakes] = useState<ArenaTake[]>(() => getAllHotTakes());
   const [onlineCount, setOnlineCount] = useState<number>(1);
+  const [dailyCompleted, setDailyCompleted] = useState<boolean>(() =>
+    isLocalDailyChallengeClaimed(uid),
+  );
+  const [resetCountdown, setResetCountdown] = useState<string>(() =>
+    formatCountdown(getMsUntilDailyUtcReset()),
+  );
+  const [celebrationBanner, setCelebrationBanner] = useState<{
+    title: string;
+    detail: string;
+  } | null>(null);
+  const [leaderboardRefresh, setLeaderboardRefresh] = useState(0);
 
   const pulseRef = useRef<ReturnType<typeof subscribeArenaPresenceAndPulse> | null>(null);
+  const prevRankTitleRef = useRef<string>(getArenaRank(stats.xp).title);
+
+  const dailySpec = useMemo(() => getDailyChallengeSpec(), []);
 
   useEffect(() => {
+    let active = true;
     setStats(loadArenaStats(uid));
+    setDailyCompleted(isLocalDailyChallengeClaimed(uid));
+
+    fetchArenaProfileAndDailyState(uid)
+      .then((res) => {
+        if (!active) return;
+        setStats(res.stats);
+        setDailyCompleted(res.dailyChallengeCompleted);
+        prevRankTitleRef.current = getArenaRank(res.stats.xp).title;
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, [uid]);
 
   useEffect(() => {
-    setTakes(getAllHotTakes());
+    const id = window.setInterval(() => {
+      setResetCountdown(formatCountdown(getMsUntilDailyUtcReset()));
+    }, 1000);
+    return () => window.clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -94,6 +149,39 @@ export function ArenaView({ initialMode = 'hot_takes' }: ArenaViewProps) {
 
   const rank = useMemo(() => getArenaRank(stats.xp), [stats.xp]);
 
+  const handleStatsUpdated = useCallback((next: ArenaStats) => {
+    setStats(next);
+    const nextRankTitle = getArenaRank(next.xp).title;
+    if (nextRankTitle !== prevRankTitleRef.current) {
+      prevRankTitleRef.current = nextRankTitle;
+      setCelebrationBanner({
+        title: `Rank Up: ${nextRankTitle}!`,
+        detail: `You crossed ${next.xp.toLocaleString()} Arena XP.`,
+      });
+    }
+  }, []);
+
+  const handleRunSubmitted = useCallback((res: SubmitArenaRunResponse) => {
+    if (res.dailyChallengeCompleted) {
+      setDailyCompleted(true);
+    }
+    if (res.dailyChallengeClaimedNow) {
+      setCelebrationBanner({
+        title: `Daily Challenge Complete! +${res.dailyBonusXp} Bonus XP`,
+        detail: 'Your daily streak is locked in and cannot be double-claimed today.',
+      });
+    }
+    if (res.syncedToServer) {
+      setLeaderboardRefresh((c) => c + 1);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!celebrationBanner) return undefined;
+    const t = window.setTimeout(() => setCelebrationBanner(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [celebrationBanner]);
+
   const handleToggleSound = () => {
     const next = !muted;
     setMuted(next);
@@ -121,13 +209,13 @@ export function ArenaView({ initialMode = 'hot_takes' }: ArenaViewProps) {
   };
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className="space-y-5 pb-6 min-w-0">
       {/* Arena Masthead */}
-      <div className="flex flex-wrap items-start justify-between gap-4 pt-1">
+      <div className="flex flex-wrap items-start justify-between gap-3 pt-1">
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
             <Gamepad2 className="w-4 h-4 shrink-0" />
-            <span>Campus Arena · {onlineCount} playing live</span>
+            <span className="truncate">Campus Arena · {onlineCount} live right now</span>
           </div>
           <h1 className="font-display text-2xl sm:text-[30px] font-extrabold tracking-[-0.03em] text-[#0F172A] dark:text-white leading-tight">
             Play, Debate &amp; Duel
@@ -149,26 +237,94 @@ export function ArenaView({ initialMode = 'hot_takes' }: ArenaViewProps) {
           type="button"
           onClick={handleToggleSound}
           aria-label={muted ? 'Unmute Arena sound effects' : 'Mute Arena sound effects'}
-          className="min-h-[42px] px-3.5 rounded-2xl campus-glass text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 hover:border-indigo-500/40 cursor-pointer"
+          className="min-h-[42px] px-3.5 rounded-2xl campus-glass text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 hover:border-indigo-500/40 cursor-pointer shrink-0"
         >
-          {muted ? <VolumeX className="w-4 h-4 text-slate-400" /> : <Volume2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+          {muted ? (
+            <VolumeX className="w-4 h-4 text-slate-400" />
+          ) : (
+            <Volume2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+          )}
           <span>{muted ? 'Muted' : 'Sound On'}</span>
         </button>
       </div>
 
-      {/* Mode Switcher Tabs (Real interactive buttons, 44px+ hit areas) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      {/* Rank-Up / Daily Challenge Celebration Banner */}
+      {celebrationBanner && (
+        <div
+          role="status"
+          className="rounded-[22px] p-4 bg-gradient-to-r from-[#FF5C35]/15 via-amber-500/15 to-indigo-500/15 border border-[#FF5C35]/30 flex items-center gap-3 animate-campus-fade"
+        >
+          <Sparkles className="w-5 h-5 text-[#FF5C35] shrink-0" />
+          <div className="min-w-0">
+            <p className="font-display text-sm font-extrabold text-[#0F172A] dark:text-white">
+              {celebrationBanner.title}
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              {celebrationBanner.detail}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Rotating Daily Arena Challenge Hero Card */}
+      <div className="campus-card rounded-[24px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-indigo-500/20">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
+            <span className="text-[#FF5C35] inline-flex items-center gap-1">
+              <Award className="w-3.5 h-3.5" />
+              Daily Challenge
+            </span>
+            <span className="text-slate-400 tabular-nums inline-flex items-center gap-1">
+              <Clock className="w-3 h-3" />
+              Resets {resetCountdown} UTC
+            </span>
+          </div>
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-white">
+            {dailySpec.title}{' '}
+            <span className="text-indigo-600 dark:text-indigo-400 font-bold text-sm">
+              (+{dailySpec.rewardXp} Bonus XP)
+            </span>
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            {dailySpec.objective}
+          </p>
+        </div>
+
+        <div className="shrink-0">
+          {dailyCompleted ? (
+            <div className="min-h-[44px] px-4 rounded-2xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Completed Today</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap('medium');
+                setTab(dailySpec.mode);
+              }}
+              className="w-full sm:w-auto min-h-[44px] px-4 rounded-2xl campus-btn-warm text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Play Challenge</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mode & Leaderboard Switcher Tabs (Mobile-safe scroll strip on 320px, clean 5-col grid on tablet+) */}
+      <div className="flex sm:grid sm:grid-cols-5 gap-2 overflow-x-auto no-scrollbar pb-0.5">
         {MODE_TABS.map(({ id, label, sublabel, Icon }) => {
-          const active = mode === id;
+          const active = tab === id;
           return (
             <button
               key={id}
               type="button"
               onClick={() => {
                 hapticTap('light');
-                setMode(id);
+                setTab(id);
               }}
-              className={`min-h-[54px] px-3.5 py-2.5 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+              className={`min-h-[54px] min-w-[132px] sm:min-w-0 px-3 py-2.5 rounded-2xl border text-left flex items-center gap-2.5 shrink-0 transition-all cursor-pointer ${
                 active
                   ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] border-transparent shadow-sm'
                   : 'campus-card hover:border-indigo-500/35 text-[#0F172A] dark:text-white'
@@ -196,25 +352,51 @@ export function ArenaView({ initialMode = 'hot_takes' }: ArenaViewProps) {
         })}
       </div>
 
-      {/* Responsive Split: Active Stage + Side Records/Rank Panel on large views */}
+      {/* Active Stage + Personal Records Rail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-8">
-          {mode === 'hot_takes' && (
+        <div className="lg:col-span-8 min-w-0">
+          {tab === 'hot_takes' && (
             <HotTakesDeck
               takes={takes}
               stats={stats}
-              onStatsUpdated={setStats}
+              onStatsUpdated={handleStatsUpdated}
+              onRunSubmitted={handleRunSubmitted}
+              onTakesLoaded={setTakes}
               onCustomTakeAdded={handleCustomTakeAdded}
               onBroadcastVote={handleBroadcastVote}
             />
           )}
-          {mode === '2048' && <Campus2048Game stats={stats} onStatsUpdated={setStats} />}
-          {mode === 'blitz' && <FeverBlitzGame stats={stats} onStatsUpdated={setStats} />}
-          {mode === 'duel' && <LiveDuelGame stats={stats} onStatsUpdated={setStats} />}
+          {tab === '2048' && (
+            <Campus2048Game
+              stats={stats}
+              onStatsUpdated={handleStatsUpdated}
+              onRunSubmitted={handleRunSubmitted}
+            />
+          )}
+          {tab === 'blitz' && (
+            <FeverBlitzGame
+              stats={stats}
+              onStatsUpdated={handleStatsUpdated}
+              onRunSubmitted={handleRunSubmitted}
+            />
+          )}
+          {tab === 'duel' && (
+            <LiveDuelGame
+              stats={stats}
+              onStatsUpdated={handleStatsUpdated}
+              onRunSubmitted={handleRunSubmitted}
+            />
+          )}
+          {tab === 'leaderboard' && (
+            <ArenaLeaderboard
+              onOpenProfile={onOpenProfile}
+              refreshSignal={leaderboardRefresh}
+            />
+          )}
         </div>
 
-        {/* Clean Personal Records & Arena Rank Column */}
-        <aside className="lg:col-span-4 space-y-4">
+        {/* Personal Records & Rank Ladder */}
+        <aside className="lg:col-span-4 space-y-4 min-w-0">
           <div className="campus-card rounded-[24px] p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-white inline-flex items-center gap-1.5">
@@ -222,14 +404,14 @@ export function ArenaView({ initialMode = 'hot_takes' }: ArenaViewProps) {
                 <span>Arena Ladder</span>
               </h3>
               <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                {stats.xp} XP
+                {stats.xp.toLocaleString()} XP
               </span>
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#0F172A] dark:text-white">{rank.title}</span>
-                <span className="text-slate-400 tabular-nums">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-semibold text-[#0F172A] dark:text-white truncate">{rank.title}</span>
+                <span className="text-slate-400 tabular-nums shrink-0">
                   {rank.nextTitle ? `Next: ${rank.nextTitle} (${rank.nextXp})` : 'Max Rank'}
                 </span>
               </div>
@@ -279,14 +461,23 @@ export function ArenaView({ initialMode = 'hot_takes' }: ArenaViewProps) {
             </div>
           </div>
 
-          <div className="campus-card rounded-[24px] p-4 space-y-2">
-            <p className="text-xs font-bold text-[#0F172A] dark:text-white">
-              Quick Dopamine Loop
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Rate 5 campus hot takes, chase a 4x Fever streak in Blitz, or send a 4-letter 1v1 Duel code in group chat to settle who reacts fastest.
-            </p>
-          </div>
+          {tab !== 'leaderboard' && (
+            <button
+              type="button"
+              onClick={() => setTab('leaderboard')}
+              className="w-full campus-card rounded-[24px] p-4 text-left flex items-center justify-between gap-3 hover:border-indigo-500/40 transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#0F172A] dark:text-white">
+                  Check Campus Standings
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Daily, Weekly, Friends &amp; Verified College rankings
+                </p>
+              </div>
+              <ArrowRight className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            </button>
+          )}
         </aside>
       </div>
     </div>

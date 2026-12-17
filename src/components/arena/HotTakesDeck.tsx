@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Flame, Plus, RotateCcw, Send, Share2, ThumbsDown, ThumbsUp, X } from 'lucide-react';
+import { Flame, Plus, RotateCcw, Send, Share2, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { playArenaPop, playStreakLevelUp } from '../../lib/arenaAudio';
 import { hapticTap } from '../../lib/haptics';
 import {
   type ArenaStats,
   type ArenaTake,
-  awardArenaProgress,
+  createCustomTakeServer,
+  fetchHotTakesFromServer,
   loadUserTakeVotes,
-  saveCustomTake,
   saveUserTakeVote,
+  type SubmitArenaRunResponse,
+  submitArenaRunToServer,
   type TakeChoice,
+  voteHotTakeServer,
 } from '../../services/arenaService';
 import { createPost } from '../../services/campuslyService';
 
@@ -18,6 +21,8 @@ interface HotTakesDeckProps {
   takes: ArenaTake[];
   stats: ArenaStats;
   onStatsUpdated: (next: ArenaStats) => void;
+  onRunSubmitted?: (res: SubmitArenaRunResponse) => void;
+  onTakesLoaded?: (takes: ArenaTake[]) => void;
   onCustomTakeAdded: (take: ArenaTake) => void;
   onBroadcastVote: (takeId: string, choice: TakeChoice) => void;
 }
@@ -29,10 +34,14 @@ const CATEGORIES: ArenaTake['category'][] = [
   'Pop Culture',
 ];
 
+type DeckFilter = 'fresh' | 'all' | 'divided' | 'agreed';
+
 export function HotTakesDeck({
   takes,
   stats,
   onStatsUpdated,
+  onRunSubmitted,
+  onTakesLoaded,
   onCustomTakeAdded,
   onBroadcastVote,
 }: HotTakesDeckProps) {
@@ -42,6 +51,8 @@ export function HotTakesDeck({
   const [votesByTake, setVotesByTake] = useState<Record<string, TakeChoice>>(() =>
     loadUserTakeVotes(uid),
   );
+  const [categoryFilter, setCategoryFilter] = useState<'All' | ArenaTake['category']>('All');
+  const [trendMode, setTrendMode] = useState<DeckFilter>('fresh');
   const [cursor, setCursor] = useState(0);
   const [revealedResult, setRevealedResult] = useState<{
     take: ArenaTake;
@@ -49,6 +60,7 @@ export function HotTakesDeck({
     agreePct: number;
     matchedMajority: boolean;
     xpEarned: number;
+    dailyBonusXp: number;
   } | null>(null);
 
   // Pointer drag physics state
@@ -66,8 +78,21 @@ export function HotTakesDeck({
   const [shareStatus, setShareStatus] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     setVotesByTake(loadUserTakeVotes(uid));
-  }, [uid]);
+    fetchHotTakesFromServer(uid)
+      .then(({ takes: serverTakes, votes }) => {
+        if (!active) return;
+        setVotesByTake(votes);
+        if (serverTakes.length > 0 && onTakesLoaded) {
+          onTakesLoaded(serverTakes);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [onTakesLoaded, uid]);
 
   useEffect(() => {
     return () => {
@@ -77,51 +102,66 @@ export function HotTakesDeck({
     };
   }, []);
 
+  const scopedTakes = useMemo(() => {
+    return categoryFilter === 'All'
+      ? takes
+      : takes.filter((t) => t.category === categoryFilter);
+  }, [categoryFilter, takes]);
+
   const unvotedTakes = useMemo(
-    () => takes.filter((t) => !votesByTake[t.id]),
-    [takes, votesByTake],
+    () => scopedTakes.filter((t) => !votesByTake[t.id]),
+    [scopedTakes, votesByTake],
   );
 
-  const deck = unvotedTakes.length > 0 ? unvotedTakes : takes;
-  const activeTake = deck[cursor % deck.length] ?? null;
+  const deck = useMemo(() => {
+    if (trendMode === 'divided') {
+      return [...scopedTakes].sort((a, b) => {
+        const aTotal = Math.max(1, a.agreeVotes + a.capVotes);
+        const bTotal = Math.max(1, b.agreeVotes + b.capVotes);
+        const aSpread = Math.abs(a.agreeVotes / aTotal - 0.5);
+        const bSpread = Math.abs(b.agreeVotes / bTotal - 0.5);
+        return aSpread - bSpread;
+      });
+    }
+    if (trendMode === 'agreed') {
+      return [...scopedTakes].sort((a, b) => {
+        const aRatio = Math.max(a.agreeVotes, a.capVotes) / Math.max(1, a.agreeVotes + a.capVotes);
+        const bRatio = Math.max(b.agreeVotes, b.capVotes) / Math.max(1, b.agreeVotes + b.capVotes);
+        return bRatio - aRatio;
+      });
+    }
+    if (trendMode === 'all') return scopedTakes;
+    return unvotedTakes.length > 0 ? unvotedTakes : scopedTakes;
+  }, [scopedTakes, trendMode, unvotedTakes]);
+
+  const activeTake = deck.length > 0 ? deck[cursor % deck.length] : null;
   const nextTake = deck.length > 1 ? deck[(cursor + 1) % deck.length] : null;
-  const allCleared = unvotedTakes.length === 0 && takes.length > 0;
+  const allCleared = unvotedTakes.length === 0 && scopedTakes.length > 0;
 
   const commitVote = useCallback(
-    (choice: TakeChoice) => {
+    async (choice: TakeChoice) => {
       if (!activeTake || revealedResult) return;
       hapticTap(choice === 'agree' ? 'medium' : 'light');
 
-      const agreeTotal = activeTake.agreeVotes + (choice === 'agree' ? 1 : 0);
-      const capTotal = activeTake.capVotes + (choice === 'cap' ? 1 : 0);
-      const total = Math.max(1, agreeTotal + capTotal);
-      const agreePct = Math.round((agreeTotal / total) * 100);
-      const majorityChoice: TakeChoice = agreeTotal >= capTotal ? 'agree' : 'cap';
-      const matchedMajority = choice === majorityChoice;
+      const optimisticAgree = activeTake.agreeVotes + (choice === 'agree' ? 1 : 0);
+      const optimisticCap = activeTake.capVotes + (choice === 'cap' ? 1 : 0);
+      const optimisticTotal = Math.max(1, optimisticAgree + optimisticCap);
+      let agreePct = Math.round((optimisticAgree / optimisticTotal) * 100);
+      const optimisticMaj: TakeChoice = optimisticAgree >= optimisticCap ? 'agree' : 'cap';
+      let matchedMajority = choice === optimisticMaj;
 
       const updatedVotes = saveUserTakeVote(uid, activeTake.id, choice);
       setVotesByTake(updatedVotes);
       onBroadcastVote(activeTake.id, choice);
 
       const nextStreak = matchedMajority ? stats.mindReaderStreak + 1 : 0;
-      const xpEarned = matchedMajority ? 15 + Math.min(15, nextStreak * 3) : 10;
+      const optimisticXp = matchedMajority ? 15 + Math.min(15, nextStreak * 2) : 10;
 
       if (matchedMajority && nextStreak >= 2) {
         playStreakLevelUp(nextStreak);
       } else {
         playArenaPop(choice);
       }
-
-      const nextStats = awardArenaProgress(uid, (prev) => ({
-        xp: prev.xp + xpEarned,
-        takesVoted: prev.takesVoted + 1,
-        mindReaderStreak: matchedMajority ? prev.mindReaderStreak + 1 : 0,
-        bestMindReaderStreak: Math.max(
-          prev.bestMindReaderStreak,
-          matchedMajority ? prev.mindReaderStreak + 1 : 0,
-        ),
-      }));
-      onStatsUpdated(nextStats);
 
       setDragX(choice === 'agree' ? 140 : -140);
       setDragging(false);
@@ -130,8 +170,49 @@ export function HotTakesDeck({
         choice,
         agreePct,
         matchedMajority,
-        xpEarned,
+        xpEarned: optimisticXp,
+        dailyBonusXp: 0,
       });
+
+      // Server atomic vote & XP validation (non-blocking)
+      const serverVote = await voteHotTakeServer(activeTake.id, choice);
+      if (serverVote) {
+        agreePct = serverVote.agreePct;
+        matchedMajority = serverVote.matchedMajority;
+      }
+
+      const confirmedStreak = matchedMajority ? stats.mindReaderStreak + 1 : 0;
+      const runRes = await submitArenaRunToServer({
+        uid,
+        gameMode: 'hot_takes',
+        score: stats.takesVoted + 1,
+        streak: confirmedStreak,
+        won: matchedMajority,
+        localXpFallback: optimisticXp,
+        localPatch: (prev) => ({
+          takesVoted: prev.takesVoted + 1,
+          mindReaderStreak: matchedMajority ? prev.mindReaderStreak + 1 : 0,
+          bestMindReaderStreak: Math.max(
+            prev.bestMindReaderStreak,
+            matchedMajority ? prev.mindReaderStreak + 1 : 0,
+          ),
+        }),
+      });
+
+      onStatsUpdated(runRes.stats);
+      onRunSubmitted?.(runRes);
+
+      setRevealedResult((prev) =>
+        prev && prev.take.id === activeTake.id
+          ? {
+              ...prev,
+              agreePct,
+              matchedMajority,
+              xpEarned: runRes.xpEarned,
+              dailyBonusXp: runRes.dailyBonusXp,
+            }
+          : prev,
+      );
 
       if (advanceTimerRef.current !== null) {
         window.clearTimeout(advanceTimerRef.current);
@@ -140,9 +221,18 @@ export function HotTakesDeck({
         setRevealedResult(null);
         setDragX(0);
         setCursor((c) => c + 1);
-      }, 1500);
+      }, 1550);
     },
-    [activeTake, onBroadcastVote, onStatsUpdated, revealedResult, stats.mindReaderStreak, uid],
+    [
+      activeTake,
+      onBroadcastVote,
+      onRunSubmitted,
+      onStatsUpdated,
+      revealedResult,
+      stats.mindReaderStreak,
+      stats.takesVoted,
+      uid,
+    ],
   );
 
   // Keyboard support: Left Arrow = Cap, Right Arrow = Facts
@@ -153,10 +243,10 @@ export function HotTakesDeck({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        commitVote('cap');
+        void commitVote('cap');
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        commitVote('agree');
+        void commitVote('agree');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -181,9 +271,9 @@ export function HotTakesDeck({
     setDragging(false);
     dragStartRef.current = null;
     if (dragX > 76) {
-      commitVote('agree');
+      void commitVote('agree');
     } else if (dragX < -76) {
-      commitVote('cap');
+      void commitVote('cap');
     } else {
       setDragX(0);
     }
@@ -195,24 +285,29 @@ export function HotTakesDeck({
     if (clean.length < 10 || submittingTake) return;
     setSubmittingTake(true);
     try {
-      const created: ArenaTake = {
-        id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        prompt: clean.slice(0, 180),
-        category: draftCategory,
+      const created = await createCustomTakeServer({
+        uid,
         authorName: profile?.displayName || 'Campus Student',
-        agreeVotes: 1,
-        capVotes: 0,
-        isCommunity: true,
-        createdAt: new Date().toISOString(),
-      };
-      saveCustomTake(created);
+        prompt: clean,
+        category: draftCategory,
+      });
       onCustomTakeAdded(created);
+      setVotesByTake(saveUserTakeVote(uid, created.id, 'agree'));
       playStreakLevelUp(2);
 
-      const nextStats = awardArenaProgress(uid, (prev) => ({
-        xp: prev.xp + 20,
-      }));
-      onStatsUpdated(nextStats);
+      const runRes = await submitArenaRunToServer({
+        uid,
+        gameMode: 'hot_takes',
+        score: stats.takesVoted + 1,
+        streak: stats.mindReaderStreak,
+        won: true,
+        localXpFallback: 20,
+        localPatch: (prev) => ({
+          takesVoted: prev.takesVoted + 1,
+        }),
+      });
+      onStatsUpdated(runRes.stats);
+      onRunSubmitted?.(runRes);
 
       if (alsoPostToFeed && profile) {
         await createPost({
@@ -229,7 +324,6 @@ export function HotTakesDeck({
       setComposerOpen(false);
       setCursor(0);
     } catch {
-      // Keep take locally even if feed post fails
       setComposerOpen(false);
     } finally {
       setSubmittingTake(false);
@@ -259,9 +353,9 @@ export function HotTakesDeck({
 
   return (
     <div className="space-y-4">
-      {/* Header strip — clean editorial metrics with dot separators */}
+      {/* Header strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] dark:text-white">
             Campus Hot Takes
           </h2>
@@ -274,31 +368,81 @@ export function HotTakesDeck({
               <span>Swipe right for Facts, left for Cap</span>
             )}
             {' · '}
-            <span>{unvotedTakes.length} fresh in deck</span>
+            <span>{unvotedTakes.length} fresh</span>
             {' · '}
-            <span>Best streak {stats.bestMindReaderStreak}</span>
+            <span>Best {stats.bestMindReaderStreak}x</span>
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {profile && stats.bestMindReaderStreak >= 2 && (
             <button
               type="button"
               onClick={handleShareStreakToFeed}
-              className="min-h-[40px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[42px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>{shareStatus || 'Share Streak'}</span>
+              <span className="hidden sm:inline">{shareStatus || 'Share Streak'}</span>
+              <span className="sm:hidden">{shareStatus || 'Share'}</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setComposerOpen((v) => !v)}
-            className="min-h-[40px] px-3.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[42px] px-3.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             {composerOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
             <span>{composerOpen ? 'Close' : 'Drop a Take'}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Category & Opinion Trend Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {(['All', ...CATEGORIES] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => {
+                setCategoryFilter(cat);
+                setCursor(0);
+              }}
+              className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
+                categoryFilter === cat
+                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A]'
+                  : 'bg-white/80 dark:bg-[#171E30] border border-slate-900/[0.07] dark:border-white/[0.08] text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1 bg-white/80 dark:bg-[#101522] p-1 rounded-xl border border-slate-900/[0.06] dark:border-white/[0.08] self-start sm:self-auto shrink-0">
+          {(
+            [
+              { id: 'fresh', label: 'Fresh' },
+              { id: 'divided', label: 'Divided' },
+              { id: 'agreed', label: 'Consensus' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setTrendMode(item.id);
+                setCursor(0);
+              }}
+              className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                trendMode === item.id
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -358,7 +502,7 @@ export function HotTakesDeck({
               <button
                 type="submit"
                 disabled={draftPrompt.trim().length < 10 || submittingTake}
-                className="min-h-[40px] px-4 rounded-xl campus-btn-warm text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+                className="min-h-[42px] px-4 rounded-xl campus-btn-warm text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{submittingTake ? 'Dropping...' : 'Drop Live'}</span>
@@ -369,8 +513,7 @@ export function HotTakesDeck({
       )}
 
       {/* Interactive Swipe Deck Stage */}
-      <div className="relative min-h-[295px] sm:min-h-[320px] flex items-center justify-center select-none">
-        {/* Background stacked card preview */}
+      <div className="relative min-h-[285px] sm:min-h-[320px] flex items-center justify-center select-none">
         {nextTake && !revealedResult && (
           <div
             aria-hidden="true"
@@ -388,9 +531,8 @@ export function HotTakesDeck({
               transform: `translate3d(${dragX}px, ${Math.abs(dragX) * 0.04}px, 0) rotate(${dragX * 0.05}deg)`,
               transition: dragging ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
-            className="relative w-full campus-card rounded-[28px] p-6 sm:p-8 flex flex-col justify-between min-h-[270px] sm:min-h-[296px] touch-none cursor-grab active:cursor-grabbing overflow-hidden"
+            className="relative w-full campus-card rounded-[28px] p-5 sm:p-8 flex flex-col justify-between min-h-[268px] sm:min-h-[296px] touch-none cursor-grab active:cursor-grabbing overflow-hidden"
           >
-            {/* Dynamic swipe stamp overlays */}
             {swipeDir === 'agree' && !revealedResult && (
               <div
                 style={{ opacity: Math.max(0.2, swipeIntensity) }}
@@ -408,25 +550,24 @@ export function HotTakesDeck({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 truncate">
                 {activeTake.category}
               </span>
-              <span className="text-slate-400 dark:text-slate-500 tabular-nums">
+              <span className="text-slate-400 dark:text-slate-500 tabular-nums truncate">
                 by {activeTake.authorName} · {activeTake.agreeVotes + activeTake.capVotes} votes
               </span>
             </div>
 
             <div className="my-5 sm:my-6">
-              <p className="font-display text-xl sm:text-2xl font-bold leading-snug text-[#0F172A] dark:text-white">
+              <p className="font-display text-lg sm:text-2xl font-bold leading-snug text-[#0F172A] dark:text-white">
                 “{activeTake.prompt}”
               </p>
             </div>
 
-            {/* Instant Consensus Bar after voting */}
             {revealedResult ? (
               <div className="space-y-2.5 animate-campus-fade">
-                <div className="flex items-center justify-between text-xs font-bold tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold tabular-nums">
                   <span className="text-emerald-600 dark:text-emerald-400">
                     Facts {revealedResult.agreePct}%
                   </span>
@@ -441,6 +582,11 @@ export function HotTakesDeck({
                     {revealedResult.matchedMajority
                       ? `With majority · +${revealedResult.xpEarned} XP`
                       : `Bold dissent · +${revealedResult.xpEarned} XP`}
+                    {revealedResult.dailyBonusXp > 0 && (
+                      <span className="text-amber-500 inline-flex items-center gap-0.5 ml-1">
+                        <Sparkles className="w-3.5 h-3.5" />+{revealedResult.dailyBonusXp} Daily!
+                      </span>
+                    )}
                   </span>
                   <span className="text-[#FF5C35]">
                     {100 - revealedResult.agreePct}% Cap
@@ -463,38 +609,38 @@ export function HotTakesDeck({
         )}
       </div>
 
-      {/* Big Tactile Action Controls (>= 44px touch targets) */}
+      {/* Big Tactile Action Controls (>= 52px) */}
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
           disabled={!activeTake || Boolean(revealedResult)}
-          onClick={() => commitVote('cap')}
-          className="min-h-[52px] rounded-2xl border border-[#FF5C35]/25 bg-[#FFF3EE] dark:bg-[#2A1713] hover:border-[#FF5C35]/55 text-[#E04322] dark:text-[#FF7D5D] font-display text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+          onClick={() => void commitVote('cap')}
+          className="min-h-[52px] px-3 rounded-2xl border border-[#FF5C35]/25 bg-[#FFF3EE] dark:bg-[#2A1713] hover:border-[#FF5C35]/55 text-[#E04322] dark:text-[#FF7D5D] font-display text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
         >
-          <ThumbsDown className="w-4 h-4" />
-          <span>Cap (Disagree)</span>
+          <ThumbsDown className="w-4 h-4 shrink-0" />
+          <span className="truncate">Cap (Disagree)</span>
         </button>
 
         <button
           type="button"
           disabled={!activeTake || Boolean(revealedResult)}
-          onClick={() => commitVote('agree')}
-          className="min-h-[52px] rounded-2xl border border-emerald-500/25 bg-[#ECFDF5] dark:bg-[#102721] hover:border-emerald-500/55 text-emerald-700 dark:text-emerald-300 font-display text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+          onClick={() => void commitVote('agree')}
+          className="min-h-[52px] px-3 rounded-2xl border border-emerald-500/25 bg-[#ECFDF5] dark:bg-[#102721] hover:border-emerald-500/55 text-emerald-700 dark:text-emerald-300 font-display text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
         >
-          <ThumbsUp className="w-4 h-4" />
-          <span>Facts (Agree)</span>
+          <ThumbsUp className="w-4 h-4 shrink-0" />
+          <span className="truncate">Facts (Agree)</span>
         </button>
       </div>
 
       {allCleared && (
         <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-indigo-50 dark:bg-indigo-500/12 text-xs">
           <span className="text-slate-700 dark:text-slate-200 font-medium">
-            You’ve voted on every take in the deck. Drop a new take or replay any card above!
+            You’ve voted on every take in this deck. Drop a new take or browse divided opinions!
           </span>
           <button
             type="button"
             onClick={() => setCursor((c) => c + 1)}
-            className="shrink-0 font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 hover:underline cursor-pointer"
+            className="shrink-0 min-h-[36px] px-2 font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 hover:underline cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Next</span>

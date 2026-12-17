@@ -361,6 +361,7 @@ export function mapProfile(row: any): UserProfile {
     coverUrl: row.cover_url || '',
     bio: row.bio || '',
     college: row.college || '',
+    collegeVerified: Boolean(row.college_verified),
     department: row.department || '',
     course: row.course || '',
     academicYear: row.academic_year || '',

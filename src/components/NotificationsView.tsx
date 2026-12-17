@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AtSign, Bell, BellRing, CheckCheck, ExternalLink, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { AtSign, Bell, BellRing, CheckCheck, ExternalLink, Gamepad2, PackageSearch, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { formatRelativeTime } from '../lib/constants';
 import {
@@ -409,6 +409,22 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                     className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-br from-[#2575FC] to-[#124FD1] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
                   >
                     <AtSign className="w-3 h-3" />
+                  </span>
+                )}
+                {n.type === 'lost_found' && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
+                  >
+                    <PackageSearch className="w-3 h-3" />
+                  </span>
+                )}
+                {n.type === 'arena' && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#FF5C35] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
+                  >
+                    <Gamepad2 className="w-3 h-3" />
                   </span>
                 )}
               </div>
