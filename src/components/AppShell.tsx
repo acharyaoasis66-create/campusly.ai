@@ -7,6 +7,7 @@ import {
   Calendar,
   Compass,
   Flame,
+  Gamepad2,
   Home,
   Menu,
   MessageSquare,
@@ -52,6 +53,7 @@ import { PostComposer } from './PostComposer';
 import { PWAInstallButton } from './PWAInstallButton';
 
 // Code-split secondary views & modals to keep initial mobile/laptop startup fast
+const loadArenaView = () => import('./ArenaView').then((m) => ({ default: m.ArenaView }));
 const loadCommandPalette = () =>
   import('./CommandPalette').then((m) => ({ default: m.CommandPalette }));
 const loadCommunitiesView = () =>
@@ -72,6 +74,7 @@ const loadSettingsView = () =>
   import('./SettingsView').then((m) => ({ default: m.SettingsView }));
 const loadStudyView = () => import('./StudyView').then((m) => ({ default: m.StudyView }));
 
+const ArenaView = lazy(loadArenaView);
 const CommandPalette = lazy(loadCommandPalette);
 const CommunitiesView = lazy(loadCommunitiesView);
 const EventsView = lazy(loadEventsView);
@@ -86,6 +89,7 @@ const SettingsView = lazy(loadSettingsView);
 const StudyView = lazy(loadStudyView);
 
 const ROUTE_PREFETCHERS: Partial<Record<AppRoute, () => Promise<unknown>>> = {
+  arena: loadArenaView,
   explore: loadExploreView,
   messages: loadMessagesView,
   communities: loadCommunitiesView,
@@ -595,6 +599,7 @@ export function AppShell() {
           r &&
           [
             'feed',
+            'arena',
             'explore',
             'quests',
             'messages',
@@ -888,6 +893,7 @@ export function AppShell() {
     {
       label: 'Campus Life',
       items: [
+        { id: 'arena', label: 'Campus Arena', Icon: Gamepad2, accentTone: 'coral' },
         { id: 'communities', label: 'Communities', Icon: Users, accentTone: 'violet' },
         { id: 'study', label: 'Study Rooms', Icon: BookOpen, accentTone: 'indigo' },
         { id: 'quests', label: 'Quests', Icon: Flame, accentTone: 'coral' },
@@ -1123,6 +1129,7 @@ export function AppShell() {
                   onOpenProfile={openProfile}
                   onOpenCommunity={openCommunity}
                   onOpenConversation={openChat}
+                  onOpenArena={() => navigateTo('arena')}
                   initialStoryId={activeStoryId}
                   onInitialStoryHandled={() => setActiveStoryId(null)}
                   highlightedPostId={highlightedPostId}
@@ -1133,6 +1140,7 @@ export function AppShell() {
                   }}
                 />
               )}
+              {route === 'arena' && <ArenaView />}
               {route === 'quests' && (
                 <QuestsView
                   initialQuestId={selectedQuestId}
@@ -1222,6 +1230,27 @@ export function AppShell() {
                   Jump into Campus
                 </h2>
               </div>
+              <button
+                type="button"
+                onMouseEnter={() => prefetchRoute('arena')}
+                onClick={() => navigateTo('arena')}
+                className="w-full group p-3 rounded-2xl bg-gradient-to-r from-[#FFF3EE] to-[#EEF2FF] dark:from-[#2A1713] dark:to-[#171C33] border border-[#FF5C35]/20 hover:border-indigo-500/45 text-left flex items-center justify-between gap-3 transition-all hover:-translate-y-0.5 cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-xl campus-brand-gradient text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <Gamepad2 className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#0F172A] dark:text-white truncate">
+                      Campus Arena
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight truncate">
+                      Hot Takes, 2048 &amp; 1v1 Duel
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+              </button>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -1496,6 +1525,25 @@ export function AppShell() {
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onTouchStart={() => prefetchRoute('arena')}
+                onClick={() => navigateTo('arena')}
+                className="col-span-2 min-h-[54px] px-3.5 py-2.5 rounded-2xl border border-[#FF5C35]/20 bg-gradient-to-r from-[#FFF3EE] to-[#EEF2FF] dark:from-[#2A1713] dark:to-[#171C33] text-xs font-bold flex items-center justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-xl campus-brand-gradient text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Gamepad2 className="w-4 h-4" />
+                  </span>
+                  <div className="text-left min-w-0">
+                    <p className="text-[#0F172A] dark:text-white truncate">Campus Arena</p>
+                    <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                      Hot Takes, Campus 2048, 60s Blitz &amp; 1v1 Duel
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              </button>
               {(
                 [
                   { id: 'quests', label: 'Quests', Icon: Flame, bg: 'bg-[#FF5C35] text-white' },

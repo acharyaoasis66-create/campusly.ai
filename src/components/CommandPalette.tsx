@@ -7,6 +7,7 @@ import {
   Calendar,
   Compass,
   Flame,
+  Gamepad2,
   Home,
   MessageSquare,
   Moon,
@@ -109,6 +110,16 @@ export function CommandPalette({
         Icon: Home,
         run: () => {
           onNavigate('feed');
+          onClose();
+        },
+      },
+      {
+        id: 'nav-arena',
+        label: 'Campus Arena',
+        hint: 'Hot Takes, Campus 2048, 60s Blitz & 1v1 Duel',
+        Icon: Gamepad2,
+        run: () => {
+          onNavigate('arena');
           onClose();
         },
       },

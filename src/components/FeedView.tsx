@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { ArrowUpRight, Flame, RefreshCw, ThumbsDown, ThumbsUp, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { playArenaPop } from '../lib/arenaAudio';
 import { hapticTap } from '../lib/haptics';
+import {
+  awardArenaProgress,
+  getDailyFeaturedTake,
+  loadUserTakeVotes,
+  saveUserTakeVote,
+  type TakeChoice,
+} from '../services/arenaService';
 import { fetchFeedPosts, fetchPostById, subscribeRecentPosts } from '../services/campuslyService';
 import type { Post } from '../types/campusly';
 import { PostCard } from './PostCard';
@@ -15,6 +23,7 @@ interface FeedViewProps {
   onOpenProfile: (uid: string) => void;
   onOpenCommunity: (communityId: string) => void;
   onOpenConversation?: (conversationId: string) => void;
+  onOpenArena?: () => void;
   initialStoryId?: string | null;
   onInitialStoryHandled?: () => void;
   highlightedPostId?: string | null;
@@ -34,6 +43,7 @@ export function FeedView({
   onOpenProfile,
   onOpenCommunity,
   onOpenConversation,
+  onOpenArena,
   initialStoryId,
   onInitialStoryHandled,
   highlightedPostId = null,
@@ -41,6 +51,11 @@ export function FeedView({
   onClearHighlight,
 }: FeedViewProps) {
   const { profile, followingIds, bookmarkedPostIds } = useAuth();
+  const dailyTake = useMemo(() => getDailyFeaturedTake(), []);
+  const [dailyChoice, setDailyChoice] = useState<TakeChoice | null>(() => {
+    const uid = profile?.uid || 'guest';
+    return loadUserTakeVotes(uid)[getDailyFeaturedTake().id] ?? null;
+  });
   const [tab, setTab] = useState<FeedTab>('for_you');
   const [posts, setPosts] = useState<Post[]>([]);
   const [pinnedTargetPost, setPinnedTargetPost] = useState<Post | null>(null);
@@ -308,6 +323,89 @@ export function FeedView({
         initialStoryId={initialStoryId}
         onInitialStoryHandled={onInitialStoryHandled}
       />
+
+      {/* Interactive Daily Hot Take Strip — inline Campus Arena hook */}
+      {(() => {
+        const agreeTotal = dailyTake.agreeVotes + (dailyChoice === 'agree' ? 1 : 0);
+        const capTotal = dailyTake.capVotes + (dailyChoice === 'cap' ? 1 : 0);
+        const agreePct = Math.round((agreeTotal / Math.max(1, agreeTotal + capTotal)) * 100);
+        const handleFeedDailyVote = (choice: TakeChoice) => {
+          if (dailyChoice) return;
+          const uid = profile?.uid || 'guest';
+          saveUserTakeVote(uid, dailyTake.id, choice);
+          awardArenaProgress(uid, (prev) => ({
+            xp: prev.xp + 12,
+            takesVoted: prev.takesVoted + 1,
+          }));
+          setDailyChoice(choice);
+          hapticTap('medium');
+          playArenaPop(choice);
+        };
+
+        return (
+          <div className="campus-card rounded-[24px] p-4 sm:px-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#FF5C35]">
+                <Flame className="w-3.5 h-3.5" />
+                Campus Arena · Today’s Hot Take
+              </span>
+              {onOpenArena && (
+                <button
+                  type="button"
+                  onClick={onOpenArena}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                >
+                  <span>Open Arena</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <p className="font-display text-sm sm:text-[15px] font-bold text-[#0F172A] dark:text-white leading-snug">
+              “{dailyTake.prompt}”
+            </p>
+
+            {dailyChoice ? (
+              <div className="space-y-1.5 animate-campus-fade">
+                <div className="flex items-center justify-between text-[11.5px] font-bold tabular-nums">
+                  <span className="text-emerald-600 dark:text-emerald-400">
+                    Facts {agreePct}%
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    You voted {dailyChoice === 'agree' ? 'Facts' : 'Cap'} · +12 XP
+                  </span>
+                  <span className="text-[#FF5C35]">{100 - agreePct}% Cap</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#FF5C35]/20 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                    style={{ width: `${agreePct}%` }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleFeedDailyVote('cap')}
+                  className="flex-1 min-h-[40px] rounded-xl border border-[#FF5C35]/25 bg-[#FFF3EE] dark:bg-[#2A1713] text-xs font-bold text-[#E04322] dark:text-[#FF7D5D] inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
+                >
+                  <ThumbsDown className="w-3.5 h-3.5" />
+                  <span>Cap</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleFeedDailyVote('agree')}
+                  className="flex-1 min-h-[40px] rounded-xl border border-emerald-500/25 bg-[#ECFDF5] dark:bg-[#102721] text-xs font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
+                >
+                  <ThumbsUp className="w-3.5 h-3.5" />
+                  <span>Facts</span>
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Crisp Segmented Feed Switcher */}
       <div className="flex items-center gap-1 p-1.5 bg-white/75 dark:bg-[#101522]/85 backdrop-blur-md rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08] shadow-xs overflow-x-auto no-scrollbar">

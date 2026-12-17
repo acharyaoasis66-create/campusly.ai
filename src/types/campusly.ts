@@ -689,6 +689,7 @@ export interface CallSignal {
 
 export type AppRoute =
   | 'feed'
+  | 'arena'
   | 'explore'
   | 'quests'
   | 'messages'
