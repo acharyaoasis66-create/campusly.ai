@@ -213,7 +213,10 @@ export async function ensureServiceWorkerReady(timeoutMs = 8000): Promise<Servic
 
   if (!reg) {
     try {
-      reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      reg = await navigator.serviceWorker.register('/sw.js', {
+        scope: '/',
+        updateViaCache: 'none',
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Service worker registration failed.';
       throw new Error(`Could not register Campusly service worker (/sw.js): ${msg}`);

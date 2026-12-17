@@ -1,29 +1,118 @@
 /// <reference lib="webworker" />
-import { clientsClaim } from 'workbox-core';
+import { cacheNames, clientsClaim } from 'workbox-core';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 import { ExpirationPlugin } from 'workbox-expiration';
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
-import { registerRoute } from 'workbox-routing';
-import { CacheFirst, StaleWhileRevalidate } from 'workbox-strategies';
+import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
+import { NavigationRoute, registerRoute } from 'workbox-routing';
+import { CacheFirst, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 
 declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null } | string>;
 };
 
-// Activate new service worker versions immediately so background push handlers stay current
+const PAGES_CACHE = 'campus-pages-v1';
+const MANIFEST_CACHE = 'campus-manifest-v1';
+const GOOGLE_FONTS_CACHE = 'google-fonts-cache';
+const GSTATIC_FONTS_CACHE = 'gstatic-fonts-cache';
+const UNSPLASH_IMAGES_CACHE = 'campus-images-cache';
+const SUPABASE_MEDIA_CACHE = 'campus-storage-media-v1';
+const LOCAL_ASSETS_CACHE = 'campus-local-assets-v2';
+
+const ACTIVE_RUNTIME_CACHES = new Set([
+  PAGES_CACHE,
+  MANIFEST_CACHE,
+  GOOGLE_FONTS_CACHE,
+  GSTATIC_FONTS_CACHE,
+  UNSPLASH_IMAGES_CACHE,
+  SUPABASE_MEDIA_CACHE,
+  LOCAL_ASSETS_CACHE,
+]);
+
+// Activate new service worker versions immediately so app updates and background push stay current
 self.addEventListener('install', () => {
   void self.skipWaiting();
 });
 
 clientsClaim();
 cleanupOutdatedCaches();
+
+// Clean up obsolete caches and stale cached HTML whenever a new service worker activates
+self.addEventListener('activate', (event: ExtendableEvent) => {
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys.map((key) => {
+          // Keep current Workbox precache and active runtime caches;
+          // purge pages cache on activation so post-deploy navigations never serve previous HTML
+          if (key === PAGES_CACHE || (key !== cacheNames.precache && !ACTIVE_RUNTIME_CACHES.has(key))) {
+            return caches.delete(key);
+          }
+          return Promise.resolve(false);
+        }),
+      );
+    })(),
+  );
+});
+
+// 1. HTML / App Shell Navigations: ALWAYS try network first with no-store so returning users
+//    and Instagram / Messenger in-app browsers receive the latest deployment immediately,
+//    falling back to precached index.html only when offline.
+const navigationStrategy = new NetworkFirst({
+  cacheName: PAGES_CACHE,
+  networkTimeoutSeconds: 3,
+  fetchOptions: {
+    cache: 'no-store',
+  },
+  plugins: [
+    new CacheableResponsePlugin({ statuses: [200] }),
+    {
+      handlerDidError: async () => {
+        return (
+          (await matchPrecache('/index.html')) ||
+          (await matchPrecache('index.html')) ||
+          Response.error()
+        );
+      },
+    },
+  ],
+});
+
+registerRoute(
+  new NavigationRoute(navigationStrategy, {
+    denylist: [/^\/api\//, /^\/sw\.js$/, /^\/manifest\.webmanifest$/],
+  }),
+);
+
+// 2. Web App Manifest: NetworkFirst so PWA metadata updates promptly
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname === '/manifest.webmanifest',
+  new NetworkFirst({
+    cacheName: MANIFEST_CACHE,
+    networkTimeoutSeconds: 3,
+    fetchOptions: {
+      cache: 'no-cache',
+    },
+    plugins: [new CacheableResponsePlugin({ statuses: [200] })],
+  }),
+);
+
+// 3. Authenticated & User-Specific API Requests: NEVER cache in Service Worker Cache Storage
+registerRoute(
+  ({ url }) =>
+    (url.origin === self.location.origin && url.pathname.startsWith('/api/')) ||
+    (url.hostname.endsWith('.supabase.co') && !url.pathname.startsWith('/storage/v1/object/public/')),
+  new NetworkOnly(),
+);
+
+// 4. Precache content-hashed Vite bundles and static icons
 precacheAndRoute(self.__WB_MANIFEST || []);
 
-// Cache Google Fonts stylesheets & font files
+// 5. Cache Google Fonts stylesheets & font files
 registerRoute(
   ({ url }) => url.origin === 'https://fonts.googleapis.com',
   new CacheFirst({
-    cacheName: 'google-fonts-cache',
+    cacheName: GOOGLE_FONTS_CACHE,
     plugins: [
       new ExpirationPlugin({ maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 }),
       new CacheableResponsePlugin({ statuses: [0, 200] }),
@@ -34,7 +123,7 @@ registerRoute(
 registerRoute(
   ({ url }) => url.origin === 'https://fonts.gstatic.com',
   new CacheFirst({
-    cacheName: 'gstatic-fonts-cache',
+    cacheName: GSTATIC_FONTS_CACHE,
     plugins: [
       new ExpirationPlugin({ maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 }),
       new CacheableResponsePlugin({ statuses: [0, 200] }),
@@ -45,7 +134,7 @@ registerRoute(
 registerRoute(
   ({ url }) => url.origin === 'https://images.unsplash.com',
   new StaleWhileRevalidate({
-    cacheName: 'campus-images-cache',
+    cacheName: UNSPLASH_IMAGES_CACHE,
     plugins: [
       new ExpirationPlugin({ maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 }),
       new CacheableResponsePlugin({ statuses: [0, 200] }),
@@ -60,7 +149,7 @@ registerRoute(
     url.hostname.endsWith('.supabase.co') &&
     url.pathname.startsWith('/storage/v1/object/public/'),
   new StaleWhileRevalidate({
-    cacheName: 'campus-storage-media-v1',
+    cacheName: SUPABASE_MEDIA_CACHE,
     plugins: [
       new ExpirationPlugin({ maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 14 }),
       new CacheableResponsePlugin({ statuses: [0, 200] }),
@@ -68,14 +157,14 @@ registerRoute(
   }),
 );
 
-// Cache local Campusly photography assets
+// Cache local Campusly photography assets with StaleWhileRevalidate so updates propagate safely
 registerRoute(
   ({ url, request }) =>
     request.destination === 'image' &&
     url.origin === self.location.origin &&
     url.pathname.startsWith('/src/assets/'),
-  new CacheFirst({
-    cacheName: 'campus-local-assets-v1',
+  new StaleWhileRevalidate({
+    cacheName: LOCAL_ASSETS_CACHE,
     plugins: [
       new ExpirationPlugin({ maxEntries: 24, maxAgeSeconds: 60 * 60 * 24 * 30 }),
       new CacheableResponsePlugin({ statuses: [0, 200] }),
