@@ -397,6 +397,7 @@ export function AudioCallOverlay() {
   const [isLocalFocused, setIsLocalFocused] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [activeTray, setActiveTray] = useState<DockTray>('none');
+  const [incomingExpanded, setIncomingExpanded] = useState(false);
   const [isUpgradingVideo, setIsUpgradingVideo] = useState(false);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(null);
   const [stageMode, setStageMode] = useState<VideoStageMode>('camera');
@@ -442,15 +443,23 @@ export function AudioCallOverlay() {
 
   // Reset call-scoped UI state cleanly when call ends or changes
   useEffect(() => {
+    setIncomingExpanded(false);
+  }, [activeCall?.callId]);
+
+  useEffect(() => {
     if (!activeCall) {
       setShareSheetOpen(false);
       setPresenterSession(null);
       setActiveTray('none');
+      setIncomingExpanded(false);
       setIsLocalFocused(false);
       setVideoLayout('pip');
       setControlsVisible(true);
       setDragOffset(null);
       return;
+    }
+    if (activeCall.phase !== 'incoming') {
+      setIncomingExpanded(false);
     }
     if (activeCall.mode !== 'video' || activeCall.phase !== 'connected') {
       setShareSheetOpen(false);
@@ -726,11 +735,26 @@ export function AudioCallOverlay() {
     </div>
   );
 
+  const hasTopIncomingBanner = Boolean(
+    activeCall && activeCall.phase === 'incoming' && !incomingExpanded,
+  );
+  const hasTopOngoingBanner = Boolean(
+    activeCall && isMinimized && activeCall.phase !== 'incoming' && !isTerminalPhase,
+  );
+  const hasTopCallBanner = hasTopIncomingBanner || hasTopOngoingBanner;
+  const callModeLabel = isVideoMode ? 'Video chat' : 'Audio call';
+
   return createPortal(
     <>
-      {/* Non-blocking status/error notice banner (visible both outside and during active calls) */}
+      {/* Non-blocking status/error notice banner (offset below top call banner when visible) */}
       {notice && (
-        <div className="fixed top-[calc(env(safe-area-inset-top)+14px)] right-4 left-4 sm:left-auto sm:w-[400px] z-[110] rounded-2xl bg-white/95 dark:bg-[#121826]/95 backdrop-blur-xl border border-slate-900/10 dark:border-white/14 shadow-2xl p-4 flex items-start gap-3 animate-page-enter">
+        <div
+          className={`fixed ${
+            hasTopCallBanner
+              ? 'top-[calc(env(safe-area-inset-top)+82px)]'
+              : 'top-[calc(env(safe-area-inset-top)+14px)]'
+          } right-4 left-4 sm:left-auto sm:w-[400px] z-[110] rounded-2xl bg-white/95 dark:bg-[#121826]/95 backdrop-blur-xl border border-slate-900/10 dark:border-white/14 shadow-2xl p-4 flex items-start gap-3 animate-page-enter`}
+        >
           <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
               notice.kind === 'error'
@@ -761,27 +785,101 @@ export function AudioCallOverlay() {
         </div>
       )}
 
-      {/* Minimized Active Call Floating Dock */}
-      {activeCall && isMinimized && activeCall.phase !== 'incoming' && !isTerminalPhase && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+78px)] md:bottom-5 right-4 z-[85] rounded-[24px] bg-[#0D111A]/92 backdrop-blur-2xl text-white border border-white/14 shadow-[0_20px_48px_-14px_rgba(0,0,0,0.68)] p-2 pl-2.5 flex items-center gap-2.5 max-w-[calc(100vw-32px)] animate-page-enter">
+      {/* Instagram-Style Top In-App Incoming Call Notification Banner */}
+      {activeCall && hasTopIncomingBanner && (
+        <div
+          role="alert"
+          className="fixed top-[calc(env(safe-area-inset-top)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[460px] z-[95] rounded-[24px] bg-[#0D121C]/95 backdrop-blur-2xl text-white border border-white/16 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.75)] p-2.5 pl-3 flex items-center gap-3 animate-page-enter"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap('light');
+              setIncomingExpanded(true);
+            }}
+            className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer group"
+          >
+            <div className="relative shrink-0">
+              <Avatar
+                src={activeCall.peerAvatarUrl}
+                name={activeCall.peerName}
+                size="md"
+                className="w-11 h-11 ring-2 ring-emerald-400/60"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 w-4.5 h-4.5 rounded-full bg-emerald-500 text-white ring-2 ring-[#0D121C] flex items-center justify-center">
+                {activeCall.callType === 'video' ? (
+                  <Video className="w-2.5 h-2.5" />
+                ) : (
+                  <Phone className="w-2.5 h-2.5" />
+                )}
+              </span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-bold text-white truncate group-hover:text-white/85 transition-colors leading-tight">
+                {activeCall.peerName}
+              </p>
+              <p className="mt-0.5 text-[11.5px] font-medium text-white/70 truncate">
+                {activeCall.callType === 'video' ? 'Incoming video chat' : 'Incoming audio call'} · Tap to expand
+              </p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap('medium');
+                void declineIncomingCall();
+              }}
+              aria-label="Decline call"
+              className="w-11 h-11 rounded-full bg-rose-500 hover:bg-rose-600 active:scale-95 text-white flex items-center justify-center shadow-lg transition-all cursor-pointer"
+            >
+              <PhoneOff className="w-4.5 h-4.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap('success');
+                void acceptIncomingCall(activeCall.callType === 'video' ? 'video' : 'audio');
+              }}
+              aria-label="Accept call"
+              className="w-11 h-11 rounded-full bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white flex items-center justify-center shadow-lg transition-all cursor-pointer"
+            >
+              {activeCall.callType === 'video' ? (
+                <Video className="w-4.5 h-4.5" />
+              ) : (
+                <Phone className="w-4.5 h-4.5" />
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Instagram-Style Top In-App Ongoing Call Notification Strip (when minimized across Campusly) */}
+      {activeCall && hasTopOngoingBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[calc(env(safe-area-inset-top)+8px)] inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-[460px] z-[95] rounded-[22px] bg-[#0D121C]/94 backdrop-blur-2xl text-white border border-white/16 shadow-[0_20px_50px_-14px_rgba(0,0,0,0.72)] p-2 pl-2.5 flex items-center gap-2.5 animate-page-enter"
+        >
           <button
             type="button"
             onClick={() => {
               hapticTap('light');
               setMinimized(false);
             }}
-            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
+            className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer group"
           >
             {isVideoMode && (hasRemoteScreen || showRemoteVideoFeed) ? (
-              <div className="relative w-14 h-11 rounded-2xl overflow-hidden bg-black border border-white/15 shrink-0">
+              <div className="relative w-11 h-11 rounded-2xl overflow-hidden bg-black border border-white/18 shrink-0">
                 <VideoFeed
                   stream={hasRemoteScreen ? remoteScreenStream : remoteStream}
                   mediaVersion={hasRemoteScreen ? screenMediaVersion : remoteMediaVersion}
-                  label={`Minimized view from ${activeCall.peerName}`}
+                  label={`Ongoing call with ${activeCall.peerName}`}
                   className={`w-full h-full ${hasRemoteScreen ? 'object-contain' : 'object-cover'}`}
                 />
                 {hasRemoteScreen && (
-                  <span className="absolute bottom-1 right-1 w-4 h-4 rounded-md bg-emerald-500/90 text-white flex items-center justify-center">
+                  <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-md bg-emerald-500/90 text-white flex items-center justify-center">
                     <MonitorUp className="w-2.5 h-2.5" />
                   </span>
                 )}
@@ -792,27 +890,39 @@ export function AudioCallOverlay() {
                   src={activeCall.peerAvatarUrl}
                   name={activeCall.peerName}
                   size="sm"
-                  className="ring-2 ring-white/20"
+                  className="w-10 h-10 ring-2 ring-white/20"
                 />
-                {activeCall.phase === 'connected' && (
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D111A]" />
-                )}
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-[#0D121C] ${
+                    activeCall.phase === 'reconnecting'
+                      ? 'bg-amber-400'
+                      : activeCall.phase === 'connected'
+                        ? 'bg-emerald-400 animate-pulse'
+                        : 'bg-sky-400'
+                  }`}
+                />
               </div>
             )}
-            <div className="min-w-0 pr-0.5">
-              <p className="text-xs font-bold truncate max-w-[122px] group-hover:text-white/80 transition-colors">
-                {activeCall.peerName}
-              </p>
+
+            <div className="min-w-0 flex-1 pr-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p className="text-[13px] font-bold text-white truncate group-hover:text-white/85 transition-colors leading-tight">
+                  {activeCall.peerName}
+                </p>
+                {isMuted && (
+                  <MicOff className="w-3 h-3 text-amber-300 shrink-0" aria-label="Muted" />
+                )}
+              </div>
               <p
-                className={`text-[11px] font-mono tabular-nums ${
+                className={`mt-0.5 text-[11px] font-mono tabular-nums truncate ${
                   activeCall.phase === 'reconnecting'
                     ? 'text-amber-300'
                     : activeCall.phase === 'connected'
                       ? 'text-emerald-400'
-                      : 'text-slate-300'
+                      : 'text-white/70'
                 }`}
               >
-                {anyScreenSharing ? `${statusLabel} · Screen` : statusLabel}
+                {callModeLabel} · {anyScreenSharing ? `${statusLabel} · Screen` : statusLabel}
               </p>
             </div>
           </button>
@@ -825,7 +935,7 @@ export function AudioCallOverlay() {
                 toggleMute();
               }}
               aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-              className={`min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+              className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 isMuted ? 'bg-white text-slate-900' : 'bg-white/14 hover:bg-white/24 text-white'
               }`}
             >
@@ -839,7 +949,7 @@ export function AudioCallOverlay() {
                   void toggleCamera();
                 }}
                 aria-label={isCameraOff ? 'Turn camera on' : 'Turn camera off'}
-                className={`min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                className={`min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                   isCameraOff
                     ? 'bg-white text-slate-900'
                     : 'bg-white/14 hover:bg-white/24 text-white'
@@ -854,8 +964,8 @@ export function AudioCallOverlay() {
                 hapticTap('light');
                 setMinimized(false);
               }}
-              aria-label="Expand call window"
-              className="min-h-[38px] min-w-[38px] rounded-full bg-white/14 hover:bg-white/24 text-white flex items-center justify-center transition-colors cursor-pointer"
+              aria-label="Return to call"
+              className="hidden sm:flex min-h-[40px] min-w-[40px] rounded-full bg-white/14 hover:bg-white/24 text-white items-center justify-center transition-colors cursor-pointer"
             >
               <Maximize2 className="w-4 h-4" />
             </button>
@@ -866,7 +976,7 @@ export function AudioCallOverlay() {
                 void endActiveCall();
               }}
               aria-label="End call"
-              className="min-h-[38px] min-w-[38px] rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="min-h-[40px] min-w-[40px] rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <PhoneOff className="w-4 h-4" />
             </button>
@@ -875,7 +985,10 @@ export function AudioCallOverlay() {
       )}
 
       {/* Full Call Theater / Modal */}
-      {activeCall && (!isMinimized || activeCall.phase === 'incoming' || isTerminalPhase) && (
+      {activeCall &&
+        ((!isMinimized && activeCall.phase !== 'incoming') ||
+          (activeCall.phase === 'incoming' && incomingExpanded) ||
+          isTerminalPhase) && (
         <div
           role="dialog"
           aria-modal="true"
@@ -995,8 +1108,19 @@ export function AudioCallOverlay() {
             <div className="relative w-full h-[100dvh] sm:h-[min(660px,86vh)] sm:max-w-[400px] sm:rounded-[36px] text-white sm:border sm:border-white/14 shadow-2xl overflow-hidden flex flex-col justify-between">
               <CallAmbientBackdrop avatarUrl={activeCall.peerAvatarUrl} tone="neutral" />
 
-              {/* Top Call Descriptor */}
-              <div className="relative z-10 px-6 pt-[calc(env(safe-area-inset-top)+26px)] sm:pt-7 flex items-center justify-center">
+              {/* Top Call Descriptor + Collapse to Notification Banner */}
+              <div className="relative z-10 px-5 pt-[calc(env(safe-area-inset-top)+20px)] sm:pt-6 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap('light');
+                    setIncomingExpanded(false);
+                  }}
+                  aria-label="Collapse incoming call to top notification"
+                  className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/22 backdrop-blur-md flex items-center justify-center text-white transition-colors cursor-pointer"
+                >
+                  <ChevronDown className="w-5 h-5" />
+                </button>
                 <div className="inline-flex items-center gap-2 text-xs font-medium tracking-wide text-white/80">
                   {activeCall.callType === 'video' ? (
                     <Video className="w-3.5 h-3.5 text-white/85" />
@@ -1005,6 +1129,7 @@ export function AudioCallOverlay() {
                   )}
                   <span>{statusLabel}</span>
                 </div>
+                <span className="w-10 h-10" aria-hidden="true" />
               </div>
 
               {/* Center Caller Identity + Sonar Ring */}

@@ -2,6 +2,9 @@ import { EMPTY_REACTIONS } from '../lib/constants';
 import { resolveMentionsFromText } from '../lib/mentions';
 import { formatSupabaseError, MEDIA_BUCKET, supabase } from '../lib/supabase';
 import type {
+  CallSession,
+  CallStatus,
+  CallType,
   CampusEvent,
   CampusNote,
   CommentItem,
@@ -2055,6 +2058,103 @@ export async function fetchOlderMessages(
   const msgs = (data || []).map(mapDirectMessage).reverse();
   const oldestDoc = msgs.length > 0 ? String(msgs[0].createdAt || '') || null : null;
   return { messages: msgs, oldestDoc };
+}
+
+export function formatCallDurationCompact(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds));
+  if (safe < 60) return `${safe}s`;
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapCallSessionRow(row: any): CallSession {
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    callerId: row.caller_id,
+    calleeId: row.callee_id,
+    callerName: row.caller_name || 'Student',
+    callerAvatarUrl: row.caller_avatar_url || '',
+    calleeName: row.callee_name || 'Student',
+    calleeAvatarUrl: row.callee_avatar_url || '',
+    callType: (row.call_type === 'video' ? 'video' : 'audio') as CallType,
+    status: (row.status || 'ringing') as CallStatus,
+    endedReason: row.ended_reason || '',
+    createdAt: row.created_at ?? null,
+    answeredAt: row.answered_at ?? null,
+    endedAt: row.ended_at ?? null,
+    expiresAt: row.expires_at ?? null,
+  };
+}
+
+export function subscribeConversationCalls(
+  conversationId: string,
+  pageLimit: number,
+  onData: (calls: CallSession[]) => void,
+): Unsubscribe {
+  const fetchAndEmit = async () => {
+    const { data, error } = await supabase
+      .from('call_sessions')
+      .select('*')
+      .eq('conversation_id', conversationId)
+      .order('created_at', { ascending: false })
+      .limit(pageLimit);
+    if (!error && data) {
+      onData(data.map(mapCallSessionRow).reverse());
+    }
+  };
+
+  const unsubRealtime = subscribeTable(
+    `conv_calls_${conversationId}`,
+    'call_sessions',
+    `conversation_id=eq.${conversationId}`,
+    fetchAndEmit,
+  );
+
+  const onLocalRefresh = (event: Event) => {
+    const detail = (event as CustomEvent<{ conversationId?: string }>).detail;
+    if (!detail?.conversationId || detail.conversationId === conversationId) {
+      void fetchAndEmit();
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('campusly:call-session-updated', onLocalRefresh);
+  }
+
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('campusly:call-session-updated', onLocalRefresh);
+    }
+    unsubRealtime();
+  };
+}
+
+export async function syncConversationCallPreview(
+  conversationId: string,
+  actorId: string,
+  previewText: string,
+): Promise<void> {
+  if (!conversationId || !actorId || !previewText.trim()) return;
+  const now = new Date().toISOString();
+  try {
+    await supabase
+      .from('conversations')
+      .update({
+        last_message_text: previewText.trim().slice(0, 120),
+        last_message_sender_id: actorId,
+        last_message_at: now,
+        updated_at: now,
+      })
+      .eq('id', conversationId);
+  } catch {
+    // Best-effort inbox preview sync
+  }
 }
 
 export async function sendDirectMessage(input: {

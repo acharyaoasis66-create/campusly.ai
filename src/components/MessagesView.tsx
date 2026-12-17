@@ -20,6 +20,9 @@ import {
   Paperclip,
   Pencil,
   Phone,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
   Pin,
   PinOff,
   Plus,
@@ -30,6 +33,7 @@ import {
   Trash2,
   Users,
   Video,
+  VideoOff,
   X,
 } from 'lucide-react';
 import { useAudioCall } from '../contexts/AudioCallContext';
@@ -47,9 +51,11 @@ import {
   ensureConversation,
   fetchAllProfiles,
   fetchOlderMessages,
+  formatCallDurationCompact,
   markConversationNotificationsRead,
   markConversationRead,
   sendDirectMessage,
+  subscribeConversationCalls,
   subscribeConversationMessages,
   subscribeConversationPrefs,
   toggleMessageReaction,
@@ -58,6 +64,7 @@ import {
   uploadMediaFile,
 } from '../services/campuslyService';
 import type {
+  CallSession,
   Conversation,
   ConversationUserPref,
   DirectMessage,
@@ -191,7 +198,7 @@ export function MessagesView({
   onOpenProfile,
 }: MessagesViewProps) {
   const { profile, privateSettings } = useAuth();
-  const { startCall, activeCall } = useAudioCall();
+  const { startCall, activeCall, elapsedSeconds, setMinimized } = useAudioCall();
   const [searchQuery, setSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups'>('all');
   const [convPrefs, setConvPrefs] = useState<Record<string, ConversationUserPref>>({});
@@ -216,6 +223,7 @@ export function MessagesView({
   const [serverMessages, setServerMessages] = useState<DirectMessage[]>([]);
   const [olderMessages, setOlderMessages] = useState<DirectMessage[]>([]);
   const [optimisticQueue, setOptimisticQueue] = useState<DirectMessage[]>([]);
+  const [threadCalls, setThreadCalls] = useState<CallSession[]>([]);
   const [oldestDoc, setOldestDoc] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasMoreOlder, setHasMoreOlder] = useState(true);
@@ -407,6 +415,7 @@ export function MessagesView({
       setServerMessages([]);
       setOlderMessages([]);
       setOptimisticQueue([]);
+      setThreadCalls([]);
       setOldestDoc(null);
       setHasMoreOlder(true);
       return;
@@ -414,6 +423,7 @@ export function MessagesView({
 
     setOlderMessages([]);
     setOptimisticQueue([]);
+    setThreadCalls([]);
     setHasMoreOlder(true);
 
     const unsub = subscribeConversationMessages(activeConversationId, 35, (msgs, oldest) => {
@@ -423,8 +433,12 @@ export function MessagesView({
       const serverIds = new Set(msgs.map((m) => m.id));
       setOptimisticQueue((prev) => prev.filter((m) => !serverIds.has(m.id)));
     });
+    const unsubCalls = subscribeConversationCalls(activeConversationId, 40, setThreadCalls);
 
-    return unsub;
+    return () => {
+      unsub();
+      unsubCalls();
+    };
   }, [activeConversationId]);
 
   // Clear unread count, message read receipts, & matching message notifications when viewing
@@ -456,7 +470,36 @@ export function MessagesView({
     return combined;
   }, [olderMessages, serverMessages, optimisticQueue]);
 
-  // Auto-scroll to bottom when new live messages arrive (unless loading older history)
+  // Chronological DM + Call timeline (Instagram DM style)
+  const timelineItems = useMemo(() => {
+    type TimelineItem =
+      | { kind: 'message'; id: string; createdAt: TimestampValue; msg: DirectMessage }
+      | { kind: 'call'; id: string; createdAt: TimestampValue; call: CallSession };
+
+    const items: TimelineItem[] = [
+      ...mergedMessages.map((msg) => ({
+        kind: 'message' as const,
+        id: `m_${msg.id}`,
+        createdAt: msg.createdAt,
+        msg,
+      })),
+      ...threadCalls.map((call) => ({
+        kind: 'call' as const,
+        id: `c_${call.id}`,
+        createdAt: call.createdAt,
+        call,
+      })),
+    ];
+
+    items.sort((a, b) => {
+      const tA = toDateObj(a.createdAt)?.getTime() ?? 0;
+      const tB = toDateObj(b.createdAt)?.getTime() ?? 0;
+      return tA - tB;
+    });
+    return items;
+  }, [mergedMessages, threadCalls]);
+
+  // Auto-scroll to bottom when new live messages or calls arrive (unless loading older history)
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
@@ -467,7 +510,7 @@ export function MessagesView({
     } else {
       el.scrollTop = el.scrollHeight;
     }
-  }, [mergedMessages.length, activeConversationId, typingByConv[activeConversationId || '']]);
+  }, [timelineItems.length, activeConversationId, typingByConv[activeConversationId || '']]);
 
   // Auto-resize composer textarea
   useEffect(() => {
@@ -1339,16 +1382,27 @@ export function MessagesView({
                             {isGroup ? `${typingName.split(' ')[0]} is typing...` : 'typing...'}
                           </p>
                         ) : (
-                          <p
-                            className={`text-[12.5px] truncate ${
-                              unread > 0
-                                ? 'font-semibold text-slate-900 dark:text-slate-100'
-                                : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {lastSenderName ? `${lastSenderName}: ` : ''}
-                            {conv.lastMessageText || 'Say hello!'}
-                          </p>
+                          (() => {
+                            const rawPreview = conv.lastMessageText || 'Say hello!';
+                            const isCallPreview =
+                              /^(Missed (video|audio) call|Declined (video chat|audio call)|Started (a video chat|an audio call)|(Video chat|Audio call)(\s·|\sended)?)$/i.test(
+                                rawPreview.trim(),
+                              );
+                            return (
+                              <p
+                                className={`text-[12.5px] truncate ${
+                                  unread > 0
+                                    ? 'font-semibold text-slate-900 dark:text-slate-100'
+                                    : isCallPreview && rawPreview.toLowerCase().startsWith('missed')
+                                      ? 'font-medium text-rose-600 dark:text-rose-400'
+                                      : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {lastSenderName && !isCallPreview ? `${lastSenderName}: ` : ''}
+                                {rawPreview}
+                              </p>
+                            );
+                          })()
                         )}
                         {unread > 0 && (
                           <span
@@ -1544,7 +1598,29 @@ export function MessagesView({
                     </button>
                   </>
                 ) : (
-                  peerId && (
+                  peerId &&
+                  (activeCall &&
+                  activeCall.conversationId === activeConv.id &&
+                  activeCall.phase !== 'incoming' &&
+                  activeCall.phase !== 'ended' &&
+                  activeCall.phase !== 'failed' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('light');
+                        setMinimized(false);
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
+                    >
+                      <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                      {activeCall.mode === 'video' ? (
+                        <Video className="w-3.5 h-3.5" />
+                      ) : (
+                        <Phone className="w-3.5 h-3.5" />
+                      )}
+                      <span>Return</span>
+                    </button>
+                  ) : (
                     <>
                       <button
                         type="button"
@@ -1587,7 +1663,7 @@ export function MessagesView({
                         <span className="hidden xl:inline text-xs font-semibold">Video</span>
                       </button>
                     </>
-                  )
+                  ))
                 )}
                 <button
                   type="button"
@@ -1683,7 +1759,7 @@ export function MessagesView({
                 </div>
               )}
 
-              {mergedMessages.length === 0 ? (
+              {timelineItems.length === 0 ? (
                 <div className="py-16 text-center space-y-2.5">
                   {isGroupConv ? (
                     <div className="flex justify-center">
@@ -1715,9 +1791,208 @@ export function MessagesView({
                 </div>
               ) : (
                 <div className="space-y-1">
-                  {mergedMessages.map((msg, idx) => {
-                    const prev = idx > 0 ? mergedMessages[idx - 1] : null;
-                    const next = idx < mergedMessages.length - 1 ? mergedMessages[idx + 1] : null;
+                  {timelineItems.map((item, idx) => {
+                    const prevItem = idx > 0 ? timelineItems[idx - 1] : null;
+                    const nextItem = idx < timelineItems.length - 1 ? timelineItems[idx + 1] : null;
+
+                    const curDate = toDateObj(item.createdAt);
+                    const prevDate = toDateObj(prevItem?.createdAt);
+                    const nextDate = toDateObj(nextItem?.createdAt);
+
+                    const showDateSep =
+                      !prevItem ||
+                      (curDate &&
+                        prevDate &&
+                        curDate.toDateString() !== prevDate.toDateString());
+
+                    if (item.kind === 'call') {
+                      const call = item.call;
+                      const isOutgoing = call.callerId === profile.uid;
+                      const isVideo = call.callType === 'video';
+                      const expiresMs = call.expiresAt ? new Date(call.expiresAt).getTime() : 0;
+                      const isExpiredRinging =
+                        call.status === 'ringing' && expiresMs > 0 && expiresMs <= Date.now();
+                      const isThisActiveCall = Boolean(activeCall && activeCall.callId === call.id);
+                      const isLiveNow =
+                        !isExpiredRinging &&
+                        (isThisActiveCall ||
+                          call.status === 'ringing' ||
+                          call.status === 'connecting' ||
+                          call.status === 'connected');
+
+                      const answeredMs = call.answeredAt ? new Date(call.answeredAt).getTime() : 0;
+                      const endedMs = call.endedAt ? new Date(call.endedAt).getTime() : 0;
+                      const durationSec =
+                        isThisActiveCall && activeCall?.phase === 'connected'
+                          ? elapsedSeconds
+                          : answeredMs > 0 && endedMs > answeredMs
+                            ? Math.max(1, Math.round((endedMs - answeredMs) / 1000))
+                            : 0;
+
+                      const isMissedForCallee =
+                        !isOutgoing && (call.status === 'missed' || isExpiredRinging);
+                      const isUnansweredByPeer =
+                        isOutgoing && (call.status === 'missed' || isExpiredRinging);
+
+                      const clockTime = formatMessageClock(call.createdAt);
+                      const callTitle = isLiveNow
+                        ? isVideo
+                          ? 'Video chat started'
+                          : 'Audio call started'
+                        : isMissedForCallee
+                          ? isVideo
+                            ? 'Missed video chat'
+                            : 'Missed audio call'
+                          : isVideo
+                            ? 'Video chat'
+                            : 'Audio call';
+
+                      const callSubtitle = isLiveNow
+                        ? isThisActiveCall && activeCall?.phase === 'connected'
+                          ? `Active now · ${formatCallDurationCompact(elapsedSeconds)}`
+                          : call.status === 'connected'
+                            ? 'Active now'
+                            : 'Ringing...'
+                        : isMissedForCallee
+                          ? clockTime
+                          : isUnansweredByPeer
+                            ? `No answer · ${clockTime}`
+                            : call.status === 'declined'
+                              ? `Declined · ${clockTime}`
+                              : call.status === 'busy'
+                                ? `Busy · ${clockTime}`
+                                : durationSec > 0
+                                  ? `${formatCallDurationCompact(durationSec)} · ${clockTime}`
+                                  : clockTime;
+
+                      const callerProfile = !isOutgoing
+                        ? activeConv.participantProfiles?.[call.callerId] || peerProfile
+                        : null;
+
+                      return (
+                        <React.Fragment key={item.id}>
+                          {showDateSep && (
+                            <div className="flex items-center justify-center py-3">
+                              <span className="px-3 py-1 rounded-full bg-white/85 dark:bg-[#151D2F]/85 backdrop-blur-md border border-slate-900/[0.05] dark:border-white/[0.07] shadow-xs text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                {getDateSeparatorLabel(item.createdAt)}
+                              </span>
+                            </div>
+                          )}
+
+                          <div
+                            className={`flex items-end gap-2 mt-3 ${
+                              isOutgoing ? 'justify-end' : 'justify-start'
+                            }`}
+                          >
+                            {!isOutgoing && (
+                              <div className="w-7 shrink-0">
+                                <Avatar
+                                  src={callerProfile?.avatarUrl || call.callerAvatarUrl}
+                                  name={callerProfile?.displayName || call.callerName}
+                                  size="xs"
+                                />
+                              </div>
+                            )}
+
+                            <div
+                              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-[20px] border max-w-[300px] sm:max-w-[330px] shadow-[0_2px_10px_-4px_rgba(15,23,42,0.08)] transition-colors ${
+                                isLiveNow
+                                  ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-500/30 text-slate-950 dark:text-white'
+                                  : isMissedForCallee
+                                    ? 'bg-white dark:bg-[#161E30] border-rose-500/25 dark:border-rose-400/25 text-slate-950 dark:text-white'
+                                    : 'bg-white dark:bg-[#161F31] border-slate-900/[0.07] dark:border-white/[0.09] text-slate-950 dark:text-white'
+                              }`}
+                            >
+                              <div
+                                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                                  isLiveNow
+                                    ? 'bg-emerald-500 text-white'
+                                    : isMissedForCallee
+                                      ? 'bg-rose-500/14 text-rose-600 dark:text-rose-400'
+                                      : 'bg-slate-100 dark:bg-white/[0.09] text-slate-700 dark:text-slate-200'
+                                }`}
+                              >
+                                {isLiveNow ? (
+                                  isVideo ? (
+                                    <Video className="w-4 h-4" />
+                                  ) : (
+                                    <Phone className="w-4 h-4" />
+                                  )
+                                ) : isMissedForCallee ? (
+                                  isVideo ? (
+                                    <VideoOff className="w-4 h-4" />
+                                  ) : (
+                                    <PhoneMissed className="w-4 h-4" />
+                                  )
+                                ) : isVideo ? (
+                                  <Video className="w-4 h-4" />
+                                ) : isOutgoing ? (
+                                  <PhoneOutgoing className="w-4 h-4" />
+                                ) : (
+                                  <PhoneIncoming className="w-4 h-4" />
+                                )}
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[13.5px] font-semibold leading-tight truncate">
+                                  {callTitle}
+                                </p>
+                                <p
+                                  className={`mt-0.5 text-[11.5px] tabular-nums truncate ${
+                                    isLiveNow
+                                      ? 'text-emerald-700 dark:text-emerald-300 font-medium'
+                                      : isMissedForCallee
+                                        ? 'text-rose-600/85 dark:text-rose-300/90'
+                                        : 'text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {callSubtitle}
+                                </p>
+                              </div>
+
+                              {isThisActiveCall ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    hapticTap('light');
+                                    setMinimized(false);
+                                  }}
+                                  className="min-h-[34px] px-3 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer"
+                                >
+                                  Open
+                                </button>
+                              ) : (
+                                !isLiveNow &&
+                                !isGroupConv &&
+                                peerId &&
+                                !activeCall && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      hapticTap('medium');
+                                      void startCall({
+                                        conversationId: activeConv.id,
+                                        peerId,
+                                        peerName: peerProfile?.displayName || 'Student',
+                                        peerAvatarUrl: peerProfile?.avatarUrl || '',
+                                        callType: call.callType,
+                                      });
+                                    }}
+                                    className="min-h-[34px] px-3 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.1] dark:hover:bg-white/[0.18] text-slate-900 dark:text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer"
+                                  >
+                                    Call back
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        </React.Fragment>
+                      );
+                    }
+
+                    const msg = item.msg;
+                    const prev = prevItem?.kind === 'message' ? prevItem.msg : null;
+                    const next = nextItem?.kind === 'message' ? nextItem.msg : null;
 
                     const isMine = msg.senderId === profile.uid;
                     const senderProfile = isMine
@@ -1737,16 +2012,6 @@ export function MessagesView({
                       ? (msg.readBy || []).filter((id) => id !== profile.uid).length
                       : 0;
                     const isReadByPeer = isMine && readByOthersCount > 0;
-
-                    const curDate = toDateObj(msg.createdAt);
-                    const prevDate = toDateObj(prev?.createdAt);
-                    const nextDate = toDateObj(next?.createdAt);
-
-                    const showDateSep =
-                      !prev ||
-                      (curDate &&
-                        prevDate &&
-                        curDate.toDateString() !== prevDate.toDateString());
 
                     const samePrevSender =
                       !showDateSep &&
@@ -1797,7 +2062,7 @@ export function MessagesView({
                     const isHighlighted = highlightedMsgId === msg.id;
 
                     return (
-                      <React.Fragment key={msg.id}>
+                      <React.Fragment key={item.id}>
                         {showDateSep && (
                           <div className="flex items-center justify-center py-3">
                             <span className="px-3 py-1 rounded-full bg-white/85 dark:bg-[#151D2F]/85 backdrop-blur-md border border-slate-900/[0.05] dark:border-white/[0.07] shadow-xs text-[11px] font-medium text-slate-500 dark:text-slate-400">

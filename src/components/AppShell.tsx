@@ -756,8 +756,10 @@ export function AppShell() {
 
       if (freshUnread.length > 0) {
         const latest = freshUnread[0];
+        const isIncomingCallAlert =
+          latest.type === 'call' && latest.title.toLowerCase().startsWith('incoming ');
         const prefs = getNotificationPreferences();
-        if (shouldNotifyForItem(latest, prefs)) {
+        if (!isIncomingCallAlert && shouldNotifyForItem(latest, prefs)) {
           if (prefs.inAppBanners) {
             setLiveAlert(latest);
             if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);

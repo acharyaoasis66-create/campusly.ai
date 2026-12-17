@@ -7,7 +7,11 @@ import React, {
   useState,
 } from 'react';
 import { formatSupabaseError, supabase } from '../lib/supabase';
-import { createNotification } from '../services/campuslyService';
+import {
+  createNotification,
+  formatCallDurationCompact,
+  syncConversationCallPreview,
+} from '../services/campuslyService';
 import type {
   CallSession,
   CallSignal,
@@ -392,6 +396,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   const reconnectTimerRef = useRef<number | null>(null);
   const endedTimerRef = useRef<number | null>(null);
   const durationTimerRef = useRef<number | null>(null);
+  const connectedAtMsRef = useRef<number | null>(null);
   const toneIntervalRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -869,6 +874,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(endedTimerRef.current);
       endedTimerRef.current = null;
     }
+    connectedAtMsRef.current = null;
     releaseMediaAndConnection();
     setElapsedSeconds(0);
     updateActiveCall(null);
@@ -924,6 +930,15 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     [profile],
   );
 
+  const emitCallSessionUpdated = useCallback((conversationId?: string) => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('campusly:call-session-updated', {
+        detail: { conversationId: conversationId || '' },
+      }),
+    );
+  }, []);
+
   const respondCallRpc = useCallback(
     async (
       callId: string,
@@ -945,6 +960,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
   const startDurationTimer = useCallback(() => {
     if (durationTimerRef.current) return;
+    connectedAtMsRef.current = Date.now();
     setElapsedSeconds(0);
     durationTimerRef.current = window.setInterval(() => {
       setElapsedSeconds((s) => s + 1);
@@ -1140,7 +1156,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
           }
         }
         startDurationTimer();
-        void respondCallRpc(callId, 'connected');
+        void respondCallRpc(callId, 'connected').then(() => emitCallSessionUpdated(activeCallRef.current?.conversationId));
       };
 
       const markReconnecting = () => {
@@ -1482,6 +1498,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
                   .catch(() => handleIceFailure(callId, peerName, 'offer_failed'));
               }
             } else if (updated.status === 'declined') {
+              emitCallSessionUpdated(updated.conversationId);
               cleanupCallResources();
               showNotice({
                 kind: 'info',
@@ -1489,6 +1506,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
                 detail: `${peerName} declined the ${callType} call.`,
               });
             } else if (updated.status === 'missed') {
+              emitCallSessionUpdated(updated.conversationId);
               cleanupCallResources();
               showNotice({
                 kind: 'info',
@@ -1499,8 +1517,10 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
                     : `Missed ${callType} call from ${peerName}.`,
               });
             } else if (updated.status === 'ended') {
+              emitCallSessionUpdated(updated.conversationId);
               transitionToEnded(`Call with ${peerName} ended.`);
             } else if (updated.status === 'failed') {
+              emitCallSessionUpdated(updated.conversationId);
               if (activeCallRef.current?.phase !== 'failed') {
                 handleIceFailure(callId, peerName, updated.endedReason || 'remote_failed');
               }
@@ -1576,6 +1596,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     },
     [
       cleanupCallResources,
+      emitCallSessionUpdated,
       handleIceFailure,
       processIncomingSignal,
       profile,
@@ -1747,6 +1768,12 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         createPeerConnection(callId, peerId, peerName, stream);
         attachCallSubscriptions(callId, peerId, peerName, 'outgoing', callType);
         startTone('outgoing');
+        emitCallSessionUpdated(conversationId);
+        void syncConversationCallPreview(
+          conversationId,
+          profile.uid,
+          callType === 'video' ? 'Started a video chat' : 'Started an audio call',
+        );
 
         // Send an immediate incoming-call notification so Web Push alerts the callee even when Campusly is minimized or closed
         void createNotification({
@@ -1768,7 +1795,14 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
             activeCallRef.current?.callId === callId &&
             activeCallRef.current.phase === 'ringing_out'
           ) {
-            void respondCallRpc(callId, 'miss', 'no_answer');
+            void respondCallRpc(callId, 'miss', 'no_answer').then(() =>
+              emitCallSessionUpdated(conversationId),
+            );
+            void syncConversationCallPreview(
+              conversationId,
+              profile.uid,
+              callType === 'video' ? 'Missed video call' : 'Missed audio call',
+            );
             void createNotification({
               recipientId: peerId,
               actor: profile,
@@ -1800,6 +1834,7 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
       cleanupCallResources,
       createPeerConnection,
       dismissNotice,
+      emitCallSessionUpdated,
       isSupported,
       profile,
       refreshCameraCapabilities,
@@ -1941,23 +1976,45 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     const current = activeCallRef.current;
     if (!current) return;
     await respondCallRpc(current.callId, 'decline', 'callee_declined');
+    if (profile) {
+      void syncConversationCallPreview(
+        current.conversationId,
+        profile.uid,
+        current.callType === 'video' ? 'Declined video chat' : 'Declined audio call',
+      );
+    }
+    emitCallSessionUpdated(current.conversationId);
     cleanupCallResources();
-  }, [cleanupCallResources, respondCallRpc]);
+  }, [cleanupCallResources, emitCallSessionUpdated, profile, respondCallRpc]);
 
   const endActiveCall = useCallback(async () => {
     const current = activeCallRef.current;
     if (!current) return;
     const wasConnected = current.phase === 'connected' || current.phase === 'reconnecting';
+    const durSecs =
+      wasConnected && connectedAtMsRef.current
+        ? Math.max(1, Math.round((Date.now() - connectedAtMsRef.current) / 1000))
+        : 0;
     if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
       await sendSignal(current.callId, current.peerId, 'hangup', { reason: 'user_hangup' });
       await respondCallRpc(current.callId, 'end', 'user_hangup');
     }
+    if (profile && current.callId !== 'pending') {
+      const label = current.mode === 'video' || current.callType === 'video' ? 'Video chat' : 'Audio call';
+      const summary = wasConnected
+        ? `${label} · ${formatCallDurationCompact(durSecs)}`
+        : current.direction === 'outgoing'
+          ? `Missed ${label.toLowerCase()}`
+          : `${label} ended`;
+      void syncConversationCallPreview(current.conversationId, profile.uid, summary);
+    }
+    emitCallSessionUpdated(current.conversationId);
     if (wasConnected) {
       transitionToEnded('Call ended.');
     } else {
       cleanupCallResources();
     }
-  }, [cleanupCallResources, respondCallRpc, sendSignal, transitionToEnded]);
+  }, [cleanupCallResources, emitCallSessionUpdated, profile, respondCallRpc, sendSignal, transitionToEnded]);
 
   const toggleMute = useCallback(() => {
     const stream = localStreamRef.current;
