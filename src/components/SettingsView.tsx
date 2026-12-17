@@ -32,6 +32,10 @@ import {
   type PushDiagnostics,
 } from '../lib/notifications';
 import {
+  checkForPwaUpdateNow,
+  getCurrentBuildId,
+} from '../lib/pwaUpdate';
+import {
   invokeBackgroundTestPush,
   updatePushSubscriptionCategoryPrefs,
 } from '../services/campuslyService';
@@ -64,6 +68,8 @@ export function SettingsView() {
     tone: 'ok' | 'warn' | 'err';
     text: string;
   } | null>(null);
+  const [checkingPwaUpdate, setCheckingPwaUpdate] = useState(false);
+  const [pwaUpdateMsg, setPwaUpdateMsg] = useState<string | null>(null);
 
   const embedded = isEmbeddedFrame();
   const blockedGuidance = getBlockedNotificationGuidance();
@@ -347,11 +353,44 @@ export function SettingsView() {
 
       {/* Install App (PWA) */}
       <section className="campus-card rounded-3xl p-5 sm:p-6 space-y-3.5">
-        <div className="flex items-center gap-2">
-          <Smartphone className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF]" />
-          <h2 className="text-sm font-bold text-[#121417] dark:text-white">Campusly App</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Smartphone className="w-4 h-4 text-[#2553FF] dark:text-[#6E92FF]" />
+            <h2 className="text-sm font-bold text-[#121417] dark:text-white">Campusly App</h2>
+          </div>
+          <span className="text-[11px] font-mono text-slate-400">
+            Build {getCurrentBuildId()}
+          </span>
         </div>
         <PWAInstallButton variant="settings" />
+        <div className="pt-2 border-t border-[#ECEAE3] dark:border-[#1E2433] flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {pwaUpdateMsg || 'Updates install automatically whenever you open or resume the app.'}
+          </p>
+          <button
+            type="button"
+            disabled={checkingPwaUpdate}
+            onClick={async () => {
+              setCheckingPwaUpdate(true);
+              setPwaUpdateMsg('Checking for latest version...');
+              const res = await checkForPwaUpdateNow({ force: true });
+              setCheckingPwaUpdate(false);
+              if (res === 'updated') {
+                setPwaUpdateMsg('Updating to latest version...');
+              } else if (res === 'offline') {
+                setPwaUpdateMsg('Offline — will update automatically when reconnected.');
+              } else if (res === 'up-to-date') {
+                setPwaUpdateMsg('You are on the latest version.');
+              } else {
+                setPwaUpdateMsg('Could not check right now. Try again shortly.');
+              }
+            }}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#2553FF]/40 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingPwaUpdate ? 'animate-spin' : ''}`} />
+            <span>{checkingPwaUpdate ? 'Checking...' : 'Check for updates'}</span>
+          </button>
+        </div>
       </section>
 
       {/* Live & Background Push Notifications */}

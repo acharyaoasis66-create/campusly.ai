@@ -6,7 +6,13 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const buildId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const builtAt = new Date().toISOString();
+
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -44,6 +50,12 @@ export default defineConfig(() => {
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
             {
+              name: 'Campus Arena',
+              short_name: 'Arena',
+              url: '/?route=arena',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
               name: 'Messages',
               short_name: 'Chat',
               url: '/?route=messages',
@@ -53,12 +65,6 @@ export default defineConfig(() => {
               name: 'Quests',
               short_name: 'Quests',
               url: '/?route=quests',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
-            },
-            {
-              name: 'Explore',
-              short_name: 'Explore',
-              url: '/?route=explore',
               icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
           ],
@@ -92,6 +98,28 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Emit /version.json on every build and serve it in dev so installed PWAs detect updates instantly
+      {
+        name: 'campusly-version-manifest',
+        configureServer(server) {
+          server.middlewares.use('/version.json', (_req, res) => {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.end(JSON.stringify({ buildId, builtAt }));
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.join(distDir, 'version.json'),
+              JSON.stringify({ buildId, builtAt }),
+              'utf8',
+            );
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

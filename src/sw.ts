@@ -29,8 +29,8 @@ const ACTIVE_RUNTIME_CACHES = new Set([
 ]);
 
 // Activate new service worker versions immediately so app updates and background push stay current
-self.addEventListener('install', () => {
-  void self.skipWaiting();
+self.addEventListener('install', (event: ExtendableEvent) => {
+  event.waitUntil(self.skipWaiting());
 });
 
 clientsClaim();
@@ -51,16 +51,26 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
           return Promise.resolve(false);
         }),
       );
+      await self.clients.claim();
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of windowClients) {
+        if (client.url.startsWith(self.location.origin)) {
+          client.postMessage({ type: 'CAMPUSLY_SW_ACTIVATED' });
+        }
+      }
     })(),
   );
 });
 
 // 1. HTML / App Shell Navigations: ALWAYS try network first with no-store so returning users
-//    and Instagram / Messenger in-app browsers receive the latest deployment immediately,
+//    and installed PWAs / in-app browsers receive the latest deployment immediately,
 //    falling back to precached index.html only when offline.
 const navigationStrategy = new NetworkFirst({
   cacheName: PAGES_CACHE,
-  networkTimeoutSeconds: 3,
+  networkTimeoutSeconds: 6,
   fetchOptions: {
     cache: 'no-store',
   },
@@ -80,16 +90,21 @@ const navigationStrategy = new NetworkFirst({
 
 registerRoute(
   new NavigationRoute(navigationStrategy, {
-    denylist: [/^\/api\//, /^\/sw\.js$/, /^\/manifest\.webmanifest$/],
+    denylist: [/^\/api\//, /^\/sw\.js$/, /^\/manifest\.webmanifest$/, /^\/version\.json$/],
   }),
 );
 
-// 2. Web App Manifest: NetworkFirst so PWA metadata updates promptly
+// 2. Build Version Check & Manifest: never cache /version.json; NetworkFirst for manifest
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname === '/version.json',
+  new NetworkOnly(),
+);
+
 registerRoute(
   ({ url }) => url.origin === self.location.origin && url.pathname === '/manifest.webmanifest',
   new NetworkFirst({
     cacheName: MANIFEST_CACHE,
-    networkTimeoutSeconds: 3,
+    networkTimeoutSeconds: 4,
     fetchOptions: {
       cache: 'no-cache',
     },
@@ -464,9 +479,12 @@ self.addEventListener('pushsubscriptionchange', (rawEvent: Event) => {
   );
 });
 
-// Allow frontend to trigger immediate SW activation when needed
+// Allow frontend to trigger immediate SW activation or HTML cache purge on deploy detection
 self.addEventListener('message', (event: ExtendableMessageEvent) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    void self.skipWaiting();
+  if (!event.data || typeof event.data !== 'object') return;
+  if (event.data.type === 'SKIP_WAITING') {
+    event.waitUntil(self.skipWaiting());
+  } else if (event.data.type === 'PURGE_PAGES_CACHE') {
+    event.waitUntil(caches.delete(PAGES_CACHE));
   }
 });
