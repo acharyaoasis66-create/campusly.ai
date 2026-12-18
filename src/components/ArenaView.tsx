@@ -385,7 +385,7 @@ export function ArenaView({
                   hapticTap('light');
                   setTab(id);
                 }}
-                className={`min-h-[50px] px-2.5 sm:px-3 py-2 rounded-2xl border text-left flex items-center gap-2 min-w-0 transition-all cursor-pointer ${
+                className={`min-h-[54px] px-2.5 sm:px-3 py-2 rounded-2xl border text-left flex items-center gap-2 min-w-0 transition-all cursor-pointer ${
                   active
                     ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] border-transparent shadow-sm'
                     : 'campus-card hover:border-indigo-500/35 text-[#0F172A] dark:text-white'
@@ -416,7 +416,7 @@ export function ArenaView({
 
       {/* Active Stage + Personal Records Rail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-8 min-w-0">
+        <div className="lg:col-span-8 min-w-0 overflow-hidden">
           {tab === 'pulse' && (
             <CampusPulseDeck
               takes={takes}
@@ -582,7 +582,7 @@ export function ArenaView({
             <button
               type="button"
               onClick={() => setTab('leaderboard')}
-              className="w-full campus-card rounded-[24px] p-4 text-left flex items-center justify-between gap-3 hover:border-indigo-500/40 transition-colors cursor-pointer"
+              className="w-full min-h-[48px] campus-card rounded-[24px] p-4 text-left flex items-center justify-between gap-3 hover:border-indigo-500/40 transition-colors cursor-pointer"
             >
               <div className="min-w-0">
                 <p className="text-xs font-bold text-[#0F172A] dark:text-white">

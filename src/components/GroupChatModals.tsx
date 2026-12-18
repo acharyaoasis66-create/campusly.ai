@@ -193,8 +193,9 @@ export function CreateGroupModal({
       <form
         onSubmit={(e) => void handleCreate(e)}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md bg-white dark:bg-[#131822] border border-slate-900/10 dark:border-white/12 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[88dvh] flex flex-col animate-sheet-up pb-safe shadow-2xl"
+        className="w-full sm:max-w-md bg-white dark:bg-[#131822] border border-slate-900/10 dark:border-white/12 rounded-t-[28px] sm:rounded-3xl p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[90dvh] flex flex-col overscroll-contain-sheet animate-sheet-up shadow-2xl"
       >
+        <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 shrink-0" />
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
           <div>
@@ -209,7 +210,7 @@ export function CreateGroupModal({
             type="button"
             onClick={onClose}
             aria-label="Close group creator"
-            className="min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -259,8 +260,7 @@ export function CreateGroupModal({
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               placeholder="e.g. CS 201 Study Squad"
-              autoFocus
-              className="w-full min-h-[42px] px-3.5 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F7F6F2] dark:bg-[#0B0E14] text-[#121417] dark:text-white focus:outline-none focus:border-[#2553FF]"
+              className="w-full min-h-[44px] px-3.5 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F7F6F2] dark:bg-[#0B0E14] text-[#121417] dark:text-white focus:outline-none focus:border-[#2553FF]"
             />
           </div>
         </div>
@@ -497,9 +497,10 @@ export function GroupInfoModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md bg-white dark:bg-[#131822] border border-slate-900/10 dark:border-white/12 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[86dvh] flex flex-col animate-sheet-up pb-safe shadow-2xl"
+        className="w-full sm:max-w-md bg-white dark:bg-[#131822] border border-slate-900/10 dark:border-white/12 rounded-t-[28px] sm:rounded-3xl p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[90dvh] flex flex-col overscroll-contain-sheet animate-sheet-up shadow-2xl"
       >
-        <div className="flex items-center justify-between">
+        <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 shrink-0" />
+        <div className="flex items-center justify-between gap-2">
           <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
             Group info
           </h3>
@@ -507,7 +508,7 @@ export function GroupInfoModal({
             type="button"
             onClick={onClose}
             aria-label="Close group info"
-            className="min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -608,7 +609,7 @@ export function GroupInfoModal({
           <button
             type="button"
             onClick={() => setAddingOpen((o) => !o)}
-            className="text-xs font-semibold text-[#2553FF] dark:text-[#7898FF] inline-flex items-center gap-1 hover:underline cursor-pointer"
+            className="min-h-[40px] sm:min-h-0 px-2 -mr-2 text-xs font-semibold text-[#2553FF] dark:text-[#7898FF] inline-flex items-center gap-1 hover:underline cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>{addingOpen ? 'Done adding' : 'Add classmates'}</span>
@@ -622,7 +623,7 @@ export function GroupInfoModal({
               value={addFilter}
               onChange={(e) => setAddFilter(e.target.value)}
               placeholder="Search classmates to add..."
-              className="w-full min-h-[38px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#131822] text-sm focus:outline-none focus:border-[#2553FF]"
+              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#131822] text-[16px] sm:text-sm focus:outline-none focus:border-[#2553FF]"
             />
             <div className="max-h-36 overflow-y-auto space-y-1">
               {nonMembers.slice(0, 12).map((u) => (
@@ -640,7 +641,7 @@ export function GroupInfoModal({
                     type="button"
                     disabled={saving}
                     onClick={() => void handleAddMember(u)}
-                    className="px-2.5 py-1 rounded-lg bg-[#2553FF] text-white text-[11px] font-semibold disabled:opacity-45 cursor-pointer shrink-0"
+                    className="min-h-[38px] sm:min-h-[28px] px-3 rounded-xl bg-[#2553FF] text-white text-[11px] font-semibold disabled:opacity-45 cursor-pointer shrink-0"
                   >
                     Add
                   </button>

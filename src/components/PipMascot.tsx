@@ -1167,7 +1167,7 @@ export function PipMascot({
           showReaction('waving', 'I am back!', 1400);
         }}
         aria-label="Bring Pip back"
-        className={`fixed bottom-[76px] lg:bottom-6 z-40 min-h-[44px] py-2 bg-white/95 dark:bg-[#161D2B]/95 border border-slate-900/12 dark:border-white/12 shadow-lg backdrop-blur-md flex items-center gap-2 text-xs font-semibold text-[#121417] dark:text-white transition-all cursor-pointer ${
+        className={`fixed bottom-[calc(env(safe-area-inset-bottom,0px)+84px)] lg:bottom-6 z-40 min-h-[44px] py-2 bg-white/95 dark:bg-[#161D2B]/95 border border-slate-900/12 dark:border-white/12 shadow-lg backdrop-blur-md flex items-center gap-2 text-xs font-semibold text-[#121417] dark:text-white transition-all cursor-pointer ${
           dockSide === 'left'
             ? 'left-0 pr-3 pl-2.5 rounded-r-2xl border-l-0 hover:pr-4'
             : 'right-0 pl-3 pr-2.5 rounded-l-2xl border-r-0 hover:pl-4'
@@ -1202,7 +1202,7 @@ export function PipMascot({
         ref={containerRef}
         className={
           docked
-            ? `fixed bottom-[74px] lg:bottom-6 z-40 select-none flex flex-col items-center ${
+            ? `fixed bottom-[calc(env(safe-area-inset-bottom,0px)+84px)] lg:bottom-6 z-40 select-none flex flex-col items-center ${
                 dockSide === 'left'
                   ? 'left-3 sm:left-4 lg:left-6'
                   : 'right-3 sm:right-4 lg:right-6'
@@ -1271,7 +1271,7 @@ export function PipMascot({
               }}
               aria-label="Dismiss Pip message"
               title="Tap to dismiss"
-              className={`absolute -top-11 whitespace-nowrap max-w-[230px] truncate px-3 py-1 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-[11px] font-bold tracking-tight shadow-lg z-30 cursor-pointer transition-opacity hover:opacity-90 ${
+              className={`absolute -top-11 whitespace-nowrap max-w-[min(220px,calc(100vw-2rem))] truncate px-3 py-1 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-[11px] font-bold tracking-tight shadow-lg z-30 cursor-pointer transition-opacity hover:opacity-90 ${
                 dockSide === 'left'
                   ? 'left-0 sm:left-1/2 sm:-translate-x-1/2'
                   : 'right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2'
@@ -1924,13 +1924,13 @@ export function PipMascot({
                     focus wins
                   </p>
                 </div>
-                <div className="flex items-center gap-0.5">
+                <div className="flex items-center gap-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setDockSide((s) => (s === 'right' ? 'left' : 'right'))}
                     aria-label="Move Pip to other corner"
                     title={dockSide === 'right' ? 'Move Pip to left side' : 'Move Pip to right side'}
-                    className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[44px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <ArrowLeftRight className="w-4 h-4" />
                   </button>
@@ -1938,7 +1938,7 @@ export function PipMascot({
                     type="button"
                     onClick={() => setSoundOn((s) => !s)}
                     aria-label={soundOn ? 'Mute Pip sounds' : 'Enable Pip sounds'}
-                    className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[44px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     {soundOn ? <Volume2 className="w-4 h-4 text-[#2553FF]" /> : <VolumeX className="w-4 h-4" />}
                   </button>
@@ -1950,7 +1950,7 @@ export function PipMascot({
                     }}
                     aria-label="Tuck Pip aside"
                     title="Tuck Pip to edge"
-                    className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[44px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <EyeOff className="w-4 h-4" />
                   </button>
@@ -1958,7 +1958,7 @@ export function PipMascot({
                     type="button"
                     onClick={() => setHubOpen(false)}
                     aria-label="Close Pip menu"
-                    className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[44px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2081,7 +2081,7 @@ export function PipMascot({
                       showReaction('studying', 'Study mode ON. You got this!', 1800);
                     }
                   }}
-                  className="flex-1 min-h-[40px] px-3 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{timerRunning ? 'Pause session' : 'Start study timer'}</span>
@@ -2093,7 +2093,7 @@ export function PipMascot({
                     setSecondsLeft(timerMode === 'focus' ? focusMinutes * 60 : breakMinutes * 60);
                   }}
                   aria-label="Reset study timer"
-                  className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-[#192130] cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-[#192130] cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
@@ -2209,7 +2209,7 @@ export function PipMascot({
                       setHubOpen(false);
                       onOpenArena('hot_takes');
                     }}
-                    className="min-h-[40px] px-3 rounded-xl bg-[#FFF3EE] dark:bg-[#2A1713] border border-[#FF5C35]/25 text-xs font-bold text-[#E04322] dark:text-[#FF7D5D] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3 rounded-xl bg-[#FFF3EE] dark:bg-[#2A1713] border border-[#FF5C35]/25 text-xs font-bold text-[#E04322] dark:text-[#FF7D5D] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Flame className="w-3.5 h-3.5" />
                     <span>Hot Takes</span>
@@ -2222,7 +2222,7 @@ export function PipMascot({
                       setHubOpen(false);
                       onNavigate('arena');
                     }}
-                    className="min-h-[40px] px-3 rounded-xl bg-[#EEF2FF] dark:bg-[#1A2542] text-xs font-bold text-[#2553FF] dark:text-[#6E92FF] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3 rounded-xl bg-[#EEF2FF] dark:bg-[#1A2542] text-xs font-bold text-[#2553FF] dark:text-[#6E92FF] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Gamepad2 className="w-3.5 h-3.5" />
                     <span>Open Arena</span>
@@ -2234,7 +2234,7 @@ export function PipMascot({
                       setHubOpen(false);
                       onNavigate('study');
                     }}
-                    className="min-h-[40px] px-3 rounded-xl bg-[#EEF2FF] dark:bg-[#1A2542] text-xs font-bold text-[#2553FF] dark:text-[#6E92FF] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3 rounded-xl bg-[#EEF2FF] dark:bg-[#1A2542] text-xs font-bold text-[#2553FF] dark:text-[#6E92FF] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <span>Study Spaces →</span>
                   </button>

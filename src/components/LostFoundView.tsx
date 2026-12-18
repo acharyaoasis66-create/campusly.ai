@@ -279,7 +279,7 @@ export function LostFoundView({
                   hapticTap('light');
                   setActiveTab(tab.id);
                 }}
-                className={`min-h-[42px] px-1.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shrink-0 transition-all cursor-pointer truncate ${
+                className={`min-h-[44px] sm:min-h-[42px] px-1.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shrink-0 transition-all cursor-pointer truncate ${
                   active
                     ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -323,7 +323,7 @@ export function LostFoundView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search items, locations, colleges..."
-            className="w-full min-h-[44px] pl-10 pr-3 rounded-2xl campus-glass text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+            className="w-full min-h-[44px] pl-10 pr-3 rounded-2xl campus-glass text-[16px] sm:text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
           />
         </div>
 
@@ -355,7 +355,7 @@ export function LostFoundView({
                   setMyCollegeOnly(false);
                   setSelectedCollege(e.target.value);
                 }}
-                className="w-full min-h-[42px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-xs font-semibold text-[#0F172A] dark:text-white"
+                className="w-full min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-[16px] sm:text-xs font-semibold text-[#0F172A] dark:text-white"
               >
                 <option value="">All Colleges</option>
                 {distinctColleges.map((col) => (
@@ -373,7 +373,7 @@ export function LostFoundView({
               <select
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value as 'all' | LostFoundCategory)}
-                className="w-full min-h-[42px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-xs font-semibold text-[#0F172A] dark:text-white"
+                className="w-full min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-[16px] sm:text-xs font-semibold text-[#0F172A] dark:text-white"
               >
                 <option value="all">All Categories</option>
                 {LOST_FOUND_CATEGORIES.map((c) => (
@@ -391,7 +391,7 @@ export function LostFoundView({
               <select
                 value={dateRange}
                 onChange={(e) => setDateRange(e.target.value as 'any' | '7d' | '30d')}
-                className="w-full min-h-[42px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-xs font-semibold text-[#0F172A] dark:text-white"
+                className="w-full min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-[16px] sm:text-xs font-semibold text-[#0F172A] dark:text-white"
               >
                 <option value="any">Any Date</option>
                 <option value="7d">Last 7 Days</option>
@@ -406,7 +406,7 @@ export function LostFoundView({
               <select
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value as 'newest' | 'oldest')}
-                className="w-full min-h-[42px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-xs font-semibold text-[#0F172A] dark:text-white"
+                className="w-full min-h-[44px] sm:min-h-[42px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-[16px] sm:text-xs font-semibold text-[#0F172A] dark:text-white"
               >
                 <option value="newest">Newest First</option>
                 <option value="oldest">Oldest First</option>
@@ -420,16 +420,16 @@ export function LostFoundView({
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
               placeholder="Filter by spot (e.g. Library, Hostel, Gate)"
-              className="w-full sm:w-auto sm:flex-1 min-w-0 min-h-[44px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-xs text-[#0F172A] dark:text-white placeholder:text-slate-400"
+              className="w-full sm:w-auto sm:flex-1 min-w-0 min-h-[44px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-[16px] sm:text-xs text-[#0F172A] dark:text-white placeholder:text-slate-400"
             />
 
             <div className="flex items-center justify-between sm:justify-end gap-3">
-              <label className="min-h-[44px] inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+              <label className="min-h-[44px] inline-flex items-center gap-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={includeResolved}
                   onChange={(e) => setIncludeResolved(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  className="w-5 h-5 sm:w-4 sm:h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                 />
                 <span>Show my resolved</span>
               </label>
@@ -499,7 +499,7 @@ export function LostFoundView({
               <button
                 type="button"
                 onClick={clearAllFilters}
-                className="min-h-[42px] px-4 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[42px] px-4 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 Clear Filters
               </button>
@@ -510,7 +510,7 @@ export function LostFoundView({
                 setEditingListing(null);
                 setFormOpen(true);
               }}
-              className="min-h-[42px] px-4 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[42px] px-4 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Report Item</span>
@@ -631,7 +631,7 @@ export function LostFoundView({
                   <button
                     type="button"
                     onClick={() => onOpenProfile(item.userId)}
-                    className="min-h-[40px] flex items-center gap-2 min-w-0 text-left cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[40px] flex items-center gap-2 min-w-0 text-left cursor-pointer"
                   >
                     <Avatar src={item.ownerAvatarUrl} name={item.ownerDisplayName} size="xs" />
                     <span className="text-xs font-semibold text-[#0F172A] dark:text-slate-200 truncate">
@@ -642,7 +642,7 @@ export function LostFoundView({
                   <button
                     type="button"
                     onClick={() => setSelectedListing(item)}
-                    className="min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#1C2438] border border-slate-900/10 dark:border-white/10 text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1.5 shrink-0 hover:border-indigo-500/40 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#1C2438] border border-slate-900/10 dark:border-white/10 text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1.5 shrink-0 hover:border-indigo-500/40 cursor-pointer"
                   >
                     {!isOwner && item.status === 'active' ? (
                       <>

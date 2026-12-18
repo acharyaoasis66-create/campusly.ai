@@ -360,7 +360,7 @@ export function LostFoundFormModal({
                 value={itemName}
                 onChange={(e) => setItemName(e.target.value.slice(0, 120))}
                 placeholder="e.g. Black Hydro Flask / Sony Earbuds"
-                className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+                className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-[16px] sm:text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
               />
             </label>
 
@@ -371,7 +371,7 @@ export function LostFoundFormModal({
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as LostFoundCategory)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-sm text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+                className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-[16px] sm:text-sm text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
               >
                 {LOST_FOUND_CATEGORIES.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -415,7 +415,7 @@ export function LostFoundFormModal({
               value={collegeName}
               onChange={(e) => setCollegeName(e.target.value.slice(0, 120))}
               placeholder="e.g. IIT Delhi / Stanford University"
-              className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+              className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-[16px] sm:text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
             />
           </div>
 
@@ -430,7 +430,7 @@ export function LostFoundFormModal({
                 value={location}
                 onChange={(e) => setLocation(e.target.value.slice(0, 160))}
                 placeholder="e.g. Central Library 3rd Floor"
-                className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+                className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-[16px] sm:text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
               />
             </label>
 
@@ -443,7 +443,7 @@ export function LostFoundFormModal({
                 value={eventDate}
                 max={new Date().toISOString().slice(0, 10)}
                 onChange={(e) => setEventDate(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-sm text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+                className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-[16px] sm:text-sm text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
               />
             </label>
           </div>
@@ -463,7 +463,7 @@ export function LostFoundFormModal({
                   ? 'Describe general appearance & safe pickup instructions (do NOT post sensitive ID or card numbers)...'
                   : 'Describe color, stickers, brand, or distinguishing marks so a finder can recognize it...'
               }
-              className="w-full rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+              className="w-full rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 py-2.5 text-[16px] sm:text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
             />
           </label>
 
@@ -477,7 +477,7 @@ export function LostFoundFormModal({
               value={additionalDetails}
               onChange={(e) => setAdditionalDetails(e.target.value.slice(0, 600))}
               placeholder="e.g. Turned in to Security Desk or ask owner for lockscreen wallpaper"
-              className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+              className="w-full min-h-[44px] rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 text-[16px] sm:text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
             />
           </label>
 
@@ -576,7 +576,7 @@ export function LostFoundFormModal({
           </div>
 
           {/* Sticky Bottom Sheet Action Bar */}
-          <div className="shrink-0 px-4 sm:px-5 py-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] sm:pb-4 border-t border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#101522] flex items-center justify-end gap-2.5">
+          <div className="shrink-0 px-4 sm:px-5 pt-3 pb-sheet-safe sm:pb-4 border-t border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#101522] flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={handleCloseWithCleanup}
@@ -733,7 +733,7 @@ export function LostFoundDetailModal({
           {/* Image Gallery Carousel */}
           {activeMedia && (
             <div className="space-y-2">
-              <div className="relative rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-900 aspect-[16/10] flex items-center justify-center">
+              <div className="relative rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-900 aspect-[4/3] sm:aspect-[16/10] flex items-center justify-center">
                 <img
                   src={activeMedia.imageUrl}
                   alt={listing.itemName}
@@ -878,7 +878,7 @@ export function LostFoundDetailModal({
         </div>
 
         {/* Sticky Bottom Sheet Action Bar */}
-        <div className="shrink-0 px-4 sm:px-5 py-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] sm:pb-4 border-t border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#101522]">
+        <div className="shrink-0 px-4 sm:px-5 pt-3 pb-sheet-safe sm:pb-4 border-t border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#101522]">
           {!isOwner ? (
             <button
               type="button"

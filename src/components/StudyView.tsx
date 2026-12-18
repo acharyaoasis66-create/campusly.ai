@@ -795,38 +795,44 @@ export function StudyView({
       )}
 
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          onClick={() => setCreateOpen(false)}
+          className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
             onSubmit={handleCreateSpace}
-            className="w-full max-w-md campus-card rounded-3xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md campus-card rounded-t-[28px] sm:rounded-3xl p-5 sm:p-6 pb-sheet-safe sm:pb-6 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
           >
-            <div className="flex items-center justify-between">
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold text-[#121417] dark:text-white">
                 New Study Space
               </h3>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close modal"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             {spaceFormError && <p className="text-xs text-rose-600">{spaceFormError}</p>}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 required
                 minLength={2}
                 value={newSpace.subject}
                 onChange={(e) => setNewSpace((s) => ({ ...s, subject: e.target.value }))}
                 placeholder="Subject (e.g. Calculus)"
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
               />
               <input
                 value={newSpace.courseCode}
                 onChange={(e) => setNewSpace((s) => ({ ...s, courseCode: e.target.value }))}
                 placeholder="Course Code (MATH 201)"
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
               />
             </div>
             <input
@@ -835,27 +841,27 @@ export function StudyView({
               value={newSpace.title}
               onChange={(e) => setNewSpace((s) => ({ ...s, title: e.target.value }))}
               placeholder="Study Space Title"
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+              className="w-full min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
             />
             <textarea
               rows={3}
               value={newSpace.description}
               onChange={(e) => setNewSpace((s) => ({ ...s, description: e.target.value }))}
               placeholder="What topics or exams is this group focusing on?"
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+              className="w-full px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creatingSpace}
-                className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50"
+                className="campus-btn-primary min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold rounded-xl disabled:opacity-50 cursor-pointer"
               >
                 {creatingSpace ? 'Creating...' : 'Create space'}
               </button>

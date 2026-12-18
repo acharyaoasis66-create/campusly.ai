@@ -156,7 +156,7 @@ export function ArenaInviteModal({
       aria-modal="true"
       aria-label={`Invite a friend to ${gameTitle}`}
       onClick={onClose}
-      className="fixed inset-0 z-[100] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 h-[100dvh] z-[100] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -182,7 +182,7 @@ export function ArenaInviteModal({
               type="button"
               onClick={onClose}
               aria-label="Close invite modal"
-              className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+              className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -195,7 +195,7 @@ export function ArenaInviteModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search friends or classmates..."
-              className="w-full min-h-[42px] pl-9 pr-3.5 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] text-xs text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+              className="w-full min-h-[44px] pl-9 pr-3.5 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] text-[16px] sm:text-xs text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
             />
           </div>
         </div>
@@ -243,7 +243,7 @@ export function ArenaInviteModal({
                     type="button"
                     disabled={isSent || isBusy}
                     onClick={() => void handleInviteFriend(friend)}
-                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[38px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${
                       isSent
                         ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25'
                         : 'campus-btn-primary disabled:opacity-60'
@@ -267,11 +267,11 @@ export function ArenaInviteModal({
           )}
         </div>
 
-        <div className="px-4 sm:px-5 py-3 border-t border-slate-900/[0.06] dark:border-white/[0.07] bg-slate-50/80 dark:bg-[#0D121E]/90 flex flex-wrap items-center gap-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] sm:pb-3">
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-900/[0.06] dark:border-white/[0.07] bg-slate-50/80 dark:bg-[#0D121E]/90 flex flex-wrap items-center gap-2 pb-sheet-safe sm:pb-3">
           <button
             type="button"
             onClick={handleCopyLink}
-            className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#171E30] text-xs font-bold text-[#0F172A] dark:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#171E30] text-xs font-bold text-[#0F172A] dark:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             {copiedLink ? <Check className="w-4 h-4 text-emerald-500" /> : <Link2 className="w-4 h-4" />}
             <span>{copiedLink ? 'Invite Link Copied' : 'Copy Invite Link'}</span>
@@ -281,7 +281,7 @@ export function ArenaInviteModal({
               type="button"
               onClick={handleNativeShare}
               aria-label="Share invite link"
-              className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#171E30] text-xs font-bold text-[#0F172A] dark:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#171E30] text-xs font-bold text-[#0F172A] dark:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Share2 className="w-4 h-4" />
               <span>Share</span>
@@ -295,7 +295,7 @@ export function ArenaInviteModal({
                 hapticTap('light');
               } catch {}
             }}
-            className="min-h-[42px] px-3 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#171E30] text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 cursor-pointer"
+            className="min-h-[44px] px-3 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#171E30] text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 cursor-pointer"
             title="Copy room code"
           >
             <Copy className="w-3.5 h-3.5" />

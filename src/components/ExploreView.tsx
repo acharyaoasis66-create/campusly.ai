@@ -158,33 +158,35 @@ export function ExploreView({
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             placeholder="Search students, posts, communities, or colleges..."
-            className="w-full min-h-[46px] pl-11 pr-4 py-2.5 text-sm rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 backdrop-blur-md shadow-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/35 focus:border-indigo-500 transition-all"
+            className="w-full min-h-[46px] pl-11 pr-4 py-2.5 text-[16px] sm:text-sm rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 backdrop-blur-md shadow-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/35 focus:border-indigo-500 transition-all"
           />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'students', label: 'Students' },
-              { id: 'posts', label: 'Trending Posts' },
-              { id: 'communities', label: 'Communities' },
-              { id: 'colleges', label: 'Colleges' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                filter === tab.id
-                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
-                  : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="-mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 pb-1 w-max min-w-full">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'students', label: 'Students' },
+                { id: 'posts', label: 'Trending Posts' },
+                { id: 'communities', label: 'Communities' },
+                { id: 'colleges', label: 'Colleges' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                  filter === tab.id
+                    ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
+                    : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -243,7 +245,7 @@ export function ExploreView({
                     <button
                       type="button"
                       onClick={() => handleFollow(student)}
-                      className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition-all cursor-pointer ${
+                      className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition-all cursor-pointer ${
                         isFollowing
                           ? 'border border-slate-900/12 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5'
                           : isPending

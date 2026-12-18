@@ -236,23 +236,23 @@ export function ProfileView({
           <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent pointer-events-none" />
         </div>
 
-        <div className="px-5 sm:px-6 pb-6">
+        <div className="px-4 sm:px-6 pb-5 sm:pb-6">
           <div className="flex flex-wrap items-end justify-between gap-3 -mt-11 relative z-10">
             <Avatar
               src={viewedProfile.avatarUrl}
               name={viewedProfile.displayName}
               size="xl"
-              className="ring-4 ring-white dark:ring-[#101522] shadow-xl"
+              className="ring-4 ring-white dark:ring-[#101522] shadow-xl shrink-0"
             />
 
-            <div className="flex items-center gap-2 pt-12 sm:pt-0">
+            <div className="flex flex-wrap items-center gap-2 pt-12 sm:pt-0">
               {isOwn ? (
                 <>
                   {pendingRequests.length > 0 && (
                     <button
                       type="button"
                       onClick={() => openListModal('requests')}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-semibold border border-amber-200 dark:border-amber-800"
+                      className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-xs font-semibold border border-amber-200 dark:border-amber-800 cursor-pointer"
                     >
                       {pendingRequests.length} follow{' '}
                       {pendingRequests.length === 1 ? 'request' : 'requests'}
@@ -261,7 +261,7 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={openEditor}
-                    className="min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#192130] hover:bg-slate-50 dark:hover:bg-[#202A3D] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                    className="min-h-[44px] sm:min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#192130] hover:bg-slate-50 dark:hover:bg-[#202A3D] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>Edit profile</span>
@@ -272,7 +272,7 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={handleFollowToggle}
-                    className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                    className={`min-h-[44px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                       isFollowing
                         ? 'border border-slate-900/12 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-slate-800'
                         : isPending
@@ -297,7 +297,7 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={handleMessageClick}
-                    className="min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#192130] hover:bg-slate-50 dark:hover:bg-[#202A3D] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                    className="min-h-[44px] sm:min-h-[38px] px-4 py-1.5 rounded-xl border border-slate-900/12 dark:border-white/12 bg-white dark:bg-[#192130] hover:bg-slate-50 dark:hover:bg-[#202A3D] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                     <span>Message</span>
@@ -319,7 +319,7 @@ export function ProfileView({
                   }
                 }}
                 aria-label="Share profile"
-                className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 {copiedShare ? (
                   <Check className="w-4 h-4 text-emerald-600" />
@@ -364,11 +364,11 @@ export function ProfileView({
               </p>
             )}
 
-            <div className="flex items-center gap-5 pt-2 text-sm">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-2 text-sm">
               <button
                 type="button"
                 onClick={() => openListModal('followers')}
-                className="hover:underline tabular-nums"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 hover:underline tabular-nums cursor-pointer"
               >
                 <strong className="text-slate-900 dark:text-white">{followers.length}</strong>{' '}
                 <span className="text-slate-500">Followers</span>
@@ -376,12 +376,12 @@ export function ProfileView({
               <button
                 type="button"
                 onClick={() => openListModal('following')}
-                className="hover:underline tabular-nums"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 hover:underline tabular-nums cursor-pointer"
               >
                 <strong className="text-slate-900 dark:text-white">{following.length}</strong>{' '}
                 <span className="text-slate-500">Following</span>
               </button>
-              <span className="tabular-nums">
+              <span className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 tabular-nums">
                 <strong className="text-slate-900 dark:text-white">{posts.length}</strong>{' '}
                 <span className="text-slate-500">Posts</span>
               </span>
@@ -421,7 +421,7 @@ export function ProfileView({
           <button
             type="button"
             onClick={() => setActiveTab('posts')}
-            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               activeTab === 'posts'
                 ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -432,7 +432,7 @@ export function ProfileView({
           <button
             type="button"
             onClick={() => setActiveTab('bookmarks')}
-            className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
               activeTab === 'bookmarks'
                 ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -492,14 +492,22 @@ export function ProfileView({
 
       {/* Followers / Following / Requests Modal */}
       {listModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4 max-h-[80vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
+        <div
+          onClick={() => setListModal(null)}
+          className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-t-[28px] sm:rounded-3xl p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
+          >
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold capitalize">{listModal}</h3>
               <button
                 type="button"
                 onClick={() => setListModal(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close modal"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -516,7 +524,7 @@ export function ProfileView({
                         setListModal(null);
                         onOpenProfile(u.uid);
                       }}
-                      className="flex items-center gap-2.5 min-w-0 text-left"
+                      className="flex items-center gap-2.5 min-w-0 min-h-[44px] text-left flex-1"
                     >
                       <Avatar src={u.avatarUrl} name={u.displayName} size="sm" />
                       <div className="min-w-0">
@@ -525,7 +533,7 @@ export function ProfileView({
                       </div>
                     </button>
                     {listModal === 'requests' && currentUser && (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={async () => {
@@ -546,7 +554,7 @@ export function ProfileView({
                               );
                             }
                           }}
-                          className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-blue-700 text-white"
+                          className="min-h-[40px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold rounded-xl bg-blue-700 text-white"
                         >
                           Accept
                         </button>
@@ -570,7 +578,7 @@ export function ProfileView({
                               );
                             }
                           }}
-                          className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+                          className="min-h-[40px] sm:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700"
                         >
                           Decline
                         </button>
@@ -586,17 +594,23 @@ export function ProfileView({
 
       {/* Edit Profile Modal */}
       {editOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={() => setEditOpen(false)}
+          className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
             onSubmit={handleSaveProfile}
-            className="w-full max-w-lg bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 my-8"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-t-[28px] sm:rounded-3xl p-5 sm:p-6 pb-sheet-safe sm:pb-6 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
           >
-            <div className="flex items-center justify-between">
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold">Edit Profile</h3>
               <button
                 type="button"
                 onClick={() => setEditOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Close modal"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -611,7 +625,7 @@ export function ProfileView({
                   required
                   value={editForm.displayName}
                   onChange={(e) => setEditForm((f) => ({ ...f, displayName: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                 />
               </div>
               <div>
@@ -625,7 +639,7 @@ export function ProfileView({
                       username: e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''),
                     }))
                   }
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                 />
               </div>
             </div>
@@ -637,7 +651,7 @@ export function ProfileView({
                 maxLength={320}
                 value={editForm.bio}
                 onChange={(e) => setEditForm((f) => ({ ...f, bio: e.target.value }))}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                className="w-full px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
               />
             </div>
 
@@ -648,7 +662,7 @@ export function ProfileView({
                   list="edit-colleges"
                   value={editForm.college}
                   onChange={(e) => setEditForm((f) => ({ ...f, college: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                 />
                 <datalist id="edit-colleges">
                   {POPULAR_COLLEGES.map((c) => (
@@ -662,7 +676,7 @@ export function ProfileView({
                   list="edit-depts"
                   value={editForm.department}
                   onChange={(e) => setEditForm((f) => ({ ...f, department: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                 />
                 <datalist id="edit-depts">
                   {ACADEMIC_DEPARTMENTS.map((d) => (
@@ -678,7 +692,7 @@ export function ProfileView({
                 <input
                   value={editForm.course}
                   onChange={(e) => setEditForm((f) => ({ ...f, course: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                 />
               </div>
               <div>
@@ -686,7 +700,7 @@ export function ProfileView({
                 <select
                   value={editForm.academicYear}
                   onChange={(e) => setEditForm((f) => ({ ...f, academicYear: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                 >
                   <option value="">Select year</option>
                   {ACADEMIC_YEARS.map((y) => (
@@ -707,10 +721,10 @@ export function ProfileView({
                     value={editForm.avatarUrl}
                     onChange={(e) => setEditForm((f) => ({ ...f, avatarUrl: e.target.value }))}
                     placeholder="https://..."
-                    className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                    className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                   />
                   {currentUser && (
-                    <label className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
+                    <label className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
                       <Upload className="w-3.5 h-3.5" />
                       <span>{uploadingAvatar ? 'Uploading...' : 'Upload'}</span>
                       <input
@@ -749,10 +763,10 @@ export function ProfileView({
                     value={editForm.coverUrl}
                     onChange={(e) => setEditForm((f) => ({ ...f, coverUrl: e.target.value }))}
                     placeholder="https://..."
-                    className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                    className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                   />
                   {currentUser && (
-                    <label className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
+                    <label className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
                       <Upload className="w-3.5 h-3.5" />
                       <span>{uploadingCover ? 'Uploading...' : 'Upload'}</span>
                       <input
@@ -784,11 +798,12 @@ export function ProfileView({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+            <label className="flex items-center gap-2.5 min-h-[44px] sm:min-h-0 text-xs font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={editForm.isPrivate}
                 onChange={(e) => setEditForm((f) => ({ ...f, isPrivate: e.target.checked }))}
+                className="w-4 h-4 rounded"
               />
               <span>Private profile (require approval for new followers)</span>
             </label>
@@ -797,14 +812,14 @@ export function ProfileView({
               <button
                 type="button"
                 onClick={() => setEditOpen(false)}
-                className="px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-700 text-white disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold rounded-xl bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
               >
                 {savingEdit ? 'Saving...' : 'Save changes'}
               </button>

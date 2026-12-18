@@ -216,12 +216,12 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center p-1 bg-[#EEF1F7] dark:bg-[#101522] rounded-2xl border border-slate-900/[0.05] dark:border-white/[0.07]">
             <button
               type="button"
               onClick={() => setFilter('all')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
+              className={`min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
                 filter === 'all'
                   ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -232,7 +232,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
             <button
               type="button"
               onClick={() => setFilter('unread')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-xl tabular-nums transition-all cursor-pointer ${
+              className={`min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-xl tabular-nums transition-all cursor-pointer ${
                 filter === 'unread'
                   ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -246,7 +246,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
             <button
               type="button"
               onClick={() => markAllNotificationsRead(unreadIds)}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522] hover:bg-slate-50 dark:hover:bg-white/5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-[40px] px-3.5 py-1.5 rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522] hover:bg-slate-50 dark:hover:bg-white/5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <CheckCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>Mark all read</span>
@@ -304,13 +304,13 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
           {Boolean(pushDiag?.serverSync.totalDevices) && (
             <button
               type="button"
               disabled={testingPush}
               onClick={() => void handleSendTest()}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#161D2F] hover:border-indigo-400/50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#161D2F] hover:border-indigo-400/50 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>{testingPush ? 'Sending...' : 'Send test push'}</span>
@@ -322,7 +322,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
               type="button"
               disabled={busyPush}
               onClick={() => void handleDisableDeviceAlerts()}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-rose-500/[0.06] transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-rose-500/[0.06] transition-colors cursor-pointer disabled:opacity-50"
             >
               <span>Disable</span>
             </button>
@@ -333,7 +333,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                   href={typeof window !== 'undefined' ? window.location.href : '/'}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <span>Open full tab</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -342,7 +342,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 <button
                   type="button"
                   onClick={() => void handleRecheckPermission()}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Re-check</span>
@@ -356,7 +356,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                       Boolean(pushDiag?.hasLocalSubscription && !pushDiag?.applicationServerKeyMatches),
                     )
                   }
-                  className="min-h-[40px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
                 >
                   {permission === 'granted' ? (
                     <RefreshCw className={`w-3.5 h-3.5 ${busyPush ? 'animate-spin' : ''}`} />
@@ -397,7 +397,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 if (!n.isRead) void markNotificationRead(n.id);
                 onNavigateTarget(n);
               }}
-              className={`w-full px-5 py-4 text-left flex items-start gap-3.5 transition-colors hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E] cursor-pointer ${
+              className={`w-full px-4 py-3.5 sm:px-5 sm:py-4 text-left flex items-start gap-3 sm:gap-3.5 transition-colors hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E] cursor-pointer ${
                 !n.isRead ? 'bg-[#1A63F5]/[0.06] dark:bg-blue-500/[0.11]' : ''
               }`}
             >

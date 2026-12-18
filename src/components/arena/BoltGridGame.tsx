@@ -421,7 +421,7 @@ export function BoltGridGame({
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 6))}
             placeholder="Join friend room code (e.g. X9M4)"
-            className="flex-1 min-h-[46px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-4 text-sm font-mono uppercase tracking-widest text-[#0F172A] dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+            className="flex-1 min-h-[46px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-4 text-[16px] sm:text-sm font-mono uppercase tracking-widest text-[#0F172A] dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
           />
           <button
             type="submit"
@@ -457,7 +457,7 @@ export function BoltGridGame({
                 <button
                   type="button"
                   onClick={() => setInviteOpen(true)}
-                  className="min-h-[42px] px-4 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[42px] px-4 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>Invite Friend</span>
@@ -471,7 +471,7 @@ export function BoltGridGame({
                       window.setTimeout(() => setCopiedCode(false), 1600);
                     } catch {}
                   }}
-                  className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
                   {copiedCode ? 'Copied' : 'Copy Code'}
@@ -481,7 +481,7 @@ export function BoltGridGame({
             <button
               type="button"
               onClick={startBotMatch}
-              className="min-h-[42px] px-3.5 rounded-xl campus-btn-warm text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl campus-btn-warm text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Bot className="w-4 h-4" />
               Play Tactician Bot Now
@@ -492,7 +492,7 @@ export function BoltGridGame({
                 clearAll();
                 setMode('lobby');
               }}
-              className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
+              className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
             >
               Cancel
             </button>
@@ -557,7 +557,7 @@ export function BoltGridGame({
 
   return (
     <div className="space-y-4">
-      <div className="campus-card rounded-2xl px-4 py-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs sm:text-sm tabular-nums">
+      <div className="campus-card rounded-2xl px-3 sm:px-4 py-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs sm:text-sm tabular-nums">
         <span className="font-bold text-[#0F172A] dark:text-white truncate">
           {myName} ({myMark}) <span className="text-indigo-600 dark:text-indigo-400">{myWins}</span>
         </span>
@@ -608,7 +608,7 @@ export function BoltGridGame({
                   hapticTap('medium');
                   applyCellMove(idx, myMark, true);
                 }}
-                className={`relative aspect-square min-h-[84px] rounded-2xl border text-3xl sm:text-4xl font-display font-extrabold flex items-center justify-center transition-all active:scale-95 cursor-pointer disabled:cursor-default ${
+                className={`relative aspect-square min-h-[76px] sm:min-h-[84px] rounded-2xl border text-3xl sm:text-4xl font-display font-extrabold flex items-center justify-center transition-all active:scale-95 cursor-pointer disabled:cursor-default ${
                   isWinCell
                     ? 'bg-emerald-500/20 border-emerald-500 text-emerald-600 dark:text-emerald-300'
                     : isNextFade

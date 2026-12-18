@@ -51,16 +51,16 @@ export function NotesStrip({ onOpenConversation, onOpenProfile }: NotesStripProp
             onClick={() => setComposerOpen(true)}
             className="relative flex flex-col items-center gap-1.5 shrink-0 w-[76px] group cursor-pointer"
           >
-            {/* Floating Speech Bubble */}
+            {/* Floating Speech Bubble (left-aligned on first tile so scroll overflow never clips left edge) */}
             <div
-              className={`absolute -top-7 left-1/2 -translate-x-1/2 max-w-[92px] px-2.5 py-1 rounded-2xl text-[11px] leading-tight shadow-sm border transition-transform group-hover:-translate-y-0.5 ${
+              className={`absolute -top-7 left-0 max-w-[96px] px-2.5 py-1 rounded-2xl text-[11px] leading-tight shadow-sm border transition-transform group-hover:-translate-y-0.5 ${
                 myNote
                   ? 'bg-white dark:bg-[#1B2436] border-[#F9632B]/30 text-[#121417] dark:text-white font-medium'
                   : 'bg-white/95 dark:bg-[#171E2C] border-slate-900/10 dark:border-white/12 text-slate-500 dark:text-slate-400'
               }`}
             >
               <span className="block truncate">{myNote ? myNote.content : 'Note...'}</span>
-              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 bg-inherit border-r border-b border-inherit" />
+              <span className="absolute -bottom-1 left-7 w-2 h-2 rotate-45 bg-inherit border-r border-b border-inherit" />
             </div>
 
             <div className="relative">
@@ -193,9 +193,10 @@ function NoteComposerModal({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-sm bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/12 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4 animate-sheet-up pb-safe"
+        className="w-full sm:max-w-sm bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/12 rounded-t-[28px] sm:rounded-3xl shadow-2xl p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
       >
-        <div className="flex items-center justify-between">
+        <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+        <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
               {existingNote ? 'Update your note' : 'Share a note'}
@@ -207,7 +208,8 @@ function NoteComposerModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            aria-label="Close modal"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -250,7 +252,7 @@ function NoteComposerModal({
                 onClick={() =>
                   setText((prev) => (prev + emoji).slice(0, MAX_NOTE_LENGTH))
                 }
-                className="w-9 h-9 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-base flex items-center justify-center transition-transform active:scale-90 cursor-pointer"
+                className="min-w-[36px] min-h-[40px] flex-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-base flex items-center justify-center transition-transform active:scale-90 cursor-pointer"
               >
                 {emoji}
               </button>
@@ -262,7 +264,7 @@ function NoteComposerModal({
           <button
             type="button"
             onClick={() => setPrivacy('everyone')}
-            className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
               privacy === 'everyone'
                 ? 'border-[#2553FF] bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF]'
                 : 'border-slate-900/10 dark:border-white/10 text-slate-600 dark:text-slate-300'
@@ -274,7 +276,7 @@ function NoteComposerModal({
           <button
             type="button"
             onClick={() => setPrivacy('followers')}
-            className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
               privacy === 'followers'
                 ? 'border-[#2553FF] bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF]'
                 : 'border-slate-900/10 dark:border-white/10 text-slate-600 dark:text-slate-300'
@@ -357,8 +359,9 @@ function NoteReplyModal({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-sm bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/12 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4 animate-sheet-up pb-safe"
+        className="w-full sm:max-w-sm bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/12 rounded-t-[28px] sm:rounded-3xl shadow-2xl p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
       >
+        <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -378,7 +381,8 @@ function NoteReplyModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            aria-label="Close modal"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

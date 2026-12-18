@@ -258,7 +258,7 @@ export function OpportunitiesView() {
             <button
               type="button"
               onClick={() => setAdminPanelOpen((open) => !open)}
-              className="min-h-[40px] sm:min-h-[42px] px-3.5 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 border border-slate-900/10 dark:border-white/10 bg-white/90 dark:bg-[#101522] text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[42px] px-3.5 py-2 rounded-2xl text-xs font-semibold flex items-center gap-1.5 border border-slate-900/10 dark:border-white/10 bg-white/90 dark:bg-[#101522] text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <ShieldCheck className="w-4 h-4 text-indigo-500 shrink-0" />
               <span>Unstop Sync</span>
@@ -272,7 +272,7 @@ export function OpportunitiesView() {
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className={`campus-btn-primary min-h-[40px] sm:min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`campus-btn-primary min-h-[44px] sm:min-h-[42px] px-4 py-2 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
               profile.isAdmin ? 'flex-1 sm:flex-initial' : 'w-full sm:w-auto'
             }`}
           >
@@ -455,7 +455,7 @@ export function OpportunitiesView() {
           <button
             type="button"
             onClick={() => setTrackerTab('browse')}
-            className={`px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[38px] px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
               trackerTab === 'browse'
                 ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -466,7 +466,7 @@ export function OpportunitiesView() {
           <button
             type="button"
             onClick={() => setTrackerTab('tracker')}
-            className={`px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold tabular-nums whitespace-nowrap transition-all cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[38px] px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold tabular-nums whitespace-nowrap transition-all cursor-pointer ${
               trackerTab === 'tracker'
                 ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -483,7 +483,7 @@ export function OpportunitiesView() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search role, org, skills, or location..."
-            className="w-full min-h-[42px] pl-10 pr-3 py-1.5 text-sm sm:text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
+            className="w-full min-h-[44px] sm:min-h-[42px] pl-10 pr-3 py-1.5 text-[16px] sm:text-xs rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522]/90 focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
           />
         </div>
       </div>
@@ -494,7 +494,7 @@ export function OpportunitiesView() {
           <button
             type="button"
             onClick={() => setCategoryFilter('all')}
-            className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               categoryFilter === 'all'
                 ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
                 : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
@@ -507,7 +507,7 @@ export function OpportunitiesView() {
               key={c.value}
               type="button"
               onClick={() => setCategoryFilter(c.value)}
-              className={`min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              className={`min-h-[42px] sm:min-h-[36px] px-3.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 categoryFilter === c.value
                   ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
                   : 'bg-white/90 dark:bg-[#101522] text-slate-600 dark:text-slate-400 border border-slate-900/[0.07] dark:border-white/[0.08] hover:text-[#0F172A] dark:hover:text-white'
@@ -672,7 +672,7 @@ export function OpportunitiesView() {
                           );
                         }
                       }}
-                      className={`min-h-[38px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
                         saved
                           ? 'border-indigo-500/60 text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15'
                           : 'border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5'
@@ -694,7 +694,7 @@ export function OpportunitiesView() {
                           );
                         }
                       }}
-                      className={`min-h-[38px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
                         saved?.status === 'applied' ||
                         saved?.status === 'interviewing' ||
                         saved?.status === 'accepted'
@@ -733,7 +733,7 @@ export function OpportunitiesView() {
                           }
                         }}
                         aria-label="Application status"
-                        className="min-h-[38px] sm:min-h-[36px] px-2.5 py-1 text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#0B0F1A]"
+                        className="min-h-[44px] sm:min-h-[36px] px-2.5 py-1 text-[16px] sm:text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#0B0F1A]"
                       >
                         <option value="saved">Saved</option>
                         <option value="applied">Applied</option>
@@ -748,7 +748,7 @@ export function OpportunitiesView() {
                       href={opp.applyUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+                      className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
                     >
                       <span>{opp.source === 'unstop' ? 'Apply on Unstop' : 'Apply link'}</span>
                       <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -762,115 +762,124 @@ export function OpportunitiesView() {
       )}
 
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          onClick={() => setCreateOpen(false)}
+          className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-lg max-h-[92dvh] overflow-y-auto campus-card rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden campus-card rounded-t-[28px] sm:rounded-3xl animate-sheet-up"
           >
-            <div className="flex items-center justify-between">
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
+            <div className="flex items-center justify-between px-5 sm:px-6 pt-3 pb-3 border-b border-slate-900/[0.06] dark:border-white/[0.07] shrink-0">
               <h3 className="font-display text-lg font-bold text-[#121417] dark:text-white">
                 Share an Opportunity
               </h3>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Close"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {formError && <p className="text-xs text-rose-600 break-words">{formError}</p>}
-            <input
-              required
-              minLength={3}
-              value={form.title}
-              onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              placeholder="Title (e.g. Summer SWE Intern)"
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex-1 overflow-y-auto overscroll-contain-sheet px-5 sm:px-6 py-4 space-y-3.5 min-h-0">
+              {formError && <p className="text-xs text-rose-600 break-words">{formError}</p>}
               <input
                 required
-                minLength={2}
-                value={form.organization}
-                onChange={(e) => setForm((f) => ({ ...f, organization: e.target.value }))}
-                placeholder="Organization / Host"
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                minLength={3}
+                value={form.title}
+                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="Title (e.g. Summer SWE Intern)"
+                className="w-full min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
               />
-              <select
-                value={form.category}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, category: e.target.value as OpportunityCategory }))
-                }
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
-              >
-                {OPPORTUNITY_CATEGORIES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <textarea
-              required
-              minLength={10}
-              rows={3}
-              value={form.description}
-              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="Description, role details, or prizes..."
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  required
+                  minLength={2}
+                  value={form.organization}
+                  onChange={(e) => setForm((f) => ({ ...f, organization: e.target.value }))}
+                  placeholder="Organization / Host"
+                  className="min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                />
+                <select
+                  value={form.category}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, category: e.target.value as OpportunityCategory }))
+                  }
+                  className="min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                >
+                  {OPPORTUNITY_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <textarea
                 required
-                type="date"
-                value={form.deadline}
-                onChange={(e) => setForm((f) => ({ ...f, deadline: e.target.value }))}
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                minLength={10}
+                rows={3}
+                value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder="Description, role details, or prizes..."
+                className="w-full px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
               />
-              <input
-                required
-                value={form.location}
-                onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
-                placeholder="Location (e.g. Boston, MA or Remote)"
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  required
+                  type="date"
+                  value={form.deadline}
+                  onChange={(e) => setForm((f) => ({ ...f, deadline: e.target.value }))}
+                  className="min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                />
+                <input
+                  required
+                  value={form.location}
+                  onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
+                  placeholder="Location (e.g. Boston, MA or Remote)"
+                  className="min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  value={form.eligibility}
+                  onChange={(e) => setForm((f) => ({ ...f, eligibility: e.target.value }))}
+                  placeholder="Eligibility (optional)"
+                  className="min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                />
+                <input
+                  type="url"
+                  value={form.applyUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, applyUrl: e.target.value }))}
+                  placeholder="Application URL (https://...)"
+                  className="min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                />
+              </div>
+              <label className="min-h-[44px] flex items-center gap-2.5 text-xs font-medium cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={form.isRemote}
+                  onChange={(e) => setForm((f) => ({ ...f, isRemote: e.target.checked }))}
+                  className="w-5 h-5 sm:w-4 sm:h-4 accent-[#2553FF]"
+                />
+                <span>Remote-friendly</span>
+              </label>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                value={form.eligibility}
-                onChange={(e) => setForm((f) => ({ ...f, eligibility: e.target.value }))}
-                placeholder="Eligibility (optional)"
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
-              />
-              <input
-                type="url"
-                value={form.applyUrl}
-                onChange={(e) => setForm((f) => ({ ...f, applyUrl: e.target.value }))}
-                placeholder="Application URL (https://...)"
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
-              />
-            </div>
-            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-              <input
-                type="checkbox"
-                checked={form.isRemote}
-                onChange={(e) => setForm((f) => ({ ...f, isRemote: e.target.checked }))}
-              />
-              <span>Remote-friendly</span>
-            </label>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 px-5 sm:px-6 pt-3 pb-sheet-safe sm:pb-4 border-t border-slate-900/[0.06] dark:border-white/[0.07] shrink-0">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creating}
-                className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50 cursor-pointer"
+                className="min-h-[44px] campus-btn-primary px-5 py-2 text-xs font-semibold rounded-xl disabled:opacity-50 cursor-pointer"
               >
                 {creating ? 'Publishing...' : 'Publish'}
               </button>

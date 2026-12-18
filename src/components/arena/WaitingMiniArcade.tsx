@@ -18,7 +18,7 @@ function makeOrb(id: number): OrbTarget {
     id,
     x: 12 + Math.floor(Math.random() * 76),
     y: 16 + Math.floor(Math.random() * 68),
-    size: 38 + Math.floor(Math.random() * 14),
+    size: 44 + Math.floor(Math.random() * 12),
     hue: ORB_COLORS[id % ORB_COLORS.length],
   };
 }
@@ -48,7 +48,7 @@ export function WaitingMiniArcade() {
 
   return (
     <div className="rounded-2xl border border-indigo-500/20 bg-[#F5F7FC] dark:bg-[#0C111E] p-3 sm:p-4 space-y-2.5 text-left">
-      <div className="flex items-center justify-between gap-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-bold text-[#0F172A] dark:text-white inline-flex items-center gap-1.5">
           <Target className="w-3.5 h-3.5 text-[#FF5C35]" />
           Warm-Up Target Practice While You Wait

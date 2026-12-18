@@ -399,7 +399,7 @@ export function HotTakesDeck({
 
       {/* Category & Opinion Trend Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {(['All', ...CATEGORIES] as const).map((cat) => (
             <button
               key={cat}
@@ -408,7 +408,7 @@ export function HotTakesDeck({
                 setCategoryFilter(cat);
                 setCursor(0);
               }}
-              className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[44px] sm:min-h-[40px] px-3 rounded-xl text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
                 categoryFilter === cat
                   ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A]'
                   : 'bg-white/80 dark:bg-[#171E30] border border-slate-900/[0.07] dark:border-white/[0.08] text-slate-600 dark:text-slate-300'
@@ -434,7 +434,7 @@ export function HotTakesDeck({
                 setTrendMode(item.id);
                 setCursor(0);
               }}
-              className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+              className={`min-h-[42px] sm:min-h-[36px] px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                 trendMode === item.id
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-500 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -466,7 +466,7 @@ export function HotTakesDeck({
             onChange={(e) => setDraftPrompt(e.target.value.slice(0, 180))}
             rows={3}
             placeholder="Drop an unpopular opinion about lectures, dining hall coffee, internships, or finals..."
-            className="w-full rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 py-2.5 text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+            className="w-full rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3.5 py-2.5 text-[16px] sm:text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -476,7 +476,7 @@ export function HotTakesDeck({
                   key={cat}
                   type="button"
                   onClick={() => setDraftCategory(cat)}
-                  className={`min-h-[34px] px-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-[40px] sm:min-h-[34px] px-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                     draftCategory === cat
                       ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A]'
                       : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
@@ -487,14 +487,14 @@ export function HotTakesDeck({
               ))}
             </div>
 
-            <div className="flex items-center gap-3 ml-auto">
+            <div className="flex flex-wrap items-center gap-3 ml-auto">
               {profile && (
-                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                <label className="min-h-[44px] inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={alsoPostToFeed}
                     onChange={(e) => setAlsoPostToFeed(e.target.checked)}
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    className="w-5 h-5 sm:w-4 sm:h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                   />
                   <span>Also poll Feed</span>
                 </label>
@@ -502,7 +502,7 @@ export function HotTakesDeck({
               <button
                 type="submit"
                 disabled={draftPrompt.trim().length < 10 || submittingTake}
-                className="min-h-[42px] px-4 rounded-xl campus-btn-warm text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[42px] px-4 rounded-xl campus-btn-warm text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{submittingTake ? 'Dropping...' : 'Drop Live'}</span>
@@ -642,7 +642,7 @@ export function HotTakesDeck({
           <button
             type="button"
             onClick={() => setCursor((c) => c + 1)}
-            className="shrink-0 min-h-[36px] px-2 font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 hover:underline cursor-pointer"
+            className="shrink-0 min-h-[44px] sm:min-h-[36px] px-2.5 font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 hover:underline cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Next</span>

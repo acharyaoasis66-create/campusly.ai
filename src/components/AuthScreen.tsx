@@ -220,7 +220,7 @@ export function AuthScreen() {
   // Password recovery completion view when user clicks Supabase reset link
   if (isPasswordRecovery) {
     return (
-      <div className="min-h-screen flex items-center justify-center campus-canvas-bg px-4 py-12">
+      <div className="min-h-[100dvh] pt-safe pb-safe flex items-center justify-center campus-canvas-bg px-4 py-12">
         <div className="max-w-md w-full campus-card rounded-[28px] p-7 sm:p-8 space-y-5">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center">
@@ -312,7 +312,7 @@ export function AuthScreen() {
   // Pending email confirmation view
   if (pendingConfirmationEmail) {
     return (
-      <div className="min-h-screen flex items-center justify-center campus-canvas-bg px-4 py-12">
+      <div className="min-h-[100dvh] pt-safe pb-safe flex items-center justify-center campus-canvas-bg px-4 py-12">
         <div className="max-w-md w-full campus-card rounded-[28px] p-7 sm:p-8 space-y-5">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 flex items-center justify-center">
@@ -424,8 +424,8 @@ export function AuthScreen() {
   // Dedicated Flagship Split-Stage Auth View
   if (screen === 'auth') {
     return (
-      <div className="min-h-screen campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB] flex flex-col">
-        <header className="w-full max-w-[1320px] mx-auto px-5 sm:px-8 lg:px-12 h-16 sm:h-20 flex items-center justify-between gap-6 border-b border-slate-900/[0.07] dark:border-white/[0.08]">
+      <div className="min-h-[100dvh] pt-safe campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB] flex flex-col">
+        <header className="w-full max-w-[1320px] mx-auto px-4 sm:px-8 lg:px-12 h-16 sm:h-20 flex items-center justify-between gap-4 border-b border-slate-900/[0.07] dark:border-white/[0.08]">
           <button
             type="button"
             onClick={() => setScreen('landing')}
@@ -708,7 +708,7 @@ export function AuthScreen() {
                           type="button"
                           onClick={() => setShowPassword((s) => !s)}
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
+                          className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
                         >
                           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -800,10 +800,10 @@ export function AuthScreen() {
 
   // Flagship Consumer-App Landing Page
   return (
-    <div className="min-h-screen campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB] flex flex-col">
+    <div className="min-h-[100dvh] pb-safe campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB] flex flex-col">
       {/* Strict 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/80 dark:bg-[#0B0F1A]/82 backdrop-blur-xl border-b border-slate-900/[0.06] dark:border-white/[0.08]">
-        <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-8 lg:px-12 h-16 sm:h-[74px] flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 pt-safe bg-white/80 dark:bg-[#0B0F1A]/82 backdrop-blur-xl border-b border-slate-900/[0.06] dark:border-white/[0.08]">
+        <div className="w-full max-w-[1320px] mx-auto px-4 sm:px-8 lg:px-12 h-16 sm:h-[74px] flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#commons"
             onClick={(e) => {
@@ -862,7 +862,7 @@ export function AuthScreen() {
             <button
               type="button"
               onClick={() => openAuth('signin')}
-              className="md:hidden min-h-[40px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
+              className="md:hidden min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer"
             >
               Log in
             </button>

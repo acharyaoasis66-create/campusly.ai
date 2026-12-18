@@ -360,8 +360,9 @@ function StoryComposerModal({
       <form
         onSubmit={handlePublish}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/12 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4 max-h-[92dvh] overflow-y-auto animate-sheet-up pb-safe"
+        className="w-full sm:max-w-md bg-white dark:bg-[#121722] border border-slate-900/10 dark:border-white/12 rounded-t-[28px] sm:rounded-3xl shadow-2xl p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
       >
+        <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-lg font-bold text-[#121417] dark:text-white">
@@ -375,7 +376,7 @@ function StoryComposerModal({
             type="button"
             onClick={onClose}
             aria-label="Close story composer"
-            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -446,7 +447,7 @@ function StoryComposerModal({
           <button
             type="button"
             onClick={() => setPrivacy('everyone')}
-            className={`flex-1 min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            className={`flex-1 min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               privacy === 'everyone'
                 ? 'border-[#2553FF] bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF]'
                 : 'border-slate-900/10 dark:border-white/10 text-slate-600 dark:text-slate-300'
@@ -458,7 +459,7 @@ function StoryComposerModal({
           <button
             type="button"
             onClick={() => setPrivacy('followers')}
-            className={`flex-1 min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            className={`flex-1 min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               privacy === 'followers'
                 ? 'border-[#2553FF] bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF]'
                 : 'border-slate-900/10 dark:border-white/10 text-slate-600 dark:text-slate-300'
@@ -971,8 +972,9 @@ function StoryViewerModal({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-h-[62%] bg-white dark:bg-[#121722] text-[#121417] dark:text-white rounded-t-3xl p-4 flex flex-col gap-3 animate-sheet-up"
+              className="w-full max-h-[65%] bg-white dark:bg-[#121722] text-[#121417] dark:text-white rounded-t-[28px] p-4 pb-sheet-safe flex flex-col gap-3 animate-sheet-up overscroll-contain-sheet"
             >
+              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 shrink-0" />
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-sm font-bold">
                   Story viewers ({viewers.length})
@@ -980,7 +982,8 @@ function StoryViewerModal({
                 <button
                   type="button"
                   onClick={() => setViewersOpen(false)}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  aria-label="Close viewers drawer"
+                  className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>

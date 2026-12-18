@@ -1076,7 +1076,7 @@ export function AppShell() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 campus-liquid-bar border-b"
         />
-        <div className="relative z-10 h-[52px] px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="relative z-10 h-[52px] pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
             onClick={() => navigateTo('feed')}
@@ -1307,7 +1307,7 @@ export function AppShell() {
           className={`min-w-0 ${
             isMessagesRoute
               ? 'h-full lg:h-auto lg:col-span-9 xl:col-span-10 py-0 lg:py-4'
-              : 'lg:col-span-9 xl:col-span-7 py-3.5 sm:py-6 pb-[calc(env(safe-area-inset-bottom,0px)+6.25rem)] lg:pb-10'
+              : 'lg:col-span-9 xl:col-span-7 py-3.5 sm:py-6 pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)] lg:pb-10'
           }`}
         >
           <div key={route} className={isMessagesRoute ? 'h-full' : 'campus-view-enter'}>

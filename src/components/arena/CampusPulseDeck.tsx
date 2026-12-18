@@ -326,7 +326,7 @@ export function CampusPulseDeck({
   if (!activeCard) return null;
 
   const wrapperClass = fullscreen
-    ? 'fixed inset-0 z-50 bg-[#070B14] flex flex-col justify-between p-3 sm:p-6'
+    ? 'fixed inset-0 z-50 h-[100dvh] bg-[#070B14] flex flex-col justify-between pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pl-[calc(env(safe-area-inset-left,0px)+0.75rem)] pr-[calc(env(safe-area-inset-right,0px)+0.75rem)] sm:p-6'
     : 'space-y-3.5';
 
   return (
@@ -362,7 +362,7 @@ export function CampusPulseDeck({
             type="button"
             onClick={() => setFullscreen((f) => !f)}
             aria-label={fullscreen ? 'Exit full screen Pulse' : 'Expand full screen Pulse'}
-            className="min-h-[40px] min-w-[40px] rounded-xl campus-glass text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+            className="min-h-[44px] min-w-[44px] rounded-xl campus-glass text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer"
           >
             {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
@@ -376,8 +376,8 @@ export function CampusPulseDeck({
         onWheel={handleWheel}
         className={`relative overflow-hidden rounded-[28px] border border-slate-900/10 dark:border-white/12 shadow-xl ${
           fullscreen
-            ? 'flex-1 my-3 max-w-lg w-full mx-auto flex flex-col justify-center'
-            : 'min-h-[380px] sm:min-h-[430px] flex flex-col justify-center'
+            ? 'flex-1 min-h-0 my-3 max-w-lg w-full mx-auto flex flex-col justify-center'
+            : 'min-h-[360px] sm:min-h-[430px] flex flex-col justify-center'
         } bg-gradient-to-br from-[#0F172A] via-[#131D36] to-[#1A1332] text-white select-none`}
       >
         {/* Subtle Glass Specular Top Highlight */}
@@ -392,7 +392,7 @@ export function CampusPulseDeck({
             type="button"
             onClick={goPrev}
             aria-label="Previous Pulse card"
-            className="w-10 h-10 rounded-2xl bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/18 text-white flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
+            className="w-11 h-11 sm:w-10 sm:h-10 rounded-2xl bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/18 text-white flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
           >
             <ArrowUp className="w-4 h-4" />
           </button>
@@ -403,7 +403,7 @@ export function CampusPulseDeck({
             type="button"
             onClick={goNext}
             aria-label="Next Pulse card"
-            className="w-10 h-10 rounded-2xl bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/18 text-white flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
+            className="w-11 h-11 sm:w-10 sm:h-10 rounded-2xl bg-white/12 hover:bg-white/22 backdrop-blur-md border border-white/18 text-white flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
           >
             <ArrowDown className="w-4 h-4" />
           </button>
@@ -537,7 +537,7 @@ export function CampusPulseDeck({
                       <button
                         type="button"
                         onClick={goNext}
-                        className="w-full min-h-[44px] rounded-2xl bg-white text-[#0F172A] text-xs font-extrabold cursor-pointer"
+                        className="w-full min-h-[46px] sm:min-h-[44px] rounded-2xl bg-white text-[#0F172A] text-xs font-extrabold cursor-pointer"
                       >
                         {picked === question.correctIndex ? 'Correct! +XP · Next Drop ↓' : 'Next Drop ↓'}
                       </button>
@@ -602,7 +602,7 @@ export function CampusPulseDeck({
                         <button
                           type="button"
                           onClick={goNext}
-                          className="w-full min-h-[44px] rounded-2xl bg-white text-[#0F172A] text-xs font-extrabold cursor-pointer"
+                          className="w-full min-h-[46px] sm:min-h-[44px] rounded-2xl bg-white text-[#0F172A] text-xs font-extrabold cursor-pointer"
                         >
                           Next Drop ↓
                         </button>

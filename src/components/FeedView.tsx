@@ -275,7 +275,7 @@ export function FeedView({
           type="button"
           onClick={handleRefresh}
           aria-label="Refresh feed"
-          className="min-h-[40px] min-w-[40px] sm:px-3.5 rounded-2xl campus-glass hover:border-indigo-500/40 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 shrink-0 cursor-pointer"
+          className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:px-3.5 rounded-2xl campus-glass hover:border-indigo-500/40 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 shrink-0 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-indigo-600 dark:text-indigo-400' : ''}`} />
           <span className="hidden sm:inline">Refresh</span>
@@ -329,7 +329,7 @@ export function FeedView({
                 hapticTap('light');
                 setTab(item.id);
               }}
-              className={`relative flex-1 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative flex-1 min-h-[42px] sm:min-h-[38px] px-2 sm:px-3.5 py-1.5 text-xs font-semibold rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? 'text-[#0F172A] dark:text-white font-bold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'

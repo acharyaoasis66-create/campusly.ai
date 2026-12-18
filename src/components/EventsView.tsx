@@ -220,19 +220,25 @@ export function EventsView() {
       )}
 
       {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={() => setCreateOpen(false)}
+          className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-md campus-card rounded-[28px] p-6 space-y-4 my-8"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md campus-card rounded-t-[28px] sm:rounded-[28px] p-5 sm:p-6 pb-sheet-safe sm:pb-6 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
           >
-            <div className="flex items-center justify-between">
+            <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
+            <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-white">
                 Schedule Campus Event
               </h3>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Close modal"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -244,7 +250,7 @@ export function EventsView() {
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
               placeholder="Event title"
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
+              className="w-full min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
             />
             <textarea
               required
@@ -253,7 +259,7 @@ export function EventsView() {
               value={form.description}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               placeholder="Details, agenda, or what to bring..."
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
+              className="w-full px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -263,7 +269,7 @@ export function EventsView() {
                   type="datetime-local"
                   value={form.startsAt}
                   onChange={(e) => setForm((f) => ({ ...f, startsAt: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
                 />
               </div>
               <div>
@@ -271,7 +277,7 @@ export function EventsView() {
                 <select
                   value={form.category}
                   onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
                 >
                   <option>Social & Academic</option>
                   <option>Hackathon & Build</option>
@@ -286,28 +292,29 @@ export function EventsView() {
               value={form.location}
               onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
               placeholder="Location or video call link"
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
+              className="w-full min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-slate-900/[0.09] dark:border-white/[0.1] bg-[#F5F7FB] dark:bg-[#0B0F1A] focus:border-indigo-500 outline-none"
             />
-            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+            <label className="flex items-center gap-2.5 min-h-[44px] sm:min-h-0 text-xs font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.isVirtual}
                 onChange={(e) => setForm((f) => ({ ...f, isVirtual: e.target.checked }))}
+                className="w-4 h-4 rounded"
               />
               <span>Virtual event</span>
             </label>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="px-4 py-2 text-xs font-medium rounded-xl border border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creating}
-                className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50 cursor-pointer"
+                className="campus-btn-primary min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold rounded-xl disabled:opacity-50 cursor-pointer"
               >
                 {creating ? 'Scheduling...' : 'Schedule'}
               </button>

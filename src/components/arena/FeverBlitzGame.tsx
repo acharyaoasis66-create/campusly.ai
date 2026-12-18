@@ -280,13 +280,13 @@ export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverB
         <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums border-y border-slate-900/[0.07] dark:border-white/[0.08] py-3.5">
           <div className="min-w-0">
             <span className="block text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400 truncate">Best Score</span>
-            <span className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-white">
+            <span className="font-display text-sm sm:text-lg font-extrabold text-[#0F172A] dark:text-white">
               {stats.bestBlitzScore.toLocaleString()}
             </span>
           </div>
           <div className="min-w-0">
             <span className="block text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400 truncate">Best Streak</span>
-            <span className="font-display text-base sm:text-lg font-extrabold text-[#FF5C35]">
+            <span className="font-display text-sm sm:text-lg font-extrabold text-[#FF5C35]">
               {stats.bestBlitzStreak}x
             </span>
           </div>
@@ -417,7 +417,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverB
       {/* Active Prompt Card */}
       {currentQuestion && (
         <div className="campus-card rounded-[26px] p-4 sm:p-7 space-y-5">
-          <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1 shrink-0">
                 <Zap className="w-3.5 h-3.5" />

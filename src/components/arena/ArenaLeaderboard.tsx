@@ -81,8 +81,8 @@ export function ArenaLeaderboard({ onOpenProfile, refreshSignal = 0 }: ArenaLead
         </button>
       </div>
 
-      {/* 5-Scope Switcher (visible grid on mobile, inline bar on desktop) */}
-      <div className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-white/80 dark:bg-[#101522] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08]">
+      {/* 5-Scope Switcher (single-row swipe rail on mobile, inline bar on desktop) */}
+      <div className="flex items-center gap-1 p-1 overflow-x-auto no-scrollbar sm:overflow-visible bg-white/80 dark:bg-[#101522] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08]">
         {SCOPES.map(({ id, label, Icon }) => {
           const active = scope === id;
           return (
@@ -93,7 +93,7 @@ export function ArenaLeaderboard({ onOpenProfile, refreshSignal = 0 }: ArenaLead
                 hapticTap('light');
                 setScope(id);
               }}
-              className={`min-h-[42px] px-2 sm:px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center sm:justify-start gap-1.5 sm:flex-1 transition-all cursor-pointer min-w-0 ${
+              className={`min-h-[44px] sm:min-h-[42px] px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center sm:justify-start gap-1.5 shrink-0 sm:flex-1 whitespace-nowrap transition-all cursor-pointer min-w-0 ${
                 active
                   ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -138,7 +138,7 @@ export function ArenaLeaderboard({ onOpenProfile, refreshSignal = 0 }: ArenaLead
                     prev.toLowerCase() === profile.college.toLowerCase() ? '' : profile.college,
                   )
                 }
-                className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-[36px] max-w-full truncate px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                   selectedCollege.toLowerCase() === profile.college.toLowerCase()
                     ? 'bg-indigo-600 text-white border-transparent'
                     : 'border-slate-900/10 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-indigo-500/40'

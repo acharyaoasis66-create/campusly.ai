@@ -429,7 +429,7 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
       </div>
 
       {/* College Tier Progression Strip */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         {MILESTONE_TILES.map((tier) => {
           const unlocked = currentMaxTile >= tier;
           return (

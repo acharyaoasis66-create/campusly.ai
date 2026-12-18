@@ -72,8 +72,9 @@ export function OnboardingModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-lg campus-card rounded-3xl p-6 sm:p-8 space-y-6 my-8">
+    <div className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="w-full sm:max-w-lg campus-card rounded-t-[28px] sm:rounded-3xl p-5 sm:p-8 pb-sheet-safe sm:pb-8 space-y-5 sm:space-y-6 max-h-[92dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up">
+        <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-1.5">
             {[1, 2, 3].map((n) => (
@@ -90,7 +91,7 @@ export function OnboardingModal() {
               <p className="text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF]">
                 Step {step} of 3 · Optional setup
               </p>
-              <h2 className="font-display text-2xl font-bold text-[#121417] dark:text-white mt-1">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#121417] dark:text-white mt-1">
                 {step === 1
                   ? 'Personalize your student card'
                   : step === 2
@@ -102,7 +103,7 @@ export function OnboardingModal() {
               type="button"
               disabled={saving}
               onClick={() => finish(true)}
-              className="text-xs font-semibold text-slate-500 hover:text-[#121417] dark:hover:text-white whitespace-nowrap shrink-0 py-1 px-2"
+              className="min-h-[44px] sm:min-h-[34px] text-xs font-semibold text-slate-500 hover:text-[#121417] dark:hover:text-white whitespace-nowrap shrink-0 px-2.5 rounded-xl cursor-pointer"
             >
               Skip for now
             </button>
@@ -113,7 +114,7 @@ export function OnboardingModal() {
           <div className="space-y-4">
             <div className="flex items-center gap-4">
               <Avatar src={avatarUrl} name={profile.displayName} size="xl" />
-              <div className="flex-1 space-y-2">
+              <div className="flex-1 min-w-0 space-y-2">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Profile Photo (optional)
                 </label>
@@ -123,9 +124,9 @@ export function OnboardingModal() {
                     value={avatarUrl}
                     onChange={(e) => setAvatarUrl(e.target.value)}
                     placeholder="https://..."
-                    className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                    className="flex-1 min-w-0 min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                   />
-                  <label className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
+                  <label className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-1.5 shrink-0">
                     <Upload className="w-3.5 h-3.5" />
                     <span>{uploadingAvatar ? 'Uploading...' : 'Upload'}</span>
                     <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
@@ -144,7 +145,7 @@ export function OnboardingModal() {
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="CS junior building open-source tools, late-night espresso fan, photography club..."
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14] resize-none"
+                className="w-full px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14] resize-none"
               />
             </div>
           </div>
@@ -161,7 +162,7 @@ export function OnboardingModal() {
                 value={college}
                 onChange={(e) => setCollege(e.target.value)}
                 placeholder="e.g. Stanford University"
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
               />
               <datalist id="campusly-colleges">
                 {POPULAR_COLLEGES.map((c) => (
@@ -180,7 +181,7 @@ export function OnboardingModal() {
                   value={department}
                   onChange={(e) => setDepartment(e.target.value)}
                   placeholder="Computer Science"
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                 />
                 <datalist id="campusly-depts">
                   {ACADEMIC_DEPARTMENTS.map((d) => (
@@ -195,7 +196,7 @@ export function OnboardingModal() {
                 <select
                   value={academicYear}
                   onChange={(e) => setAcademicYear(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                  className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
                 >
                   <option value="">Select year</option>
                   {ACADEMIC_YEARS.map((y) => (
@@ -215,7 +216,7 @@ export function OnboardingModal() {
                 value={course}
                 onChange={(e) => setCourse(e.target.value)}
                 placeholder="B.S. Computer Science & HCI"
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+                className="w-full min-h-[44px] px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
               />
             </div>
           </div>
@@ -231,7 +232,7 @@ export function OnboardingModal() {
                     key={item}
                     type="button"
                     onClick={() => toggleInterest(item)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
                       selected
                         ? 'bg-[#2553FF] text-white border-[#2553FF] shadow-xs'
                         : 'bg-[#F8F7F4] dark:bg-[#0A0D13] text-slate-700 dark:text-slate-300 border-slate-900/10 dark:border-white/10 hover:border-[#2553FF]/50'
@@ -257,7 +258,7 @@ export function OnboardingModal() {
             <button
               type="button"
               onClick={() => setStep((s) => s - 1)}
-              className="px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="min-h-[44px] px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               Back
             </button>
@@ -269,7 +270,7 @@ export function OnboardingModal() {
             <button
               type="button"
               onClick={() => setStep((s) => s + 1)}
-              className="px-5 py-2.5 text-sm font-semibold rounded-xl campus-btn-primary"
+              className="min-h-[44px] px-5 py-2.5 text-sm font-semibold rounded-xl campus-btn-primary cursor-pointer"
             >
               Continue
             </button>
@@ -278,7 +279,7 @@ export function OnboardingModal() {
               type="button"
               disabled={saving}
               onClick={() => finish(false)}
-              className="px-5 py-2.5 text-sm font-semibold rounded-xl campus-btn-primary disabled:opacity-60"
+              className="min-h-[44px] px-5 py-2.5 text-sm font-semibold rounded-xl campus-btn-primary disabled:opacity-60 cursor-pointer"
             >
               {saving ? 'Setting up...' : 'Enter Campusly'}
             </button>

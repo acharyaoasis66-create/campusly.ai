@@ -385,7 +385,7 @@ export function SettingsView() {
                 setPwaUpdateMsg('Could not check right now. Try again shortly.');
               }
             }}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#2553FF]/40 transition-colors cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#2553FF]/40 transition-colors cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${checkingPwaUpdate ? 'animate-spin' : ''}`} />
             <span>{checkingPwaUpdate ? 'Checking...' : 'Check for updates'}</span>
@@ -406,7 +406,7 @@ export function SettingsView() {
             type="button"
             disabled={testingPush || !pushDiag?.serverSync.totalDevices}
             onClick={() => void handleSendRealTestPush()}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#2553FF]/40 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#2553FF]/40 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <Send className="w-3.5 h-3.5" />
             <span>{testingPush ? 'Sending...' : 'Send test push'}</span>
@@ -471,7 +471,7 @@ export function SettingsView() {
                     href={typeof window !== 'undefined' ? window.location.href : '/'}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <span>Open full tab</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -480,7 +480,7 @@ export function SettingsView() {
                   <button
                     type="button"
                     onClick={() => void handleRecheckPermission()}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Re-check</span>
@@ -502,7 +502,7 @@ export function SettingsView() {
               type="button"
               disabled={busyPush || embedded || Boolean(pushDiag?.iosNeedsHomeScreen) || notifPermission === 'unsupported'}
               onClick={() => void handleEnablePush(Boolean(pushDiag?.hasLocalSubscription && !pushDiag?.applicationServerKeyMatches))}
-              className="min-h-[40px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <BellRing className="w-3.5 h-3.5" />
               <span>
@@ -518,7 +518,7 @@ export function SettingsView() {
               type="button"
               disabled={busyPush}
               onClick={() => void handleEnablePush(true)}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${busyPush ? 'animate-spin' : ''}`} />
               <span>Refresh subscription</span>
@@ -530,14 +530,14 @@ export function SettingsView() {
               type="button"
               disabled={busyPush}
               onClick={() => void handleDisablePush()}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-rose-500/[0.06] transition-colors cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-rose-500/[0.06] transition-colors cursor-pointer disabled:opacity-50"
             >
               <span>Disable on this device</span>
             </button>
           )}
         </div>
 
-        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
+        <label className="min-h-[48px] flex items-center justify-between gap-4 py-1.5 cursor-pointer">
           <div>
             <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
               In-app live banners
@@ -550,11 +550,11 @@ export function SettingsView() {
             type="checkbox"
             checked={notifPrefs.inAppBanners}
             onChange={(e) => updateDeviceNotifPref({ inAppBanners: e.target.checked })}
-            className="w-4 h-4 accent-[#2553FF]"
+            className="w-5 h-5 sm:w-4 sm:h-4 accent-[#2553FF] shrink-0"
           />
         </label>
 
-        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
+        <label className="min-h-[48px] flex items-center justify-between gap-4 py-1.5 cursor-pointer">
           <div>
             <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
               Alert chime sound
@@ -567,12 +567,12 @@ export function SettingsView() {
             type="checkbox"
             checked={notifPrefs.soundEnabled}
             onChange={(e) => updateDeviceNotifPref({ soundEnabled: e.target.checked })}
-            className="w-4 h-4 accent-[#2553FF]"
+            className="w-5 h-5 sm:w-4 sm:h-4 accent-[#2553FF] shrink-0"
           />
         </label>
 
         <div className="pt-2 border-t border-[#ECEAE3] dark:border-[#1E2433] grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5 cursor-pointer">
+          <label className="min-h-[48px] flex items-center justify-between gap-3 rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5 cursor-pointer">
             <span className="text-xs font-semibold text-[#121417] dark:text-slate-100">
               Direct messages
             </span>
@@ -580,10 +580,10 @@ export function SettingsView() {
               type="checkbox"
               checked={notifPrefs.notifyMessages}
               onChange={(e) => updateDeviceNotifPref({ notifyMessages: e.target.checked })}
-              className="w-4 h-4 accent-[#2553FF]"
+              className="w-5 h-5 sm:w-4 sm:h-4 accent-[#2553FF] shrink-0"
             />
           </label>
-          <label className="flex items-center justify-between gap-3 rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5 cursor-pointer">
+          <label className="min-h-[48px] flex items-center justify-between gap-3 rounded-2xl bg-[#F7F6F2] dark:bg-[#0D111A] border border-[#ECEAE3] dark:border-[#1E2433] px-3.5 py-2.5 cursor-pointer">
             <span className="text-xs font-semibold text-[#121417] dark:text-slate-100">
               Follows, stories, quests & replies
             </span>
@@ -591,7 +591,7 @@ export function SettingsView() {
               type="checkbox"
               checked={notifPrefs.notifySocial}
               onChange={(e) => updateDeviceNotifPref({ notifySocial: e.target.checked })}
-              className="w-4 h-4 accent-[#2553FF]"
+              className="w-5 h-5 sm:w-4 sm:h-4 accent-[#2553FF] shrink-0"
             />
           </label>
         </div>
@@ -639,7 +639,7 @@ export function SettingsView() {
           </div>
         </div>
 
-        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
+        <label className="min-h-[48px] flex items-center justify-between gap-4 py-1.5 cursor-pointer">
           <div>
             <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
               Private student profile
@@ -652,11 +652,11 @@ export function SettingsView() {
             type="checkbox"
             checked={profile.isPrivate}
             onChange={(e) => updateOwnProfile({ isPrivate: e.target.checked })}
-            className="w-4 h-4"
+            className="w-5 h-5 sm:w-4 sm:h-4 accent-[#2553FF] shrink-0"
           />
         </label>
 
-        <label className="flex items-center justify-between gap-4 py-1 cursor-pointer">
+        <label className="min-h-[48px] flex items-center justify-between gap-4 py-1.5 cursor-pointer">
           <div>
             <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
               Email digest & deadline notifications
@@ -671,11 +671,11 @@ export function SettingsView() {
             onChange={(e) =>
               updatePrivateSettings({ emailNotifications: e.target.checked })
             }
-            className="w-4 h-4"
+            className="w-5 h-5 sm:w-4 sm:h-4 accent-[#2553FF] shrink-0"
           />
         </label>
 
-        <div className="flex items-center justify-between gap-4 py-1">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 py-1">
           <div>
             <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
               Direct message privacy
@@ -689,7 +689,7 @@ export function SettingsView() {
                 dmPrivacy: e.target.value as 'everyone' | 'following',
               })
             }
-            className="px-3 py-1.5 text-xs rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-[16px] sm:text-xs rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
           >
             <option value="everyone">All students</option>
             <option value="following">People I follow</option>
@@ -711,14 +711,14 @@ export function SettingsView() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="New password (8+ chars)"
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                className="min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
               />
               <input
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Confirm new password"
-                className="px-3.5 py-2.5 text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
+                className="min-h-[44px] px-3.5 py-2.5 text-[16px] sm:text-sm rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] bg-[#F7F6F2] dark:bg-[#0D111A] focus:border-[#2553FF] outline-none"
               />
             </div>
             {pwMsg && (
@@ -732,7 +732,7 @@ export function SettingsView() {
             )}
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
             >
               Update password
             </button>
@@ -752,7 +752,7 @@ export function SettingsView() {
           <button
             type="button"
             onClick={logout}
-            className="min-h-[40px] px-4 py-2 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+            className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
             <span>Sign out</span>
@@ -764,7 +764,7 @@ export function SettingsView() {
             <button
               type="button"
               onClick={() => setDeleteConfirm(true)}
-              className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Delete Campusly account</span>
@@ -776,11 +776,11 @@ export function SettingsView() {
                 This permanently removes your profile, settings, and username reservation.
               </p>
               {deleteError && <p className="text-xs text-rose-600">{deleteError}</p>}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setDeleteConfirm(false)}
-                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131822] cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131822] cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -797,7 +797,7 @@ export function SettingsView() {
                       );
                     }
                   }}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white cursor-pointer"
                 >
                   Confirm permanent deletion
                 </button>

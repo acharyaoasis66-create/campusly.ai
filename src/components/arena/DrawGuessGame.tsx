@@ -1004,7 +1004,7 @@ export function DrawGuessGame({
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 6))}
             placeholder="Join friend draw room (e.g. D4R9)"
-            className="flex-1 min-h-[46px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-4 text-sm font-mono uppercase tracking-widest text-[#0F172A] dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+            className="flex-1 min-h-[46px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-4 text-[16px] sm:text-sm font-mono uppercase tracking-widest text-[#0F172A] dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
           />
           <button
             type="submit"
@@ -1041,7 +1041,7 @@ export function DrawGuessGame({
                   <button
                     type="button"
                     onClick={() => setInviteOpen(true)}
-                    className="min-h-[42px] px-3.5 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <UserPlus className="w-4 h-4" />
                     Invite Friend
@@ -1055,7 +1055,7 @@ export function DrawGuessGame({
                         window.setTimeout(() => setCopiedCode(false), 1600);
                       } catch {}
                     }}
-                    className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
                     {copiedCode ? 'Copied' : 'Copy Code'}
@@ -1065,7 +1065,7 @@ export function DrawGuessGame({
               <button
                 type="button"
                 onClick={startAiGame}
-                className="min-h-[42px] px-3.5 rounded-xl campus-btn-warm text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl campus-btn-warm text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-4 h-4" />
                 Play Sketch Bot AI
@@ -1076,7 +1076,7 @@ export function DrawGuessGame({
                   leaveAll();
                   setMode('lobby');
                 }}
-                className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-slate-500 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-slate-500 cursor-pointer"
               >
                 Cancel
               </button>
@@ -1137,21 +1137,23 @@ export function DrawGuessGame({
 
   return (
     <div className="space-y-3.5">
-      <div className="campus-card rounded-2xl px-4 py-2.5 flex items-center justify-between gap-2 text-xs tabular-nums">
-        <span className="font-bold text-[#0F172A] dark:text-white truncate">
+      <div className="campus-card rounded-2xl px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+        <span className="font-bold text-[#0F172A] dark:text-white truncate min-w-0 max-w-full">
           {isDrawer
             ? `Draw: ${secretWord}`
             : `Guess ${opponentName}'s sketch (${secretWord.length} letters)`}
         </span>
-        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
-          R{round}/4 · {timeLeft}s
-        </span>
-        <span className="font-bold text-[#FF5C35] shrink-0">
-          {myScore}–{oppScore}
-        </span>
+        <div className="flex items-center gap-2.5 ml-auto shrink-0">
+          <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+            R{round}/4 · {timeLeft}s
+          </span>
+          <span className="font-bold text-[#FF5C35]">
+            {myScore}–{oppScore}
+          </span>
+        </div>
       </div>
 
-      <div className="campus-card rounded-[26px] p-3.5 sm:p-4 space-y-3">
+      <div className="campus-card rounded-[26px] p-3 sm:p-4 space-y-3">
         <canvas
           ref={canvasRef}
           width={640}
@@ -1160,14 +1162,14 @@ export function DrawGuessGame({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className={`w-full aspect-[16/10] rounded-2xl bg-white border border-slate-900/10 touch-none ${
+          className={`w-full aspect-[4/3] sm:aspect-[16/10] rounded-2xl bg-white border border-slate-900/10 touch-none ${
             isDrawer ? 'cursor-crosshair' : 'cursor-default'
           }`}
         />
 
         {isDrawer ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               {INK_COLORS.map((hex) => (
                 <button
                   key={hex}
@@ -1175,8 +1177,8 @@ export function DrawGuessGame({
                   onClick={() => setBrushColor(hex)}
                   aria-label={`Color ${hex}`}
                   style={{ backgroundColor: hex }}
-                  className={`w-8 h-8 rounded-full transition-transform cursor-pointer ${
-                    brushColor === hex ? 'scale-115 ring-2 ring-offset-2 ring-indigo-500' : ''
+                  className={`w-10 h-10 sm:w-8 sm:h-8 rounded-full transition-transform cursor-pointer ${
+                    brushColor === hex ? 'scale-110 ring-2 ring-offset-2 ring-indigo-500' : ''
                   }`}
                 />
               ))}
@@ -1190,7 +1192,7 @@ export function DrawGuessGame({
                     void channelRef.current.send({ type: 'broadcast', event: 'clear_canvas', payload: { uid } });
                   }
                 }}
-                className="min-h-[38px] px-3 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Eraser className="w-3.5 h-3.5" />
                 Clear
@@ -1204,7 +1206,7 @@ export function DrawGuessGame({
                       advanceRound(myScoreRef.current, oppScoreRef.current);
                     }
                   }}
-                  className="min-h-[38px] px-3 rounded-xl border border-indigo-500/25 text-indigo-600 dark:text-indigo-400 text-xs font-bold cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border border-indigo-500/25 text-indigo-600 dark:text-indigo-400 text-xs font-bold cursor-pointer"
                 >
                   Skip Prompt
                 </button>
@@ -1220,12 +1222,12 @@ export function DrawGuessGame({
               autoFocus
               onChange={(e) => setGuessInput(e.target.value)}
               placeholder={`Type your guess (${secretWord.length} letters)...`}
-              className="flex-1 min-h-[44px] px-3.5 rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] text-xs font-semibold text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+              className="flex-1 min-w-0 min-h-[46px] sm:min-h-[44px] px-3.5 rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] text-[16px] sm:text-xs font-semibold text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
             />
             <button
               type="submit"
               disabled={!guessInput.trim()}
-              className="min-h-[44px] px-4 rounded-2xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+              className="min-h-[46px] sm:min-h-[44px] px-4 rounded-2xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
               Guess

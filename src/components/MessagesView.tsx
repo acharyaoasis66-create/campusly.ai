@@ -1526,7 +1526,7 @@ export function MessagesView({
                     onSelectConversation(null);
                   }}
                   aria-label="Back to inbox"
-                  className="md:hidden min-h-[42px] min-w-[42px] rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all cursor-pointer shrink-0"
+                  className="md:hidden min-h-[44px] min-w-[44px] -ml-1 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all cursor-pointer shrink-0"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
@@ -1605,7 +1605,7 @@ export function MessagesView({
                       }}
                       title="Share group invite link"
                       aria-label="Share group invite link"
-                      className="min-h-[38px] min-w-[38px] px-3 rounded-full flex items-center justify-center gap-1.5 bg-[#1A63F5]/10 dark:bg-blue-500/15 hover:bg-[#1A63F5]/18 dark:hover:bg-blue-500/25 text-[#1A63F5] dark:text-blue-400 transition-all active:scale-95 cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] sm:px-3 rounded-full flex items-center justify-center gap-1.5 bg-[#1A63F5]/10 dark:bg-blue-500/15 hover:bg-[#1A63F5]/18 dark:hover:bg-blue-500/25 text-[#1A63F5] dark:text-blue-400 transition-all active:scale-95 cursor-pointer"
                     >
                       <Link2 className="w-4 h-4" />
                       <span className="hidden sm:inline text-xs font-semibold">Invite</span>
@@ -1618,7 +1618,7 @@ export function MessagesView({
                       }}
                       title="View group members & settings"
                       aria-label="Group members and info"
-                      className="min-h-[38px] min-w-[38px] px-3 rounded-full flex items-center justify-center gap-1.5 bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-900 dark:text-white transition-all active:scale-95 cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] sm:px-3 rounded-full flex items-center justify-center gap-1.5 bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-900 dark:text-white transition-all active:scale-95 cursor-pointer"
                     >
                       <Users className="w-4 h-4 text-[#FF5A36]" />
                       <span className="hidden sm:inline text-xs font-semibold">Members</span>
@@ -1637,7 +1637,7 @@ export function MessagesView({
                         hapticTap('light');
                         setMinimized(false);
                       }}
-                      className="min-h-[38px] px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[38px] px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
                     >
                       <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                       {activeCall.mode === 'video' ? (
@@ -1664,7 +1664,7 @@ export function MessagesView({
                         }}
                         title={activeCall ? 'Call already in progress' : 'Start free audio call'}
                         aria-label={`Audio call ${peerProfile?.displayName || 'student'}`}
-                        className="w-10 h-10 sm:w-auto sm:px-3.5 rounded-full flex items-center justify-center gap-1.5 bg-[#1A63F5]/10 hover:bg-[#1A63F5]/18 text-[#1A63F5] dark:text-blue-400 disabled:opacity-40 transition-all active:scale-95 cursor-pointer"
+                        className="w-11 h-11 sm:w-auto sm:h-10 sm:px-3.5 rounded-full flex items-center justify-center gap-1.5 bg-[#1A63F5]/10 hover:bg-[#1A63F5]/18 text-[#1A63F5] dark:text-blue-400 disabled:opacity-40 transition-all active:scale-95 cursor-pointer"
                       >
                         <Phone className="w-4 h-4" />
                         <span className="hidden xl:inline text-xs font-semibold">Call</span>
@@ -1684,7 +1684,7 @@ export function MessagesView({
                         }}
                         title={activeCall ? 'Call already in progress' : 'Start free video call'}
                         aria-label={`Video call ${peerProfile?.displayName || 'student'}`}
-                        className="w-10 h-10 sm:w-auto sm:px-3.5 rounded-full flex items-center justify-center gap-1.5 bg-[#FF5A36]/12 hover:bg-[#FF5A36]/20 text-[#E54522] dark:text-[#FF8566] disabled:opacity-40 transition-all active:scale-95 cursor-pointer"
+                        className="w-11 h-11 sm:w-auto sm:h-10 sm:px-3.5 rounded-full flex items-center justify-center gap-1.5 bg-[#FF5A36]/12 hover:bg-[#FF5A36]/20 text-[#E54522] dark:text-[#FF8566] disabled:opacity-40 transition-all active:scale-95 cursor-pointer"
                       >
                         <Video className="w-4 h-4" />
                         <span className="hidden xl:inline text-xs font-semibold">Video</span>
@@ -1725,7 +1725,7 @@ export function MessagesView({
                   type="button"
                   onClick={() => setHeaderMenuOpen((o) => !o)}
                   aria-label="Conversation options"
-                  className="sm:hidden w-10 h-10 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  className="sm:hidden w-11 h-11 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
                 >
                   <MoreHorizontal className="w-5 h-5" />
                 </button>
@@ -2701,7 +2701,7 @@ export function MessagesView({
                     type="button"
                     onClick={() => setReplyTo(null)}
                     aria-label="Cancel reply"
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:bg-white/10 dark:hover:text-white shrink-0 cursor-pointer"
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:bg-white/10 dark:hover:text-white shrink-0 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2732,14 +2732,14 @@ export function MessagesView({
                           if (removed) void cleanupDiscardedMediaUrl(removed);
                         }}
                         aria-label="Remove photo"
-                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center shadow-sm cursor-pointer"
+                        className="absolute -top-2 -right-2 w-7 h-7 sm:w-5 sm:h-5 rounded-full bg-slate-900 text-white flex items-center justify-center shadow-sm cursor-pointer"
                       >
-                        <X className="w-3 h-3" />
+                        <X className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                       </button>
                     </div>
                   )}
                   {pendingFile && (
-                    <div className="inline-flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-100 dark:bg-white/[0.07] border border-slate-900/8 dark:border-white/10 text-xs">
+                    <div className="inline-flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-2xl bg-slate-100 dark:bg-white/[0.07] border border-slate-900/8 dark:border-white/10 text-xs">
                       <FileText className="w-4 h-4 text-[#1A63F5] shrink-0" />
                       <span className="max-w-[160px] truncate font-medium">
                         {pendingFile.name}
@@ -2755,9 +2755,9 @@ export function MessagesView({
                           if (removed) void cleanupDiscardedMediaUrl(removed);
                         }}
                         aria-label="Remove file"
-                        className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                        className="min-w-[32px] min-h-[32px] rounded-full flex items-center justify-center text-slate-400 hover:text-rose-500 cursor-pointer"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </button>
                     </div>
                   )}
@@ -2796,7 +2796,7 @@ export function MessagesView({
                       setEmojiOpen((o) => !o);
                     }}
                     aria-label="Toggle emoji picker"
-                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                    className={`w-10 h-10 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                       emojiOpen
                         ? 'bg-[#1A63F5]/12 text-[#1A63F5] dark:text-blue-400'
                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
@@ -2832,14 +2832,14 @@ export function MessagesView({
                         ? 'Message the group...'
                         : 'Message...'
                     }
-                    className="w-full min-h-[36px] max-h-[116px] py-2 px-1 text-[16px] sm:text-sm bg-transparent text-slate-950 dark:text-white placeholder:text-slate-400 resize-none focus:outline-none leading-snug"
+                    className="w-full min-h-[40px] sm:min-h-[36px] max-h-[116px] py-2 px-1 text-[16px] sm:text-sm bg-transparent text-slate-950 dark:text-white placeholder:text-slate-400 resize-none focus:outline-none leading-snug"
                   />
 
                   <div className="flex items-center shrink-0">
                     <label
                       aria-label="Upload photo"
                       title="Send photo"
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                      className="w-10 h-10 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                     >
                       <ImageIcon className="w-5 h-5" />
                       <input
@@ -2858,7 +2858,7 @@ export function MessagesView({
                     <label
                       aria-label="Attach file"
                       title="Attach file (PDF, notes, zip)"
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                      className="w-10 h-10 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                     >
                       <Paperclip className="w-[18px] h-[18px]" />
                       <input
@@ -2927,16 +2927,18 @@ export function MessagesView({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md bg-white dark:bg-[#111827] border border-slate-900/10 dark:border-white/12 rounded-t-[30px] sm:rounded-[30px] p-5 space-y-4 max-h-[82dvh] flex flex-col animate-sheet-up pb-safe"
+              className="w-full sm:max-w-md bg-white dark:bg-[#111827] border border-slate-900/10 dark:border-white/12 rounded-t-[28px] sm:rounded-[30px] p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[88dvh] flex flex-col overscroll-contain-sheet animate-sheet-up"
             >
-              <div className="flex items-center justify-between">
+              <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1 shrink-0" />
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-base font-bold text-slate-950 dark:text-white">
                   New direct message
                 </h3>
                 <button
                   type="button"
                   onClick={() => setNewChatOpen(false)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  aria-label="Close new message dialog"
+                  className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2969,8 +2971,7 @@ export function MessagesView({
                 value={directoryFilter}
                 onChange={(e) => setDirectoryFilter(e.target.value)}
                 placeholder="Find a student by name or @handle..."
-                autoFocus
-                className="w-full min-h-[42px] px-4 py-2 text-[16px] sm:text-sm rounded-full border border-slate-900/10 dark:border-white/12 bg-slate-100/80 dark:bg-[#0B101D] text-slate-950 dark:text-white focus:outline-none focus:border-[#1A63F5]"
+                className="w-full min-h-[44px] px-4 py-2 text-[16px] sm:text-sm rounded-full border border-slate-900/10 dark:border-white/12 bg-slate-100/80 dark:bg-[#0B101D] text-slate-950 dark:text-white focus:outline-none focus:border-[#1A63F5]"
               />
               {chatError && <p className="text-xs text-rose-600">{chatError}</p>}
               <div className="flex-1 overflow-y-auto space-y-1 min-h-0">

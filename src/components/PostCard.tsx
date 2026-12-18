@@ -350,7 +350,7 @@ export const PostCard = memo(function PostCard({
             type="button"
             onClick={() => setMenuOpen((o) => !o)}
             aria-label="Post options"
-            className="min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
@@ -412,7 +412,7 @@ export const PostCard = memo(function PostCard({
             onKeyDown={(e) => {
               editPostMention.handleKeyDown(e);
             }}
-            className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
+            className="w-full px-3 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14]"
           />
           <MentionAutocomplete
             range={editPostMention.range}
@@ -427,14 +427,14 @@ export const PostCard = memo(function PostCard({
             <button
               type="button"
               onClick={() => setIsEditingPost(false)}
-              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleSaveEdit}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg campus-btn-primary cursor-pointer"
+              className="min-h-[44px] sm:min-h-[34px] px-4 py-1.5 text-xs font-semibold rounded-xl campus-btn-primary cursor-pointer"
             >
               Save
             </button>
@@ -661,7 +661,7 @@ export const PostCard = memo(function PostCard({
             type="button"
             onClick={() => setPickerOpen((o) => !o)}
             aria-label="Choose reaction"
-            className="sm:hidden min-h-[44px] min-w-[32px] -ml-1 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            className="sm:hidden min-h-[44px] min-w-[38px] -ml-1 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <span className="text-xs leading-none">▾</span>
           </button>
@@ -751,7 +751,7 @@ export const PostCard = memo(function PostCard({
               <select
                 value={reportReason}
                 onChange={(e) => setReportReason(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131822]"
+                className="w-full min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-[16px] sm:text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131822]"
               >
                 <option>Spam or misleading</option>
                 <option>Harassment or hate speech</option>
@@ -762,7 +762,7 @@ export const PostCard = memo(function PostCard({
                 <button
                   type="button"
                   onClick={() => setReportOpen(false)}
-                  className="px-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+                  className="min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -778,7 +778,7 @@ export const PostCard = memo(function PostCard({
                     });
                     setReportDone(true);
                   }}
-                  className="px-3 py-1 text-xs font-semibold rounded-lg bg-rose-600 text-white"
+                  className="min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-rose-600 text-white cursor-pointer"
                 >
                   Submit report
                 </button>

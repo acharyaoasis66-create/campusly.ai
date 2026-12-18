@@ -660,7 +660,7 @@ export function LiveDuelGame({
               value={joinInput}
               onChange={(e) => setJoinInput(e.target.value.toUpperCase().slice(0, 6))}
               placeholder="Enter friend’s room code (e.g. K7Q2)"
-              className="flex-1 min-w-0 min-h-[46px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-4 text-sm font-mono uppercase tracking-widest text-[#0F172A] dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+              className="flex-1 min-w-0 min-h-[46px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-4 text-[16px] sm:text-sm font-mono uppercase tracking-widest text-[#0F172A] dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
             />
             <button
               type="submit"
@@ -840,7 +840,7 @@ export function LiveDuelGame({
   return (
     <div className="space-y-4">
       {/* Live Scoreboard */}
-      <div className="campus-card rounded-2xl px-3.5 sm:px-4 py-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs sm:text-sm tabular-nums">
+      <div className="campus-card rounded-2xl px-3 sm:px-4 py-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs sm:text-sm tabular-nums">
         <span className="font-bold text-[#0F172A] dark:text-white truncate">
           {myName} <span className="text-indigo-600 dark:text-indigo-400">{myScore}</span>
         </span>
@@ -859,11 +859,11 @@ export function LiveDuelGame({
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{opponentName} disconnected or timed out.</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleClaimForfeitAndFinish}
-              className="min-h-[38px] px-3 rounded-xl bg-amber-600 text-white font-bold cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl bg-amber-600 text-white font-bold cursor-pointer"
             >
               Claim Forfeit
             </button>
@@ -874,7 +874,7 @@ export function LiveDuelGame({
                 leaveChannel();
                 setDuelMode('lobby');
               }}
-              className="min-h-[38px] px-3 rounded-xl border border-amber-600/30 font-semibold text-amber-900 dark:text-amber-200 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl border border-amber-600/30 font-semibold text-amber-900 dark:text-amber-200 cursor-pointer"
             >
               Exit Room
             </button>
@@ -901,7 +901,7 @@ export function LiveDuelGame({
         <button
           type="button"
           onClick={handleReflexAction}
-          className={`w-full min-h-[220px] sm:min-h-[260px] rounded-[26px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col items-center justify-center text-center gap-2 transition-colors cursor-pointer select-none ${
+          className={`w-full min-h-[240px] sm:min-h-[260px] rounded-[26px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col items-center justify-center text-center gap-2 transition-colors cursor-pointer select-none ${
             roundPhase === 'arming'
               ? 'bg-[#FFF3EE] dark:bg-[#2A1713] border-2 border-[#FF5C35]/35 text-[#E04322] dark:text-[#FF8566]'
               : roundPhase === 'active'
@@ -972,7 +972,7 @@ export function LiveDuelGame({
                     type="button"
                     disabled={myRoundMs !== null}
                     onClick={() => handleStroopChoice(col.name)}
-                    className="min-h-[58px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#171E30] font-display text-sm font-extrabold flex items-center justify-center gap-2.5 active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
+                    className="min-h-[60px] sm:min-h-[58px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#171E30] font-display text-sm font-extrabold flex items-center justify-center gap-2.5 active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
                   >
                     <span
                       className="w-3.5 h-3.5 rounded-full shrink-0"
