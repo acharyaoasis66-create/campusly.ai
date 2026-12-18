@@ -1,5 +1,5 @@
 import { EMPTY_REACTIONS } from '../lib/constants';
-import { resolveMentionsFromText } from '../lib/mentions';
+import { extractMentionUsernames, resolveMentionsFromText } from '../lib/mentions';
 import { formatSupabaseError, MEDIA_BUCKET, supabase } from '../lib/supabase';
 import type {
   CallSession,
@@ -1197,7 +1197,7 @@ async function recordContentMentions(params: {
   if (!params.mentions.length) return;
   try {
     const rows = params.mentions
-      .filter((m) => m.userId && m.userId !== params.authorId)
+      .filter((m) => m.userId && m.userId !== params.authorId && m.userId !== 'followers' && m.userId !== 'all_followers')
       .map((m) => ({
         id: makeId('mnt'),
         source_type: params.sourceType,
@@ -1290,7 +1290,36 @@ export async function createPost(input: {
 
   if (error) throw new Error(formatSupabaseError(error, 'Unable to publish post.'));
 
-  if (resolvedMentions.length > 0) {
+  const hasFollowersMention =
+    resolvedMentions.some((m) => m.username.toLowerCase() === 'followers') ||
+    extractMentionUsernames(trimmedContent).includes('followers');
+
+  const directMentionUserIds = new Set(
+    resolvedMentions
+      .filter((m) => m.userId !== 'followers' && m.userId !== input.author.uid)
+      .map((m) => m.userId),
+  );
+
+  let followerRecipients: string[] = [];
+  if (hasFollowersMention) {
+    try {
+      const { data: followRows } = await supabase
+        .from('follows')
+        .select('follower_id')
+        .eq('target_id', input.author.uid)
+        .eq('status', 'accepted')
+        .limit(1000);
+      if (followRows) {
+        followerRecipients = followRows
+          .map((r) => String(r.follower_id))
+          .filter((fid) => fid && fid !== input.author.uid && !directMentionUserIds.has(fid));
+      }
+    } catch {
+      // Non-fatal if follows lookup fails
+    }
+  }
+
+  if (resolvedMentions.length > 0 || followerRecipients.length > 0) {
     void recordContentMentions({
       sourceType: 'post',
       sourceId: id,
@@ -1299,10 +1328,12 @@ export async function createPost(input: {
       mentions: resolvedMentions,
     });
     const snippet = trimmedContent.slice(0, 90);
-    await Promise.all(
-      resolvedMentions.map((m) =>
+    const notificationPromises: Promise<void>[] = [];
+
+    for (const uid of directMentionUserIds) {
+      notificationPromises.push(
         createNotification({
-          recipientId: m.userId,
+          recipientId: uid,
           actor: input.author,
           type: 'mention',
           title: `${input.author.displayName} mentioned you in a post`,
@@ -1310,8 +1341,26 @@ export async function createPost(input: {
           targetType: 'post',
           targetId: id,
         }).catch(() => {}),
-      ),
-    );
+      );
+    }
+
+    for (const fid of followerRecipients) {
+      notificationPromises.push(
+        createNotification({
+          recipientId: fid,
+          actor: input.author,
+          type: 'mention',
+          title: `${input.author.displayName} mentioned you in a post`,
+          body: snippet || 'Tagged you in a campus post',
+          targetType: 'post',
+          targetId: id,
+        }).catch(() => {}),
+      );
+    }
+
+    if (notificationPromises.length > 0) {
+      await Promise.all(notificationPromises);
+    }
   }
 
   return mapPost(data);
@@ -1590,10 +1639,38 @@ export async function addComment(input: {
 
   if (error) throw new Error(formatSupabaseError(error, 'Unable to add comment.'));
 
-  const mentionedIds = new Set(resolvedMentions.map((m) => m.userId));
+  const hasFollowersMention =
+    resolvedMentions.some((m) => m.username.toLowerCase() === 'followers') ||
+    extractMentionUsernames(trimmed).includes('followers');
+
+  const mentionedIds = new Set(
+    resolvedMentions
+      .filter((m) => m.userId !== 'followers' && m.userId !== input.actor.uid)
+      .map((m) => m.userId),
+  );
+
+  let followerRecipients: string[] = [];
+  if (hasFollowersMention) {
+    try {
+      const { data: followRows } = await supabase
+        .from('follows')
+        .select('follower_id')
+        .eq('target_id', input.actor.uid)
+        .eq('status', 'accepted')
+        .limit(1000);
+      if (followRows) {
+        followerRecipients = followRows
+          .map((r) => String(r.follower_id))
+          .filter((fid) => fid && fid !== input.actor.uid && !mentionedIds.has(fid));
+      }
+    } catch {
+      // Non-fatal if follows lookup fails
+    }
+  }
+
   const deepTargetId = `${input.post.id}::${id}`;
 
-  if (resolvedMentions.length > 0) {
+  if (resolvedMentions.length > 0 || followerRecipients.length > 0) {
     void recordContentMentions({
       sourceType: 'comment',
       sourceId: id,
@@ -1602,26 +1679,48 @@ export async function addComment(input: {
       mentions: resolvedMentions,
     });
 
-    await Promise.all(
-      resolvedMentions.map((m) =>
+    const mentionTitle = input.parentId
+      ? `${input.actor.displayName} mentioned you in a reply`
+      : `${input.actor.displayName} mentioned you in a comment`;
+    const mentionBody = `"${trimmed.slice(0, 85)}"`;
+
+    const commentMentionPromises: Promise<void>[] = [];
+    for (const uid of mentionedIds) {
+      commentMentionPromises.push(
         createNotification({
-          recipientId: m.userId,
+          recipientId: uid,
           actor: input.actor,
           type: 'mention',
-          title: input.parentId
-            ? `${input.actor.displayName} mentioned you in a reply`
-            : `${input.actor.displayName} mentioned you in a comment`,
-          body: `"${trimmed.slice(0, 85)}"`,
+          title: mentionTitle,
+          body: mentionBody,
           targetType: 'post',
           targetId: deepTargetId,
         }).catch(() => {}),
-      ),
-    );
+      );
+    }
+    for (const fid of followerRecipients) {
+      commentMentionPromises.push(
+        createNotification({
+          recipientId: fid,
+          actor: input.actor,
+          type: 'mention',
+          title: mentionTitle,
+          body: mentionBody,
+          targetType: 'post',
+          targetId: deepTargetId,
+        }).catch(() => {}),
+      );
+    }
+
+    if (commentMentionPromises.length > 0) {
+      await Promise.all(commentMentionPromises);
+    }
   }
 
   // Send standard comment/reply notification unless that recipient already received a mention notification
   const recipientId = input.parentAuthorId || input.post.authorId;
-  if (recipientId && !mentionedIds.has(recipientId)) {
+  const allNotifiedIds = new Set([...mentionedIds, ...followerRecipients]);
+  if (recipientId && !allNotifiedIds.has(recipientId)) {
     await createNotification({
       recipientId,
       actor: input.actor,

@@ -15,6 +15,13 @@ export interface MentionCandidate {
   college?: string;
 }
 
+export const FOLLOWERS_MENTION_HANDLE = 'followers';
+export const FOLLOWERS_MENTION_REF: MentionRef = {
+  userId: 'followers',
+  username: 'followers',
+  displayName: 'Followers',
+};
+
 const USERNAME_RE = /^[a-zA-Z0-9_.]{1,30}$/;
 const MENTION_TOKEN_RE = /(?:^|[\s([{"'])@([a-zA-Z0-9_.]{2,30})(?=$|[\s.,!?;:)\]}"'])/g;
 
@@ -138,9 +145,14 @@ export async function resolveMentionsFromText(
     byHandle.set(m.username.toLowerCase(), m);
   }
 
+  if (handles.includes(FOLLOWERS_MENTION_HANDLE)) {
+    byHandle.set(FOLLOWERS_MENTION_HANDLE, FOLLOWERS_MENTION_REF);
+  }
+
   const missingHandles: string[] = [];
   for (const h of handles) {
     if (byHandle.has(h)) continue;
+    if (h === FOLLOWERS_MENTION_HANDLE) continue;
     if (usernameLookupCache.has(h)) {
       const cached = usernameLookupCache.get(h);
       if (cached) byHandle.set(h, cached);
@@ -185,6 +197,13 @@ export async function resolveMentionsFromText(
   for (const h of handles) {
     const ref = byHandle.get(h);
     if (!ref) continue;
+    if (ref.userId === FOLLOWERS_MENTION_REF.userId) {
+      if (!seenIds.has(ref.userId)) {
+        seenIds.add(ref.userId);
+        deduped.push(ref);
+      }
+      continue;
+    }
     if (excludeUserId && ref.userId === excludeUserId) continue;
     if (seenIds.has(ref.userId)) continue;
     seenIds.add(ref.userId);
@@ -251,6 +270,19 @@ export async function searchMentionableUsers(params: {
 
   const result: MentionCandidate[] = [];
   const seen = new Set<string>();
+
+  // Suggest @followers if query matches or is empty
+  if (!q || FOLLOWERS_MENTION_HANDLE.startsWith(q)) {
+    result.push({
+      uid: 'followers',
+      username: 'followers',
+      displayName: 'All Followers',
+      avatarUrl: '',
+      college: 'Notify everyone following you',
+    });
+    seen.add('followers');
+  }
+
   for (const u of matchesPriority) {
     if (seen.has(u.uid)) continue;
     seen.add(u.uid);

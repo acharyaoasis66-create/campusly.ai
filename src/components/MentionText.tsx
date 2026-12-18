@@ -85,12 +85,15 @@ export function MentionText({
           handleWithAt = handleWithAt.slice(0, -1);
         }
         const username = handleWithAt.slice(1);
+        const isFollowers = username.toLowerCase() === 'followers';
         if (username.length >= 2) {
           out.push({
             kind: 'mention',
             raw: handleWithAt,
             username,
-            mentionRef: mentionMap.get(username.toLowerCase()),
+            mentionRef:
+              mentionMap.get(username.toLowerCase()) ||
+              (isFollowers ? { userId: 'followers', username: 'followers', displayName: 'Followers' } : undefined),
           });
         } else {
           out.push({ kind: 'text', value: handleWithAt });
@@ -133,6 +136,9 @@ export function MentionText({
     mentionRef?: MentionRef,
   ) => {
     e.stopPropagation();
+    if (username.toLowerCase() === 'followers' || mentionRef?.userId === 'followers') {
+      return;
+    }
     if (!onOpenProfile) return;
     if (mentionRef?.userId) {
       onOpenProfile(mentionRef.userId);
