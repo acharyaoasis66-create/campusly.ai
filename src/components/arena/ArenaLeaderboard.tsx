@@ -74,15 +74,15 @@ export function ArenaLeaderboard({ onOpenProfile, refreshSignal = 0 }: ArenaLead
             hapticTap('light');
             void loadBoard();
           }}
-          className="min-h-[40px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#171E30] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 hover:border-indigo-500/40 cursor-pointer"
+          className="min-h-[44px] px-3.5 rounded-xl border border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#171E30] text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 hover:border-indigo-500/40 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-indigo-600 dark:text-indigo-400' : ''}`} />
           <span>Refresh</span>
         </button>
       </div>
 
-      {/* 5-Scope Horizontal Scroll / Grid Switcher */}
-      <div className="flex items-center gap-1.5 p-1 bg-white/80 dark:bg-[#101522] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08] overflow-x-auto no-scrollbar">
+      {/* 5-Scope Switcher (visible grid on mobile, inline bar on desktop) */}
+      <div className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-white/80 dark:bg-[#101522] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08]">
         {SCOPES.map(({ id, label, Icon }) => {
           const active = scope === id;
           return (
@@ -93,14 +93,14 @@ export function ArenaLeaderboard({ onOpenProfile, refreshSignal = 0 }: ArenaLead
                 hapticTap('light');
                 setScope(id);
               }}
-              className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${
+              className={`min-h-[42px] px-2 sm:px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center sm:justify-start gap-1.5 sm:flex-1 transition-all cursor-pointer min-w-0 ${
                 active
                   ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#FF5C35] dark:text-indigo-600' : ''}`} />
-              <span>{label}</span>
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#FF5C35] dark:text-indigo-600' : ''}`} />
+              <span className="truncate">{label}</span>
             </button>
           );
         })}
@@ -260,14 +260,14 @@ export function ArenaLeaderboard({ onOpenProfile, refreshSignal = 0 }: ArenaLead
                 type="button"
                 onClick={() => onOpenProfile?.(entry.userId)}
                 disabled={!onOpenProfile}
-                className={`w-full px-3.5 sm:px-5 py-3.5 flex items-center gap-3 text-left transition-colors ${
+                className={`w-full min-h-[60px] px-3 sm:px-5 py-3 flex items-center gap-2.5 sm:gap-3 text-left transition-colors ${
                   onOpenProfile
                     ? 'hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] cursor-pointer'
                     : ''
                 } ${entry.isSelf ? 'bg-indigo-500/[0.07] dark:bg-indigo-400/[0.12]' : ''}`}
               >
                 <span
-                  className={`w-6 text-center font-display text-sm font-extrabold tabular-nums shrink-0 ${rankHighlight}`}
+                  className={`w-5 sm:w-6 text-center font-display text-sm font-extrabold tabular-nums shrink-0 ${rankHighlight}`}
                 >
                   {rankNum}
                 </span>
@@ -275,7 +275,7 @@ export function ArenaLeaderboard({ onOpenProfile, refreshSignal = 0 }: ArenaLead
                 <Avatar src={entry.avatarUrl} name={entry.displayName} size="sm" />
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
                     <span className="text-sm font-bold text-[#0F172A] dark:text-white truncate">
                       {entry.displayName}
                     </span>

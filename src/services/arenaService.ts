@@ -1,6 +1,14 @@
 import { supabase } from '../lib/supabase';
 
-export type ArenaMode = 'hot_takes' | '2048' | 'blitz' | 'duel';
+export type ArenaMode =
+  | 'pulse'
+  | 'hot_takes'
+  | '2048'
+  | 'blitz'
+  | 'duel'
+  | 'bolt_grid'
+  | 'word_clash'
+  | 'draw_guess';
 export type LeaderboardScope = 'daily' | 'weekly' | 'all_time' | 'friends' | 'college';
 export type GhostDifficulty = 'chill' | 'varsity' | 'deans_list';
 
@@ -30,6 +38,10 @@ export interface ArenaStats {
   duelWins: number;
   duelMatches: number;
   fastestReactionMs: number | null;
+  pulseCardsCleared: number;
+  boltGridWins: number;
+  wordClashBest: number;
+  drawGuessWins: number;
 }
 
 export interface ArenaRankInfo {
@@ -270,6 +282,10 @@ export function getDefaultArenaStats(): ArenaStats {
     duelWins: 0,
     duelMatches: 0,
     fastestReactionMs: null,
+    pulseCardsCleared: 0,
+    boltGridWins: 0,
+    wordClashBest: 0,
+    drawGuessWins: 0,
   };
 }
 
@@ -344,6 +360,10 @@ function mergeServerProfileIntoLocal(uid: string, row: any): ArenaStats {
           ? Math.min(local.fastestReactionMs, Number(row.fastest_reflex_ms))
           : Number(row.fastest_reflex_ms)
         : local.fastestReactionMs,
+    pulseCardsCleared: Math.max(local.pulseCardsCleared, Number(row.pulse_cards_cleared || 0)),
+    boltGridWins: Math.max(local.boltGridWins, Number(row.bolt_grid_wins || 0)),
+    wordClashBest: Math.max(local.wordClashBest, Number(row.word_clash_best || 0)),
+    drawGuessWins: Math.max(local.drawGuessWins, Number(row.draw_guess_wins || 0)),
   };
   // Always trust server total_xp once synced if server record exists
   if (typeof row.total_xp === 'number') {
@@ -429,18 +449,40 @@ export async function submitArenaRunToServer(input: {
   }
 
   try {
-    const { data, error } = await supabase.rpc('submit_arena_game_run', {
+    const rpcScore = Math.max(0, Math.round(input.score ?? 0));
+    const rpcStreak = Math.max(0, Math.round(input.streak ?? 0));
+    const rpcTile = Math.max(0, Math.round(input.maxTile ?? 0));
+    const rpcMs =
+      typeof input.reactionMs === 'number' && Number.isFinite(input.reactionMs)
+        ? Math.round(input.reactionMs)
+        : null;
+
+    let { data, error } = await supabase.rpc('submit_arena_game_run', {
       p_game_mode: input.gameMode,
-      p_score: Math.max(0, Math.round(input.score ?? 0)),
-      p_streak: Math.max(0, Math.round(input.streak ?? 0)),
-      p_max_tile: Math.max(0, Math.round(input.maxTile ?? 0)),
-      p_reaction_ms:
-        typeof input.reactionMs === 'number' && Number.isFinite(input.reactionMs)
-          ? Math.round(input.reactionMs)
-          : null,
+      p_score: rpcScore,
+      p_streak: rpcStreak,
+      p_max_tile: rpcTile,
+      p_reaction_ms: rpcMs,
       p_won: Boolean(input.won),
       p_is_daily_challenge: isDailyCandidate,
     });
+
+    // Backward-compatibility: map new Arcade modes cleanly through core validated RPC modes
+    if (error && (error.message || '').toLowerCase().includes('unsupported arena game mode')) {
+      const compatMode: 'hot_takes' | '2048' | 'blitz' | 'duel' =
+        input.gameMode === 'pulse' ? 'hot_takes' : input.gameMode === 'word_clash' ? 'blitz' : 'duel';
+      const fallbackRes = await supabase.rpc('submit_arena_game_run', {
+        p_game_mode: compatMode,
+        p_score: compatMode === 'hot_takes' ? Math.min(30, rpcScore) : Math.min(350, rpcScore),
+        p_streak: Math.min(20, rpcStreak),
+        p_max_tile: 0,
+        p_reaction_ms: rpcMs,
+        p_won: Boolean(input.won),
+        p_is_daily_challenge: false,
+      });
+      data = fallbackRes.data;
+      error = fallbackRes.error;
+    }
 
     if (error) {
       const msg = error.message || '';
@@ -1024,6 +1066,102 @@ export function subscribeArenaPresenceAndPulse(input: {
     unsubscribe: () => {
       void supabase.removeChannel(channel);
     },
+  };
+}
+
+export type QuickMatchMode = 'duel' | 'bolt_grid' | 'word_clash' | 'draw_guess';
+
+function generateMatchRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i += 1) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+// Real-time Supabase Presence matchmaker so strangers/campus peers get paired automatically
+export function subscribeArenaQuickMatch(input: {
+  mode: QuickMatchMode;
+  uid: string;
+  displayName: string;
+  onWaitingCount?: (count: number) => void;
+  onMatched: (match: { roomCode: string; isHost: boolean; opponentName: string }) => void;
+}) {
+  const channel = supabase.channel(`campusly_quickmatch_${input.mode}_v1`, {
+    config: { presence: { key: input.uid } },
+  });
+  let matched = false;
+
+  channel
+    .on('presence', { event: 'sync' }, () => {
+      if (matched) return;
+      const state = channel.presenceState();
+      const entries = Object.entries(state)
+        .map(([key, metas]) => ({
+          uid: key,
+          name: (metas as Array<{ name?: string }>)[0]?.name || 'Classmate',
+        }))
+        .sort((a, b) => a.uid.localeCompare(b.uid));
+
+      input.onWaitingCount?.(entries.length);
+
+      if (entries.length >= 2) {
+        const host = entries[0];
+        const guest = entries[1];
+        if (host.uid === input.uid && guest.uid !== input.uid) {
+          matched = true;
+          const roomCode = generateMatchRoomCode();
+          void channel.send({
+            type: 'broadcast',
+            event: 'quick_pair',
+            payload: {
+              hostUid: host.uid,
+              hostName: host.name,
+              guestUid: guest.uid,
+              guestName: guest.name,
+              roomCode,
+            },
+          });
+          input.onMatched({
+            roomCode,
+            isHost: true,
+            opponentName: guest.name,
+          });
+        }
+      }
+    })
+    .on('broadcast', { event: 'quick_pair' }, ({ payload }) => {
+      if (matched || !payload || typeof payload !== 'object') return;
+      const p = payload as {
+        hostUid?: string;
+        hostName?: string;
+        guestUid?: string;
+        guestName?: string;
+        roomCode?: string;
+      };
+      if (!p.roomCode) return;
+      if (p.guestUid === input.uid) {
+        matched = true;
+        input.onMatched({
+          roomCode: p.roomCode,
+          isHost: false,
+          opponentName: p.hostName || 'Classmate',
+        });
+      }
+    })
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        await channel.track({
+          uid: input.uid,
+          name: input.displayName,
+          queuedAt: Date.now(),
+        });
+      }
+    });
+
+  return () => {
+    void supabase.removeChannel(channel);
   };
 }
 

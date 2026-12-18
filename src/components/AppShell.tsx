@@ -17,11 +17,13 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Sun,
   User,
   Users,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { AudioCallProvider } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -44,6 +46,7 @@ import {
   subscribeEvents,
   subscribeNotifications,
 } from '../services/campuslyService';
+import type { ArenaMode } from '../services/arenaService';
 import type { AppRoute, CampusEvent, Conversation, NotificationItem } from '../types/campusly';
 import { AudioCallOverlay } from './AudioCallOverlay';
 import { Avatar } from './Avatar';
@@ -180,6 +183,7 @@ export function AppShell() {
   };
 
   const [route, setRoute] = useState<AppRoute>('feed');
+  const [arenaInitialMode, setArenaInitialMode] = useState<ArenaMode | 'leaderboard'>('pulse');
   const [viewedProfileUid, setViewedProfileUid] = useState<string>(profile?.uid || '');
   const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
@@ -447,6 +451,14 @@ export function AppShell() {
       commitNavigation({ route: nextRoute }, options);
     },
     [commitNavigation],
+  );
+
+  const openArena = useCallback(
+    (mode: ArenaMode | 'leaderboard' = 'pulse') => {
+      setArenaInitialMode(mode);
+      navigateTo('arena', { resetScroll: true });
+    },
+    [navigateTo],
   );
 
   const handleSelectConversation = useCallback(
@@ -902,6 +914,7 @@ export function AppShell() {
       label: 'Discover',
       items: [
         { id: 'feed', label: 'Feed', Icon: Home, accentTone: 'indigo' },
+        { id: 'arena', label: 'Campus Arena', Icon: Gamepad2, accentTone: 'coral' },
         { id: 'explore', label: 'Explore', Icon: Compass, accentTone: 'violet' },
         { id: 'messages', label: 'Messages', Icon: MessageSquare, badge: unreadMessagesCount, accentTone: 'indigo' },
         { id: 'notifications', label: 'Alerts', Icon: Bell, badge: unreadNotificationsCount, accentTone: 'coral' },
@@ -910,7 +923,6 @@ export function AppShell() {
     {
       label: 'Campus Life',
       items: [
-        { id: 'arena', label: 'Campus Arena', Icon: Gamepad2, accentTone: 'coral' },
         { id: 'lost_found', label: 'Lost & Found', Icon: PackageSearch, accentTone: 'indigo' },
         { id: 'communities', label: 'Communities', Icon: Users, accentTone: 'violet' },
         { id: 'study', label: 'Study Rooms', Icon: BookOpen, accentTone: 'indigo' },
@@ -930,6 +942,11 @@ export function AppShell() {
 
   const isMessagesRoute = route === 'messages';
   const isMobileChatOpen = isMessagesRoute && Boolean(activeConversationId);
+  const activeMobileTab: 'feed' | 'explore' | 'arena' | 'messages' | 'more' = mobileMoreOpen
+    ? 'more'
+    : route === 'feed' || route === 'explore' || route === 'arena' || route === 'messages'
+      ? route
+      : 'more';
 
   return (
     <AudioCallProvider>
@@ -940,13 +957,13 @@ export function AppShell() {
           : 'min-h-[100dvh]'
       } campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB]`}
     >
-      {/* Compact Native-Feel Mobile Top Bar (hidden on Messages so Chats has one clean full-bleed header) */}
+      {/* Compact Native-Feel Liquid Glass Mobile Top Bar (hidden on Messages so Chats has one clean full-bleed header) */}
       <header
         className={`${
           isMessagesRoute ? 'hidden' : 'lg:hidden'
-        } sticky top-0 z-30 pt-safe bg-white/86 dark:bg-[#0D121E]/88 backdrop-blur-md border-b border-slate-900/[0.06] dark:border-white/[0.07] nav-no-callout`}
+        } sticky top-0 z-30 pt-safe campus-liquid-bar border-b nav-no-callout`}
       >
-        <div className="h-[52px] px-4 flex items-center justify-between gap-4">
+        <div className="h-[52px] px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
             onClick={() => navigateTo('feed')}
@@ -955,7 +972,21 @@ export function AppShell() {
             <BrandMark size="sm" />
           </button>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap('medium');
+                setMobileMoreOpen(false);
+                setQuickComposeOpen(true);
+              }}
+              aria-label="Create new post"
+              className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+            >
+              <span className="w-8 h-8 rounded-xl campus-btn-primary text-white flex items-center justify-center shadow-sm">
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+              </span>
+            </button>
             <button
               type="button"
               onMouseEnter={() => void loadCommandPalette().catch(() => {})}
@@ -965,7 +996,7 @@ export function AppShell() {
                 setCommandOpen(true);
               }}
               aria-label="Quick search and jump"
-              className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
+              className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
             >
               <Search className="w-[19px] h-[19px]" />
             </button>
@@ -974,7 +1005,7 @@ export function AppShell() {
               onTouchStart={() => prefetchRoute('notifications')}
               onClick={() => navigateTo('notifications')}
               aria-label="Notifications"
-              className="relative min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
+              className="relative min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-indigo-500/10 hover:text-indigo-600 dark:hover:text-indigo-300 active:scale-95 transition-all cursor-pointer"
             >
               <Bell className="w-[19px] h-[19px]" />
               {unreadNotificationsCount > 0 && (
@@ -988,7 +1019,7 @@ export function AppShell() {
               onTouchStart={() => prefetchRoute('profile')}
               onClick={() => openProfile(profile.uid)}
               aria-label="Open profile"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
             >
               <Avatar src={profile.avatarUrl} name={profile.displayName} size="xs" className="ring-2 ring-indigo-500/20" />
             </button>
@@ -999,12 +1030,12 @@ export function AppShell() {
       {/* Main Responsive Container */}
       <div
         className={`max-w-[1440px] mx-auto lg:grid lg:grid-cols-12 lg:gap-6 xl:gap-7 ${
-          isMessagesRoute ? 'h-full lg:h-auto px-0 lg:px-6' : 'px-3.5 sm:px-6'
+          isMessagesRoute ? 'h-full lg:h-auto px-0 lg:px-6' : 'px-3 sm:px-6'
         }`}
       >
-        {/* Desktop Floating Frosted App Rail */}
+        {/* Desktop Floating Liquid Glass App Rail */}
         <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col py-4 sticky top-0 h-screen">
-          <div className="campus-glass rounded-[26px] p-3.5 flex flex-col justify-between gap-3 h-full overflow-y-auto no-scrollbar">
+          <div className="campus-liquid-dock rounded-[28px] p-3.5 flex flex-col justify-between gap-3 h-full overflow-y-auto no-scrollbar relative">
             <div className="space-y-4">
               {/* Brand & Theme Switch */}
               <div className="px-1.5 pt-0.5 flex items-center justify-between gap-2">
@@ -1019,7 +1050,7 @@ export function AppShell() {
                   type="button"
                   onClick={handleToggleTheme}
                   aria-label="Toggle light or dark theme"
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white bg-slate-900/[0.04] dark:bg-white/[0.06] hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white bg-white/55 dark:bg-white/[0.08] border border-white/60 dark:border-white/[0.12] hover:scale-105 active:scale-95 transition-all cursor-pointer shadow-xs"
                 >
                   {resolvedTheme === 'dark' ? (
                     <Sun className="w-4 h-4 text-amber-400" />
@@ -1030,16 +1061,17 @@ export function AppShell() {
               </div>
 
               {/* Primary Compose CTA */}
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.97 }}
                 onClick={() => setQuickComposeOpen(true)}
                 className="w-full min-h-[42px] px-4 py-2 rounded-2xl campus-btn-primary text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <PenSquare className="w-4 h-4" />
                 <span>Create post</span>
-              </button>
+              </motion.button>
 
-              {/* Grouped Navigation */}
+              {/* Grouped Liquid Glass Navigation */}
               <nav className="space-y-3.5" aria-label="Primary navigation">
                 {navGroups.map((group) => (
                   <div key={group.label} className="space-y-0.5">
@@ -1051,16 +1083,17 @@ export function AppShell() {
                         route === id && (id !== 'profile' || viewedProfileUid === profile.uid);
                       const activeIconBg =
                         accentTone === 'coral'
-                          ? 'bg-[#FF5C35] text-white shadow-sm shadow-[#FF5C35]/35'
+                          ? 'campus-brand-gradient text-white shadow-sm shadow-[#FF5C35]/35'
                           : accentTone === 'violet'
                             ? 'bg-violet-600 text-white shadow-sm shadow-violet-500/35'
                             : accentTone === 'emerald'
                               ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-500/35'
                               : 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/35';
                       return (
-                        <button
+                        <motion.button
                           key={id}
                           type="button"
+                          whileTap={{ scale: 0.97 }}
                           onMouseEnter={() => prefetchRoute(id)}
                           onFocus={() => prefetchRoute(id)}
                           onClick={() => {
@@ -1070,31 +1103,42 @@ export function AppShell() {
                               commitNavigation({ route: 'communities', selectedCommunityId: null });
                             } else if (id === 'messages') {
                               commitNavigation({ route: 'messages', activeConversationId: null });
+                            } else if (id === 'arena') {
+                              openArena('pulse');
                             } else {
                               navigateTo(id);
                             }
                           }}
-                          className={`group w-full min-h-[38px] px-2 py-1.5 rounded-xl text-[13px] flex items-center justify-between gap-2 transition-all duration-150 whitespace-nowrap cursor-pointer ${
+                          className={`group relative w-full min-h-[40px] px-2 py-1.5 rounded-2xl text-[13px] flex items-center justify-between gap-2 transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                             active
-                              ? 'bg-indigo-500/[0.09] dark:bg-indigo-400/[0.15] text-[#0F172A] dark:text-white font-semibold'
-                              : 'text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-900/[0.045] dark:hover:bg-white/[0.055] hover:text-[#0F172A] dark:hover:text-white'
+                              ? 'text-[#0F172A] dark:text-white font-semibold'
+                              : 'text-slate-600 dark:text-slate-300 font-medium hover:bg-white/45 dark:hover:bg-white/[0.06] hover:text-[#0F172A] dark:hover:text-white'
                           }`}
                         >
-                          <span className="flex items-center gap-2.5 min-w-0">
+                          {active && (
+                            <motion.span
+                              layoutId="desktop-liquid-pill"
+                              transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.85 }}
+                              className="absolute inset-0 rounded-2xl campus-liquid-pill pointer-events-none"
+                            />
+                          )}
+                          <span className="relative z-10 flex items-center gap-2.5 min-w-0">
                             <span
-                              className={`w-7 h-7 rounded-[9px] flex items-center justify-center shrink-0 transition-all duration-150 ${
+                              className={`w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0 transition-all duration-150 ${
                                 active
                                   ? activeIconBg
-                                  : 'bg-slate-900/[0.045] dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 group-hover:text-[#0F172A] dark:group-hover:text-white'
+                                  : id === 'arena'
+                                    ? 'bg-[#FF5C35]/14 text-[#FF5C35] dark:bg-[#FF5C35]/20 dark:text-[#FF7D5D]'
+                                    : 'bg-slate-900/[0.045] dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 group-hover:text-[#0F172A] dark:group-hover:text-white'
                               }`}
                             >
                               <Icon className="w-[15px] h-[15px]" />
                             </span>
                             <span className="truncate">{label}</span>
                           </span>
-                          {badge !== undefined && badge > 0 && (
+                          {badge !== undefined && badge > 0 ? (
                             <span
-                              className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums ${
+                              className={`relative z-10 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums ${
                                 active
                                   ? 'bg-indigo-600 text-white'
                                   : 'bg-[#FF5C35] text-white shadow-xs shadow-[#FF5C35]/30'
@@ -1102,8 +1146,21 @@ export function AppShell() {
                             >
                               {badge}
                             </span>
+                          ) : (
+                            id === 'arena' && (
+                              <span
+                                className={`relative z-10 inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-lg ${
+                                  active
+                                    ? 'text-[#FF5C35] dark:text-[#FF8566]'
+                                    : 'text-[#FF5C35]/85 dark:text-[#FF7D5D]/90'
+                                }`}
+                              >
+                                <Sparkles className="w-2.5 h-2.5" />
+                                <span>Live</span>
+                              </span>
+                            )
                           )}
-                        </button>
+                        </motion.button>
                       );
                     })}
                   </div>
@@ -1111,12 +1168,12 @@ export function AppShell() {
               </nav>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
+            <div className="space-y-2 pt-2 border-t border-slate-900/[0.06] dark:border-white/[0.08]">
               <PWAInstallButton variant="rail" />
               <button
                 type="button"
                 onClick={() => openProfile(profile.uid)}
-                className="w-full p-2 rounded-2xl bg-slate-900/[0.035] dark:bg-white/[0.045] hover:bg-indigo-500/[0.08] dark:hover:bg-indigo-400/[0.12] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                className="w-full p-2 rounded-2xl bg-white/50 dark:bg-white/[0.05] border border-white/60 dark:border-white/[0.08] hover:border-indigo-500/35 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
               >
                 <Avatar src={profile.avatarUrl} name={profile.displayName} size="sm" />
                 <div className="min-w-0 flex-1">
@@ -1137,7 +1194,7 @@ export function AppShell() {
           className={`min-w-0 ${
             isMessagesRoute
               ? 'h-full lg:h-auto lg:col-span-9 xl:col-span-10 py-0 lg:py-4'
-              : 'lg:col-span-9 xl:col-span-7 py-4 sm:py-6 pb-24 lg:pb-10'
+              : 'lg:col-span-9 xl:col-span-7 py-3.5 sm:py-6 pb-[calc(env(safe-area-inset-bottom,0px)+6.25rem)] lg:pb-10'
           }`}
         >
           <div key={route} className={isMessagesRoute ? 'h-full' : 'campus-view-enter'}>
@@ -1147,7 +1204,7 @@ export function AppShell() {
                   onOpenProfile={openProfile}
                   onOpenCommunity={openCommunity}
                   onOpenConversation={openChat}
-                  onOpenArena={() => navigateTo('arena')}
+                  onOpenArena={openArena}
                   initialStoryId={activeStoryId}
                   onInitialStoryHandled={() => setActiveStoryId(null)}
                   highlightedPostId={highlightedPostId}
@@ -1158,7 +1215,9 @@ export function AppShell() {
                   }}
                 />
               )}
-              {route === 'arena' && <ArenaView onOpenProfile={openProfile} />}
+              {route === 'arena' && (
+                <ArenaView initialMode={arenaInitialMode} onOpenProfile={openProfile} />
+              )}
               {route === 'lost_found' && (
                 <LostFoundView
                   initialListingId={pendingLostFoundId}
@@ -1450,201 +1509,253 @@ export function AppShell() {
         )}
       </div>
 
-      {/* Mobile Native Frosted Bottom Tab Bar (hidden on phone when a chat thread is open; stays visible on tablet split-pane) */}
+      {/* Mobile Floating Liquid Glass Dock (hidden on phone when a chat thread is open; stays visible on tablet split-pane) */}
       <nav
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/92 dark:bg-[#0E1422]/92 backdrop-blur-md border-t border-slate-900/[0.07] dark:border-white/[0.08] pb-safe nav-no-callout ${
+        aria-label="Mobile navigation"
+        className={`lg:hidden fixed bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] inset-x-2.5 sm:inset-x-5 max-w-[440px] mx-auto z-30 rounded-[28px] campus-liquid-dock p-1.5 nav-no-callout ${
           isMobileChatOpen ? 'hidden md:block' : ''
         }`}
       >
-          <div className="grid grid-cols-5 h-[58px] items-center">
-            <button
+        <div className="grid grid-cols-5 h-[54px] items-center relative">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.91 }}
+            onClick={() => navigateTo('feed')}
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] text-[10px] transition-colors cursor-pointer ${
+              activeMobileTab === 'feed'
+                ? 'text-indigo-700 dark:text-white font-bold'
+                : 'text-slate-600 dark:text-slate-300 font-medium'
+            }`}
+          >
+            {activeMobileTab === 'feed' && (
+              <motion.span
+                layoutId="mobile-liquid-lens"
+                transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                className="absolute inset-0.5 rounded-[20px] campus-liquid-pill pointer-events-none"
+              />
+            )}
+            <Home className="relative z-10 w-[20px] h-[20px]" />
+            <span className="relative z-10">Feed</span>
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.91 }}
+            onTouchStart={() => prefetchRoute('explore')}
+            onClick={() => navigateTo('explore')}
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] text-[10px] transition-colors cursor-pointer ${
+              activeMobileTab === 'explore'
+                ? 'text-indigo-700 dark:text-white font-bold'
+                : 'text-slate-600 dark:text-slate-300 font-medium'
+            }`}
+          >
+            {activeMobileTab === 'explore' && (
+              <motion.span
+                layoutId="mobile-liquid-lens"
+                transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                className="absolute inset-0.5 rounded-[20px] campus-liquid-pill pointer-events-none"
+              />
+            )}
+            <Compass className="relative z-10 w-[20px] h-[20px]" />
+            <span className="relative z-10">Explore</span>
+          </motion.button>
+
+          {/* Center Elevated Refractive Liquid Glass Arena & Pulse Orb */}
+          <div className="relative flex items-center justify-center">
+            <motion.button
               type="button"
-              onClick={() => navigateTo('feed')}
-              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
-                route === 'feed'
-                  ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400 font-medium'
+              whileTap={{ scale: 0.88 }}
+              whileHover={{ scale: 1.04 }}
+              onTouchStart={() => prefetchRoute('arena')}
+              onClick={() => openArena('pulse')}
+              aria-label="Open Campus Arena and Pulse"
+              className={`relative min-h-[50px] min-w-[54px] -mt-3.5 px-2.5 py-1.5 rounded-[22px] campus-liquid-orb text-white flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer ${
+                activeMobileTab === 'arena'
+                  ? 'ring-2 ring-white/90 dark:ring-white/70 scale-[1.06]'
+                  : ''
               }`}
             >
-              {route === 'feed' && (
-                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
-              )}
-              <Home className="w-[21px] h-[21px]" />
-              <span>Feed</span>
-            </button>
-
-            <button
-              type="button"
-              onTouchStart={() => prefetchRoute('explore')}
-              onClick={() => navigateTo('explore')}
-              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
-                route === 'explore'
-                  ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400 font-medium'
-              }`}
-            >
-              {route === 'explore' && (
-                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
-              )}
-              <Compass className="w-[21px] h-[21px]" />
-              <span>Explore</span>
-            </button>
-
-            {/* Center Sculpted Gradient Compose Button */}
-            <div className="flex items-center justify-center">
-              <button
-                type="button"
-                onClick={() => {
-                  hapticTap('medium');
-                  setMobileMoreOpen(false);
-                  setQuickComposeOpen(true);
-                }}
-                aria-label="Create new post"
-                className="w-11 h-11 rounded-2xl campus-brand-gradient text-white shadow-lg shadow-indigo-500/35 flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
-              >
-                <Plus className="w-5 h-5 stroke-[2.5]" />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onTouchStart={() => prefetchRoute('messages')}
-              onClick={() => commitNavigation({ route: 'messages', activeConversationId: null })}
-              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
-                route === 'messages'
-                  ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400 font-medium'
-              }`}
-            >
-              {route === 'messages' && (
-                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
-              )}
-              <MessageSquare className="w-[21px] h-[21px]" />
-              <span>Chat</span>
-              {unreadMessagesCount > 0 && (
-                <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5C35] text-white text-[9px] font-bold flex items-center justify-center tabular-nums shadow-xs">
-                  {unreadMessagesCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap('light');
-                setMobileMoreOpen((o) => !o);
-              }}
-              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors active:scale-95 cursor-pointer ${
-                mobileMoreOpen
-                  ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400 font-medium'
-              }`}
-            >
-              {mobileMoreOpen && (
-                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[3px] rounded-full bg-indigo-600 dark:bg-indigo-400" />
-              )}
-              <Menu className="w-[21px] h-[21px]" />
-              <span>More</span>
-            </button>
+              <Gamepad2 className="w-[20px] h-[20px] drop-shadow-xs" />
+              <span className="text-[9.5px] font-extrabold tracking-tight leading-none">
+                Arena
+              </span>
+            </motion.button>
           </div>
-        </nav>
 
-      {/* Mobile App-Launcher More Bottom Sheet */}
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.91 }}
+            onTouchStart={() => prefetchRoute('messages')}
+            onClick={() => commitNavigation({ route: 'messages', activeConversationId: null })}
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] text-[10px] transition-colors cursor-pointer ${
+              activeMobileTab === 'messages'
+                ? 'text-indigo-700 dark:text-white font-bold'
+                : 'text-slate-600 dark:text-slate-300 font-medium'
+            }`}
+          >
+            {activeMobileTab === 'messages' && (
+              <motion.span
+                layoutId="mobile-liquid-lens"
+                transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                className="absolute inset-0.5 rounded-[20px] campus-liquid-pill pointer-events-none"
+              />
+            )}
+            <MessageSquare className="relative z-10 w-[20px] h-[20px]" />
+            <span className="relative z-10">Chat</span>
+            {unreadMessagesCount > 0 && (
+              <span className="z-20 absolute top-1 right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF5C35] text-white text-[9px] font-bold flex items-center justify-center tabular-nums shadow-xs">
+                {unreadMessagesCount}
+              </span>
+            )}
+          </motion.button>
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.91 }}
+            onClick={() => {
+              hapticTap('light');
+              setMobileMoreOpen((o) => !o);
+            }}
+            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] text-[10px] transition-colors cursor-pointer ${
+              activeMobileTab === 'more'
+                ? 'text-indigo-700 dark:text-white font-bold'
+                : 'text-slate-600 dark:text-slate-300 font-medium'
+            }`}
+          >
+            {activeMobileTab === 'more' && (
+              <motion.span
+                layoutId="mobile-liquid-lens"
+                transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                className="absolute inset-0.5 rounded-[20px] campus-liquid-pill pointer-events-none"
+              />
+            )}
+            <Menu className="relative z-10 w-[20px] h-[20px]" />
+            <span className="relative z-10">More</span>
+          </motion.button>
+        </div>
+      </nav>
+
+      {/* Mobile App-Launcher Liquid Glass Bottom Sheet */}
       {mobileMoreOpen && (
         <div
           onClick={() => setMobileMoreOpen(false)}
-          className="lg:hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-xs flex items-end"
+          className="lg:hidden fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex items-end"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full bg-white dark:bg-[#101522] rounded-t-[28px] px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1.75rem)] space-y-4 border-t border-slate-900/10 dark:border-white/10 shadow-2xl animate-sheet-up nav-no-callout"
+            className="w-full max-h-[88dvh] flex flex-col overflow-hidden campus-liquid-dock rounded-t-[30px] shadow-2xl animate-sheet-up nav-no-callout"
           >
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
-            <div className="flex items-center justify-between">
-              <BrandMark size="sm" />
-              <button
-                type="button"
-                onClick={() => setMobileMoreOpen(false)}
-                aria-label="Close menu"
-                className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onTouchStart={() => prefetchRoute('arena')}
-                onClick={() => navigateTo('arena')}
-                className="col-span-2 min-h-[54px] px-3.5 py-2.5 rounded-2xl border border-[#FF5C35]/20 bg-gradient-to-r from-[#FFF3EE] to-[#EEF2FF] dark:from-[#2A1713] dark:to-[#171C33] text-xs font-bold flex items-center justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-8 h-8 rounded-xl campus-brand-gradient text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <Gamepad2 className="w-4 h-4" />
-                  </span>
-                  <div className="text-left min-w-0">
-                    <p className="text-[#0F172A] dark:text-white truncate">Campus Arena</p>
-                    <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                      Hot Takes, Campus 2048, 60s Blitz &amp; 1v1 Duel
-                    </p>
-                  </div>
+            <div className="px-4 sm:px-5 pt-3 pb-2.5 shrink-0 space-y-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.08]">
+              <div className="w-10 h-1.5 bg-slate-300/80 dark:bg-slate-600/80 rounded-full mx-auto" />
+              <div className="flex items-center justify-between">
+                <BrandMark size="sm" />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setQuickComposeOpen(true);
+                    }}
+                    className="min-h-[38px] px-3 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <PenSquare className="w-3.5 h-3.5" />
+                    <span>New Post</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMoreOpen(false)}
+                    aria-label="Close menu"
+                    className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <ArrowUpRight className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              </button>
-              {(
-                [
-                  { id: 'lost_found', label: 'Lost & Found', Icon: PackageSearch, bg: 'bg-indigo-600 text-white' },
-                  { id: 'quests', label: 'Quests', Icon: Flame, bg: 'bg-[#FF5C35] text-white' },
-                  { id: 'communities', label: 'Communities', Icon: Users, bg: 'bg-violet-600 text-white' },
-                  { id: 'study', label: 'Study Rooms', Icon: BookOpen, bg: 'bg-indigo-500 text-white' },
-                  { id: 'opportunities', label: 'Opportunities', Icon: Briefcase, bg: 'bg-emerald-600 text-white' },
-                  { id: 'events', label: 'Campus Events', Icon: Calendar, bg: 'bg-sky-600 text-white' },
-                  { id: 'notifications', label: 'Notifications', Icon: Bell, bg: 'bg-amber-500 text-white' },
-                  { id: 'profile', label: 'My Profile', Icon: User, bg: 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900' },
-                  { id: 'settings', label: 'Settings', Icon: Settings, bg: 'bg-slate-500 text-white' },
-                ] as const
-              ).map(({ id, label, Icon, bg }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onTouchStart={() => prefetchRoute(id)}
-                  onClick={() => {
-                    if (id === 'profile') {
-                      openProfile(profile.uid);
-                    } else if (id === 'communities') {
-                      commitNavigation({ route: 'communities', selectedCommunityId: null });
-                    } else {
-                      navigateTo(id);
-                    }
-                  }}
-                  className="min-h-[54px] px-3 py-2.5 rounded-2xl border border-slate-900/[0.07] dark:border-white/[0.08] bg-[#F6F8FC] dark:bg-[#171E30] text-xs font-semibold flex items-center gap-3 active:scale-[0.97] transition-transform cursor-pointer"
-                >
-                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${bg}`}>
-                    <Icon className="w-4 h-4" />
-                  </span>
-                  <span className="truncate text-[#0F172A] dark:text-white">{label}</span>
-                </button>
-              ))}
+              </div>
             </div>
-            <div className="space-y-2.5">
-              <PWAInstallButton variant="rail" />
-              <button
-                type="button"
-                onClick={handleToggleTheme}
-                className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer"
-              >
-                {resolvedTheme === 'dark' ? (
-                  <>
-                    <Sun className="w-4 h-4" />
-                    <span>Switch to Light Mode</span>
-                  </>
-                ) : (
-                  <>
-                    <Moon className="w-4 h-4" />
-                    <span>Switch to Dark Mode</span>
-                  </>
-                )}
-              </button>
+
+            <div className="flex-1 overflow-y-auto overscroll-contain-sheet px-4 sm:px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] space-y-3.5">
+              <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+                <button
+                  type="button"
+                  onTouchStart={() => prefetchRoute('arena')}
+                  onClick={() => openArena('pulse')}
+                  className="col-span-2 min-h-[58px] px-3.5 py-2.5 rounded-2xl border border-[#FF5C35]/25 bg-gradient-to-r from-[#FFF3EE]/90 to-[#EEF2FF]/90 dark:from-[#2A1713]/90 dark:to-[#171C33]/90 text-xs font-bold flex items-center justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl campus-liquid-orb text-white flex items-center justify-center shrink-0">
+                      <Sparkles className="w-4 h-4" />
+                    </span>
+                    <div className="text-left min-w-0">
+                      <p className="text-[#0F172A] dark:text-white truncate">Campus Pulse &amp; Arena</p>
+                      <p className="text-[10.5px] font-medium text-slate-600 dark:text-slate-300 truncate">
+                        Swipe stream, Bolt Grid, Word Clash, Draw &amp; Guess
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                </button>
+                {(
+                  [
+                    { id: 'lost_found', label: 'Lost & Found', Icon: PackageSearch, bg: 'bg-indigo-600 text-white' },
+                    { id: 'quests', label: 'Quests', Icon: Flame, bg: 'bg-[#FF5C35] text-white' },
+                    { id: 'communities', label: 'Communities', Icon: Users, bg: 'bg-violet-600 text-white' },
+                    { id: 'study', label: 'Study Rooms', Icon: BookOpen, bg: 'bg-indigo-500 text-white' },
+                    { id: 'opportunities', label: 'Opportunities', Icon: Briefcase, bg: 'bg-emerald-600 text-white' },
+                    { id: 'events', label: 'Campus Events', Icon: Calendar, bg: 'bg-sky-600 text-white' },
+                    { id: 'notifications', label: 'Notifications', Icon: Bell, bg: 'bg-amber-500 text-white' },
+                    { id: 'profile', label: 'My Profile', Icon: User, bg: 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900' },
+                    { id: 'settings', label: 'Settings', Icon: Settings, bg: 'bg-slate-500 text-white' },
+                  ] as const
+                ).map(({ id, label, Icon, bg }) => {
+                  const isCurrent = route === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onTouchStart={() => prefetchRoute(id)}
+                      onClick={() => {
+                        if (id === 'profile') {
+                          openProfile(profile.uid);
+                        } else if (id === 'communities') {
+                          commitNavigation({ route: 'communities', selectedCommunityId: null });
+                        } else {
+                          navigateTo(id);
+                        }
+                      }}
+                      className={`min-h-[52px] px-2.5 sm:px-3 py-2 rounded-2xl border text-xs font-semibold flex items-center gap-2.5 active:scale-[0.97] transition-transform cursor-pointer min-w-0 ${
+                        isCurrent
+                          ? 'border-indigo-500/45 bg-indigo-500/10 dark:bg-indigo-500/15'
+                          : 'border-slate-900/[0.07] dark:border-white/[0.08] bg-[#F6F8FC] dark:bg-[#171E30]'
+                      }`}
+                    >
+                      <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${bg}`}>
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <span className="truncate text-[#0F172A] dark:text-white">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="space-y-2.5">
+                <PWAInstallButton variant="rail" />
+                <button
+                  type="button"
+                  onClick={handleToggleTheme}
+                  className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer"
+                >
+                  {resolvedTheme === 'dark' ? (
+                    <>
+                      <Sun className="w-4 h-4" />
+                      <span>Switch to Light Mode</span>
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="w-4 h-4" />
+                      <span>Switch to Dark Mode</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1658,7 +1769,7 @@ export function AppShell() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-xl bg-[#F5F7FB] dark:bg-[#0D121E] rounded-t-[28px] sm:rounded-[28px] p-4 sm:p-5 border border-slate-900/10 dark:border-white/10 shadow-2xl space-y-3 max-h-[90dvh] overflow-y-auto campus-modal-enter pb-[calc(env(safe-area-inset-bottom,0px)+1.75rem)] sm:pb-5"
+            className="w-full sm:max-w-xl bg-[#F5F7FB] dark:bg-[#0D121E] rounded-t-[28px] sm:rounded-[28px] p-4 sm:p-5 border border-slate-900/10 dark:border-white/10 shadow-2xl space-y-3 max-h-[90dvh] overflow-y-auto overscroll-contain-sheet campus-modal-enter pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:pb-5"
           >
             <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
             <div className="flex items-center justify-between px-1">
@@ -1669,7 +1780,7 @@ export function AppShell() {
                 type="button"
                 onClick={() => setQuickComposeOpen(false)}
                 aria-label="Close composer"
-                className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1714,7 +1825,9 @@ export function AppShell() {
         <div
           role="status"
           className={`fixed ${
-            isMessagesRoute ? 'top-[max(0.75rem,env(safe-area-inset-top,0px))]' : 'top-16'
+            isMessagesRoute
+              ? 'top-[max(0.75rem,env(safe-area-inset-top,0px))]'
+              : 'top-[calc(env(safe-area-inset-top,0px)+3.75rem)]'
           } lg:top-5 right-3 left-3 sm:left-auto sm:right-5 sm:w-[360px] z-50 animate-campus-fade`}
         >
           <div className="bg-white dark:bg-[#161E2E] border border-slate-900/12 dark:border-white/14 rounded-2xl shadow-2xl p-3.5 flex items-start gap-3">
@@ -1745,7 +1858,7 @@ export function AppShell() {
               type="button"
               onClick={() => setLiveAlert(null)}
               aria-label="Dismiss notification"
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#121417] dark:hover:text-white shrink-0 cursor-pointer"
+              className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center text-slate-400 hover:text-[#121417] dark:hover:text-white shrink-0 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1757,7 +1870,7 @@ export function AppShell() {
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold shadow-xl animate-campus-fade whitespace-nowrap"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] lg:bottom-6 left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] z-50 px-4 py-2.5 rounded-2xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold shadow-xl animate-campus-fade truncate"
         >
           {toastMessage}
         </div>

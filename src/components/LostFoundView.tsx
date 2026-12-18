@@ -261,13 +261,13 @@ export function LostFoundView({
 
       {/* Tabs + Quick My College Scope */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1 p-1 bg-white/80 dark:bg-[#101522] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08] overflow-x-auto no-scrollbar">
+        <div className="grid grid-cols-4 sm:inline-flex items-center gap-1 p-1 bg-white/80 dark:bg-[#101522] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08]">
           {(
             [
-              { id: 'all', label: 'All Items' },
-              { id: 'lost', label: 'Lost' },
-              { id: 'found', label: 'Found' },
-              { id: 'mine', label: 'My Listings' },
+              { id: 'all', label: 'All Items', shortLabel: 'All' },
+              { id: 'lost', label: 'Lost', shortLabel: 'Lost' },
+              { id: 'found', label: 'Found', shortLabel: 'Found' },
+              { id: 'mine', label: 'My Listings', shortLabel: 'Mine' },
             ] as const
           ).map((tab) => {
             const active = activeTab === tab.id;
@@ -279,13 +279,14 @@ export function LostFoundView({
                   hapticTap('light');
                   setActiveTab(tab.id);
                 }}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                className={`min-h-[42px] px-1.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shrink-0 transition-all cursor-pointer truncate ${
                   active
                     ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
                 }`}
               >
-                {tab.label}
+                <span className="sm:hidden">{tab.shortLabel}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
               </button>
             );
           })}
@@ -299,14 +300,14 @@ export function LostFoundView({
               setMyCollegeOnly((v) => !v);
               setSelectedCollege('');
             }}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+            className={`w-full sm:w-auto min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
               myCollegeOnly
                 ? 'border-indigo-500 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
                 : 'border-slate-900/10 dark:border-white/10 bg-white dark:bg-[#161D2F] text-slate-700 dark:text-slate-200'
             }`}
           >
             <Building2 className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-[190px]">
+            <span className="truncate max-w-[240px] sm:max-w-[190px]">
               {myCollegeOnly ? `My Campus: ${userCollege}` : 'All Colleges'}
             </span>
           </button>
@@ -413,35 +414,37 @@ export function LostFoundView({
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3 pt-1">
             <input
               type="text"
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
               placeholder="Filter by spot (e.g. Library, Hostel, Gate)"
-              className="flex-1 min-w-[180px] min-h-[40px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-xs text-[#0F172A] dark:text-white placeholder:text-slate-400"
+              className="w-full sm:w-auto sm:flex-1 min-w-0 min-h-[44px] rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-3 text-xs text-[#0F172A] dark:text-white placeholder:text-slate-400"
             />
 
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={includeResolved}
-                onChange={(e) => setIncludeResolved(e.target.checked)}
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-              />
-              <span>Show my resolved</span>
-            </label>
+            <div className="flex items-center justify-between sm:justify-end gap-3">
+              <label className="min-h-[44px] inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeResolved}
+                  onChange={(e) => setIncludeResolved(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Show my resolved</span>
+              </label>
 
-            {activeFilterCount > 0 && (
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="min-h-[36px] px-2.5 text-xs font-bold text-[#FF5C35] hover:underline inline-flex items-center gap-1 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Reset</span>
-              </button>
-            )}
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="min-h-[44px] px-3 text-xs font-bold text-[#FF5C35] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Reset</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -624,11 +627,11 @@ export function LostFoundView({
                 </button>
 
                 {/* Card Footer Bar */}
-                <div className="px-4 sm:px-5 py-3 border-t border-slate-900/[0.06] dark:border-white/[0.07] bg-[#F8FAFD] dark:bg-[#131928] flex items-center justify-between gap-2">
+                <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-t border-slate-900/[0.06] dark:border-white/[0.07] bg-[#F8FAFD] dark:bg-[#131928] flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => onOpenProfile(item.userId)}
-                    className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+                    className="min-h-[40px] flex items-center gap-2 min-w-0 text-left cursor-pointer"
                   >
                     <Avatar src={item.ownerAvatarUrl} name={item.ownerDisplayName} size="xs" />
                     <span className="text-xs font-semibold text-[#0F172A] dark:text-slate-200 truncate">
@@ -639,11 +642,11 @@ export function LostFoundView({
                   <button
                     type="button"
                     onClick={() => setSelectedListing(item)}
-                    className="min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#1C2438] border border-slate-900/10 dark:border-white/10 text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1.5 shrink-0 hover:border-indigo-500/40 cursor-pointer"
+                    className="min-h-[42px] px-3 rounded-xl bg-white dark:bg-[#1C2438] border border-slate-900/10 dark:border-white/10 text-xs font-bold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1.5 shrink-0 hover:border-indigo-500/40 cursor-pointer"
                   >
                     {!isOwner && item.status === 'active' ? (
                       <>
-                        <MessageSquare className="w-3.5 h-3.5" />
+                        <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                         <span>{isFound ? 'Contact Finder' : 'Contact Owner'}</span>
                       </>
                     ) : (

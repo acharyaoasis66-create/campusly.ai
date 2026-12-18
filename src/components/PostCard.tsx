@@ -18,26 +18,21 @@ import { useMentionInput } from '../hooks/useMentionInput';
 import { EMPTY_REACTIONS, formatRelativeTime, isSafeUrl, REACTIONS } from '../lib/constants';
 import { emitPipEvent } from '../lib/pipEvents';
 import {
-  addComment,
   castPollVote,
-  deleteComment,
   deletePost,
-  editComment,
-  fetchUserCommentLikes,
   getUserPollVote,
   getUserPostReaction,
   submitReport,
-  subscribeComments,
   toggleBookmark,
-  toggleCommentLike,
   togglePostReaction,
   updatePostContent,
 } from '../services/campuslyService';
-import type { CommentItem, Post, ReactionCounts, ReactionType } from '../types/campusly';
+import type { Post, ReactionCounts, ReactionType } from '../types/campusly';
 import { Avatar } from './Avatar';
 import { ImageLightbox } from './ImageLightbox';
 import { MentionAutocomplete } from './MentionAutocomplete';
 import { MentionText } from './MentionText';
+import { PostCommentsModal } from './PostCommentsModal';
 
 interface PostCardProps {
   post: Post;
@@ -68,11 +63,6 @@ export const PostCard = memo(function PostCard({
   const [votedOptionId, setVotedOptionId] = useState<string | null>(null);
 
   const [commentsOpen, setCommentsOpen] = useState(Boolean(highlightedCommentId));
-  const [comments, setComments] = useState<CommentItem[]>([]);
-  const [commentInput, setCommentInput] = useState('');
-  const [replyTo, setReplyTo] = useState<CommentItem | null>(null);
-  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
-  const [editingCommentText, setEditingCommentText] = useState('');
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [isEditingPost, setIsEditingPost] = useState(false);
@@ -86,12 +76,9 @@ export const PostCard = memo(function PostCard({
   const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
   const [heartBurstIdx, setHeartBurstIdx] = useState<number | null>(null);
   const [reactPopTick, setReactPopTick] = useState(0);
-  const [likedCommentIds, setLikedCommentIds] = useState<Set<string>>(new Set());
-  const commentLikeLocksRef = useRef<Set<string>>(new Set());
   const lastImageTapRef = useRef<{ idx: number; time: number }>({ idx: -1, time: 0 });
   const longPressTimerRef = useRef<number | null>(null);
 
-  const commentMention = useMentionInput({ value: commentInput, onChange: setCommentInput });
   const editPostMention = useMentionInput({
     value: editContent,
     onChange: setEditContent,
@@ -106,14 +93,6 @@ export const PostCard = memo(function PostCard({
       setCommentsOpen(true);
     }
   }, [highlightedCommentId]);
-
-  useEffect(() => {
-    if (!highlightedCommentId || !commentsOpen) return;
-    const el = document.getElementById(`comment-${highlightedCommentId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [highlightedCommentId, commentsOpen, comments]);
 
   useEffect(() => {
     setCounts(post.reactionCounts || EMPTY_REACTIONS);
@@ -156,74 +135,6 @@ export const PostCard = memo(function PostCard({
       active = false;
     };
   }, [post.id, post.type, profile, hasEnteredViewport]);
-
-  useEffect(() => {
-    if (!commentsOpen) return;
-    return subscribeComments(post.id, setComments);
-  }, [commentsOpen, post.id]);
-
-  // Fetch which comments the signed-in student has liked (backed by DB unique constraint)
-  useEffect(() => {
-    if (!commentsOpen || !profile || comments.length === 0) return;
-    let active = true;
-    const ids = comments.map((c) => c.id);
-    void fetchUserCommentLikes(ids, profile.uid).then((likedSet) => {
-      if (active) setLikedCommentIds(likedSet);
-    });
-    return () => {
-      active = false;
-    };
-  }, [commentsOpen, comments, profile]);
-
-  const handleToggleCommentLike = async (comment: CommentItem) => {
-    if (!profile) return;
-    // Prevent duplicate concurrent toggles while request is in flight
-    if (commentLikeLocksRef.current.has(comment.id)) return;
-    commentLikeLocksRef.current.add(comment.id);
-
-    const wasLiked = likedCommentIds.has(comment.id);
-    const prevCount = comment.likesCount || 0;
-    const optimisticCount = Math.max(0, prevCount + (wasLiked ? -1 : 1));
-
-    // Optimistic UI update
-    setLikedCommentIds((prev) => {
-      const next = new Set(prev);
-      if (wasLiked) next.delete(comment.id);
-      else next.add(comment.id);
-      return next;
-    });
-    setComments((prev) =>
-      prev.map((c) => (c.id === comment.id ? { ...c, likesCount: optimisticCount } : c)),
-    );
-
-    try {
-      const result = await toggleCommentLike(comment.id);
-      // Reconcile with authoritative DB result
-      setLikedCommentIds((prev) => {
-        const next = new Set(prev);
-        if (result.liked) next.add(comment.id);
-        else next.delete(comment.id);
-        return next;
-      });
-      setComments((prev) =>
-        prev.map((c) => (c.id === comment.id ? { ...c, likesCount: result.likesCount } : c)),
-      );
-    } catch (err) {
-      // Rollback optimistic change on failure
-      setLikedCommentIds((prev) => {
-        const next = new Set(prev);
-        if (wasLiked) next.add(comment.id);
-        else next.delete(comment.id);
-        return next;
-      });
-      setComments((prev) =>
-        prev.map((c) => (c.id === comment.id ? { ...c, likesCount: prevCount } : c)),
-      );
-      setActionError(err instanceof Error ? err.message : 'Unable to update comment like.');
-    } finally {
-      commentLikeLocksRef.current.delete(comment.id);
-    }
-  };
 
   const totalReactions = useMemo(
     () => Object.values(counts).reduce((sum, val) => sum + (val || 0), 0),
@@ -301,52 +212,6 @@ export const PostCard = memo(function PostCard({
     }
   };
 
-  const handleSubmitComment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile || !commentInput.trim()) return;
-    const text = commentInput.trim();
-    const targetParent = replyTo;
-    const pickedMentions = [...commentMention.mentions];
-    const tempId = `temp_${Date.now()}`;
-    const optimisticComment: CommentItem = {
-      id: tempId,
-      authorId: profile.uid,
-      authorUsername: profile.username,
-      authorDisplayName: profile.displayName,
-      authorAvatarUrl: profile.avatarUrl || '',
-      parentId: targetParent ? targetParent.id : null,
-      depth: targetParent ? Math.min(2, targetParent.depth + 1) : 0,
-      content: text,
-      mentions: pickedMentions,
-      likesCount: 0,
-      isEdited: false,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    setActionError(null);
-    setCommentInput('');
-    commentMention.resetMentions();
-    setReplyTo(null);
-    setComments((prev) => [...prev, optimisticComment]);
-
-    try {
-      await addComment({
-        post,
-        actor: profile,
-        content: text,
-        parentId: targetParent ? targetParent.id : null,
-        parentAuthorId: targetParent ? targetParent.authorId : null,
-        depth: targetParent ? Math.min(2, targetParent.depth + 1) : 0,
-        mentions: pickedMentions,
-      });
-    } catch (err) {
-      setComments((prev) => prev.filter((c) => c.id !== tempId));
-      setCommentInput(text);
-      setActionError(err instanceof Error ? err.message : 'Unable to post comment.');
-    }
-  };
-
   const handleSaveEdit = async () => {
     if (!editContent.trim()) return;
     setActionError(null);
@@ -416,16 +281,6 @@ export const PostCard = memo(function PostCard({
       }
     }, 260);
   };
-
-  // Group nested comments cleanly
-  const topComments = comments.filter((c) => !c.parentId);
-  const repliesByParent = comments.reduce<Record<string, CommentItem[]>>((acc, c) => {
-    if (c.parentId) {
-      acc[c.parentId] = acc[c.parentId] || [];
-      acc[c.parentId].push(c);
-    }
-    return acc;
-  }, {});
 
   return (
     <article
@@ -867,129 +722,15 @@ export const PostCard = memo(function PostCard({
         </button>
       </div>
 
-      {/* Comments Section */}
-      {commentsOpen && (
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-          <form onSubmit={handleSubmitComment} className="flex items-center gap-2">
-            <Avatar src={profile?.avatarUrl} name={profile?.displayName || 'Me'} size="xs" />
-            <div className="flex-1 flex items-center gap-2 relative">
-              <div className="flex-1 relative min-w-0">
-                <input
-                  ref={(el) => {
-                    commentMention.inputRef.current = el;
-                  }}
-                  type="text"
-                  value={commentInput}
-                  onChange={commentMention.handleChange}
-                  onClick={commentMention.handleSelectOrClick}
-                  onKeyUp={commentMention.handleSelectOrClick}
-                  onKeyDown={(e) => {
-                    commentMention.handleKeyDown(e);
-                  }}
-                  placeholder={
-                    replyTo
-                      ? `Replying to @${replyTo.authorUsername}... (type @ to mention)`
-                      : 'Write a comment... (type @ to mention)'
-                  }
-                  className="w-full min-h-[38px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0E14] focus:outline-none focus:border-[#2553FF]"
-                />
-                <MentionAutocomplete
-                  range={commentMention.range}
-                  currentUid={profile?.uid}
-                  blockedIds={privateSettings?.blockedUserIds}
-                  placement="top"
-                  selectedIndex={commentMention.selectedIndex}
-                  onSelectIndexChange={commentMention.setSelectedIndex}
-                  onCandidatesChange={commentMention.setCandidates}
-                  onSelect={commentMention.pickCandidate}
-                />
-              </div>
-              {replyTo && (
-                <button
-                  type="button"
-                  onClick={() => setReplyTo(null)}
-                  className="text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
-                >
-                  Cancel
-                </button>
-              )}
-              <button
-                type="submit"
-                disabled={!commentInput.trim()}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl campus-btn-primary text-xs font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                Reply
-              </button>
-            </div>
-          </form>
-
-          {comments.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400 py-1">
-              No comments yet. Start the discussion!
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {topComments.map((c) => {
-                const nested = repliesByParent[c.id] || [];
-                return (
-                  <div key={c.id} className="space-y-2">
-                    <CommentRow
-                      comment={c}
-                      postId={post.id}
-                      currentUid={profile?.uid}
-                      isHighlighted={highlightedCommentId === c.id}
-                      isLiked={likedCommentIds.has(c.id)}
-                      onToggleLike={() => handleToggleCommentLike(c)}
-                      editingId={editingCommentId}
-                      editingText={editingCommentText}
-                      onStartEdit={(item) => {
-                        setEditingCommentId(item.id);
-                        setEditingCommentText(item.content);
-                      }}
-                      onChangeEditText={setEditingCommentText}
-                      onSaveEdit={async (id) => {
-                        await editComment(post.id, id, editingCommentText);
-                        setEditingCommentId(null);
-                      }}
-                      onCancelEdit={() => setEditingCommentId(null)}
-                      onReply={() => setReplyTo(c)}
-                      onOpenProfile={onOpenProfile}
-                    />
-                    {nested.length > 0 && (
-                      <div className="pl-7 sm:pl-9 space-y-2 border-l border-slate-200 dark:border-slate-800 ml-3">
-                        {nested.map((r) => (
-                          <CommentRow
-                            key={r.id}
-                            comment={r}
-                            postId={post.id}
-                            currentUid={profile?.uid}
-                            isHighlighted={highlightedCommentId === r.id}
-                            isLiked={likedCommentIds.has(r.id)}
-                            onToggleLike={() => handleToggleCommentLike(r)}
-                            editingId={editingCommentId}
-                            editingText={editingCommentText}
-                            onStartEdit={(item) => {
-                              setEditingCommentId(item.id);
-                              setEditingCommentText(item.content);
-                            }}
-                            onChangeEditText={setEditingCommentText}
-                            onSaveEdit={async (id) => {
-                              await editComment(post.id, id, editingCommentText);
-                              setEditingCommentId(null);
-                            }}
-                            onCancelEdit={() => setEditingCommentId(null)}
-                            onReply={r.depth < 2 ? () => setReplyTo(r) : undefined}
-                            onOpenProfile={onOpenProfile}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+      {/* Instagram-style Comments Prompt Link */}
+      {(post.commentsCount || 0) > 0 && (
+        <button
+          type="button"
+          onClick={() => setCommentsOpen(true)}
+          className="block text-left text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer tabular-nums"
+        >
+          View {post.commentsCount === 1 ? '1 comment' : `all ${post.commentsCount} comments`}
+        </button>
       )}
 
       {/* Report Dialog */}
@@ -1047,6 +788,17 @@ export const PostCard = memo(function PostCard({
         </div>
       )}
 
+      {/* Dedicated Instagram-Style Full Comments Window */}
+      {commentsOpen && (
+        <PostCommentsModal
+          open={commentsOpen}
+          post={post}
+          highlightedCommentId={highlightedCommentId}
+          onClose={() => setCommentsOpen(false)}
+          onOpenProfile={onOpenProfile}
+        />
+      )}
+
       {/* Portal Full-Screen Mobile & Desktop Image Viewer */}
       {lightboxIndex !== null && (
         <ImageLightbox
@@ -1059,135 +811,3 @@ export const PostCard = memo(function PostCard({
     </article>
   );
 });
-
-function CommentRow({
-  comment,
-  postId,
-  currentUid,
-  isHighlighted,
-  isLiked,
-  onToggleLike,
-  editingId,
-  editingText,
-  onStartEdit,
-  onChangeEditText,
-  onSaveEdit,
-  onCancelEdit,
-  onReply,
-  onOpenProfile,
-}: {
-  comment: CommentItem;
-  postId: string;
-  currentUid?: string;
-  isHighlighted?: boolean;
-  isLiked: boolean;
-  onToggleLike: () => void;
-  editingId: string | null;
-  editingText: string;
-  onStartEdit: (c: CommentItem) => void;
-  onChangeEditText: (t: string) => void;
-  onSaveEdit: (id: string) => Promise<void>;
-  onCancelEdit: () => void;
-  onReply?: () => void;
-  onOpenProfile: (uid: string) => void;
-}) {
-  const isOwner = currentUid === comment.authorId;
-  const isEditing = editingId === comment.id;
-
-  return (
-    <div id={`comment-${comment.id}`} className="flex items-start gap-2.5 text-xs">
-      <button type="button" onClick={() => onOpenProfile(comment.authorId)} className="shrink-0">
-        <Avatar src={comment.authorAvatarUrl} name={comment.authorDisplayName} size="xs" />
-      </button>
-      <div className="flex-1 min-w-0">
-        <div
-          className={`rounded-xl px-3 py-2 transition-colors ${
-            isHighlighted
-              ? 'bg-[#EEF2FF] dark:bg-[#1B2746] ring-1 ring-[#2553FF]/45'
-              : 'bg-slate-50 dark:bg-[#0B0E14]'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => onOpenProfile(comment.authorId)}
-              className="font-semibold text-slate-900 dark:text-slate-100 hover:underline truncate"
-            >
-              {comment.authorDisplayName}
-            </button>
-            <span className="text-[11px] text-slate-400 shrink-0">
-              {formatRelativeTime(comment.createdAt)}
-            </span>
-          </div>
-          {isEditing ? (
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <input
-                value={editingText}
-                onChange={(e) => onChangeEditText(e.target.value)}
-                className="flex-1 px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131822]"
-              />
-              <button
-                type="button"
-                onClick={() => onSaveEdit(comment.id)}
-                className="px-2 py-1 rounded bg-blue-700 text-white cursor-pointer"
-              >
-                Save
-              </button>
-              <button type="button" onClick={onCancelEdit} className="px-2 py-1 text-slate-500 cursor-pointer">
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <p className="text-slate-700 dark:text-slate-300 mt-0.5 break-words">
-              <MentionText
-                text={comment.content}
-                mentions={comment.mentions}
-                onOpenProfile={onOpenProfile}
-              />
-            </p>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 mt-1 px-1 text-[11px] text-slate-500">
-          <button
-            type="button"
-            onClick={onToggleLike}
-            aria-pressed={isLiked}
-            aria-label={isLiked ? 'Unlike comment' : 'Like comment'}
-            className={`flex items-center gap-1 font-semibold transition-colors cursor-pointer ${
-              isLiked
-                ? 'text-[#F9632B] dark:text-[#FF7847]'
-                : 'hover:text-[#F9632B] dark:hover:text-[#FF7847]'
-            }`}
-          >
-            <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
-            <span className="tabular-nums">{comment.likesCount || 0}</span>
-          </button>
-          {onReply && (
-            <button type="button" onClick={onReply} className="hover:text-blue-600 cursor-pointer">
-              Reply
-            </button>
-          )}
-          {isOwner && !isEditing && (
-            <>
-              <button
-                type="button"
-                onClick={() => onStartEdit(comment)}
-                className="hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                onClick={() => deleteComment(postId, comment.id)}
-                className="hover:text-rose-600 cursor-pointer"
-              >
-                Delete
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}

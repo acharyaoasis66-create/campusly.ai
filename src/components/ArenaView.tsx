@@ -7,6 +7,8 @@ import {
   Flame,
   Gamepad2,
   Grid2x2,
+  Grid3x3,
+  Paintbrush,
   Sparkles,
   Swords,
   Trophy,
@@ -33,10 +35,14 @@ import {
   type TakeChoice,
 } from '../services/arenaService';
 import { ArenaLeaderboard } from './arena/ArenaLeaderboard';
+import { BoltGridGame } from './arena/BoltGridGame';
 import { Campus2048Game } from './arena/Campus2048Game';
+import { CampusPulseDeck } from './arena/CampusPulseDeck';
+import { DrawGuessGame } from './arena/DrawGuessGame';
 import { FeverBlitzGame } from './arena/FeverBlitzGame';
 import { HotTakesDeck } from './arena/HotTakesDeck';
 import { LiveDuelGame } from './arena/LiveDuelGame';
+import { WordClashGame } from './arena/WordClashGame';
 
 interface ArenaViewProps {
   initialMode?: ArenaMode | 'leaderboard';
@@ -52,9 +58,12 @@ const MODE_TABS: Array<{
   Icon: typeof Flame;
 }> = [
   { id: 'hot_takes', label: 'Hot Takes', sublabel: 'Swipe & debate', Icon: Flame },
-  { id: '2048', label: 'Campus 2048', sublabel: 'Merge puzzle', Icon: Grid2x2 },
-  { id: 'blitz', label: '60s Blitz', sublabel: 'Fever sprint', Icon: Zap },
+  { id: 'bolt_grid', label: 'Bolt Grid', sublabel: '1v1 Strategy', Icon: Grid3x3 },
+  { id: 'word_clash', label: 'Word Clash', sublabel: '1v1 Vocab', Icon: Sparkles },
+  { id: 'draw_guess', label: 'Draw & Guess', sublabel: 'Live canvas', Icon: Paintbrush },
   { id: 'duel', label: '1v1 Duel', sublabel: 'Live reflex', Icon: Swords },
+  { id: 'blitz', label: '60s Blitz', sublabel: 'Fever sprint', Icon: Zap },
+  { id: '2048', label: 'Campus 2048', sublabel: 'Merge puzzle', Icon: Grid2x2 },
   { id: 'leaderboard', label: 'Rankings', sublabel: '5 boards', Icon: Trophy },
 ];
 
@@ -66,12 +75,16 @@ function formatCountdown(ms: number): string {
   return `${hrs}:${mins}:${secs}`;
 }
 
-export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaViewProps) {
+export function ArenaView({ initialMode = 'pulse', onOpenProfile }: ArenaViewProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || 'guest';
   const displayName = profile?.displayName || 'Student';
 
   const [tab, setTab] = useState<ArenaTab>(initialMode);
+
+  useEffect(() => {
+    setTab(initialMode);
+  }, [initialMode]);
   const [muted, setMuted] = useState<boolean>(() => isArenaMuted());
   const [stats, setStats] = useState<ArenaStats>(() => loadArenaStats(uid));
   const [takes, setTakes] = useState<ArenaTake[]>(() => getAllHotTakes());
@@ -237,7 +250,7 @@ export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaVie
           type="button"
           onClick={handleToggleSound}
           aria-label={muted ? 'Unmute Arena sound effects' : 'Mute Arena sound effects'}
-          className="min-h-[42px] px-3.5 rounded-2xl campus-glass text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 hover:border-indigo-500/40 cursor-pointer shrink-0"
+          className="min-h-[44px] px-3.5 rounded-2xl campus-glass text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 hover:border-indigo-500/40 cursor-pointer shrink-0"
         >
           {muted ? (
             <VolumeX className="w-4 h-4 text-slate-400" />
@@ -267,9 +280,9 @@ export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaVie
       )}
 
       {/* Rotating Daily Arena Challenge Hero Card */}
-      <div className="campus-card rounded-[24px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-indigo-500/20">
+      <div className="campus-card rounded-[24px] p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 border border-indigo-500/20">
         <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-bold uppercase tracking-wider">
             <span className="text-[#FF5C35] inline-flex items-center gap-1">
               <Award className="w-3.5 h-3.5" />
               Daily Challenge
@@ -279,7 +292,7 @@ export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaVie
               Resets {resetCountdown} UTC
             </span>
           </div>
-          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-white">
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-white leading-snug">
             {dailySpec.title}{' '}
             <span className="text-indigo-600 dark:text-indigo-400 font-bold text-sm">
               (+{dailySpec.rewardXp} Bonus XP)
@@ -292,7 +305,7 @@ export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaVie
 
         <div className="shrink-0">
           {dailyCompleted ? (
-            <div className="min-h-[44px] px-4 rounded-2xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-2">
+            <div className="w-full sm:w-auto min-h-[44px] px-4 rounded-2xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Completed Today</span>
             </div>
@@ -303,7 +316,7 @@ export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaVie
                 hapticTap('medium');
                 setTab(dailySpec.mode);
               }}
-              className="w-full sm:w-auto min-h-[44px] px-4 rounded-2xl campus-btn-warm text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto min-h-[46px] px-4 rounded-2xl campus-btn-warm text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>Play Challenge</span>
               <ArrowRight className="w-4 h-4" />
@@ -312,49 +325,95 @@ export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaVie
         </div>
       </div>
 
-      {/* Mode & Leaderboard Switcher Tabs (Mobile-safe scroll strip on 320px, clean 5-col grid on tablet+) */}
-      <div className="flex sm:grid sm:grid-cols-5 gap-2 overflow-x-auto no-scrollbar pb-0.5">
-        {MODE_TABS.map(({ id, label, sublabel, Icon }) => {
-          const active = tab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                hapticTap('light');
-                setTab(id);
-              }}
-              className={`min-h-[54px] min-w-[132px] sm:min-w-0 px-3 py-2.5 rounded-2xl border text-left flex items-center gap-2.5 shrink-0 transition-all cursor-pointer ${
-                active
-                  ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] border-transparent shadow-sm'
-                  : 'campus-card hover:border-indigo-500/35 text-[#0F172A] dark:text-white'
+      {/* Flagship Campus Pulse Swipe Spotlight + 8-Mode Arcade Grid */}
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={() => {
+            hapticTap('medium');
+            setTab('pulse');
+          }}
+          className={`w-full min-h-[54px] px-4 py-2.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
+            tab === 'pulse'
+              ? 'bg-gradient-to-r from-[#FF5C35] via-[#FF3864] to-[#1A63F5] text-white border-transparent shadow-md'
+              : 'campus-card hover:border-[#FF5C35]/45 text-[#0F172A] dark:text-white'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                tab === 'pulse'
+                  ? 'bg-white/20 text-white'
+                  : 'campus-brand-gradient text-white shadow-xs'
               }`}
             >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold truncate">
+                Campus Pulse · Swipe Stream
+              </p>
+              <p className={`text-[11px] truncate ${tab === 'pulse' ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'}`}>
+                Nonstop vertical swipe drops — hot takes, rapid trivia, dilemmas &amp; instant duels
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </button>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {MODE_TABS.map(({ id, label, sublabel, Icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  hapticTap('light');
+                  setTab(id);
+                }}
+                className={`min-h-[50px] px-2.5 sm:px-3 py-2 rounded-2xl border text-left flex items-center gap-2 min-w-0 transition-all cursor-pointer ${
                   active
-                    ? 'text-[#FF5C35] dark:text-indigo-600'
-                    : 'text-indigo-600 dark:text-indigo-400'
+                    ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] border-transparent shadow-sm'
+                    : 'campus-card hover:border-indigo-500/35 text-[#0F172A] dark:text-white'
                 }`}
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-bold leading-tight truncate">{label}</p>
-                <p
-                  className={`text-[10.5px] leading-tight truncate mt-0.5 ${
-                    active ? 'opacity-75' : 'text-slate-500 dark:text-slate-400'
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    active
+                      ? 'text-[#FF5C35] dark:text-indigo-600'
+                      : 'text-indigo-600 dark:text-indigo-400'
                   }`}
-                >
-                  {sublabel}
-                </p>
-              </div>
-            </button>
-          );
-        })}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold leading-tight truncate">{label}</p>
+                  <p
+                    className={`text-[10.5px] leading-tight truncate mt-0.5 ${
+                      active ? 'opacity-75' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {sublabel}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Active Stage + Personal Records Rail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-8 min-w-0">
+          {tab === 'pulse' && (
+            <CampusPulseDeck
+              takes={takes}
+              stats={stats}
+              onStatsUpdated={handleStatsUpdated}
+              onRunSubmitted={handleRunSubmitted}
+              onBroadcastVote={handleBroadcastVote}
+              onLaunchMode={(targetMode) => setTab(targetMode)}
+            />
+          )}
           {tab === 'hot_takes' && (
             <HotTakesDeck
               takes={takes}
@@ -364,6 +423,27 @@ export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaVie
               onTakesLoaded={setTakes}
               onCustomTakeAdded={handleCustomTakeAdded}
               onBroadcastVote={handleBroadcastVote}
+            />
+          )}
+          {tab === 'bolt_grid' && (
+            <BoltGridGame
+              stats={stats}
+              onStatsUpdated={handleStatsUpdated}
+              onRunSubmitted={handleRunSubmitted}
+            />
+          )}
+          {tab === 'word_clash' && (
+            <WordClashGame
+              stats={stats}
+              onStatsUpdated={handleStatsUpdated}
+              onRunSubmitted={handleRunSubmitted}
+            />
+          )}
+          {tab === 'draw_guess' && (
+            <DrawGuessGame
+              stats={stats}
+              onStatsUpdated={handleStatsUpdated}
+              onRunSubmitted={handleRunSubmitted}
             />
           )}
           {tab === '2048' && (
@@ -425,12 +505,28 @@ export function ArenaView({ initialMode = 'hot_takes', onOpenProfile }: ArenaVie
 
             <div className="pt-2 border-t border-slate-900/[0.07] dark:border-white/[0.08] space-y-2.5 text-xs tabular-nums">
               <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Pulse Drops Cleared</span>
+                <span className="font-bold text-[#FF5C35]">{stats.pulseCardsCleared}</span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Takes Rated</span>
                 <span className="font-bold text-[#0F172A] dark:text-white">{stats.takesVoted}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Mind-Reader Best</span>
                 <span className="font-bold text-[#FF5C35]">{stats.bestMindReaderStreak}x</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Bolt Grid / Draw Wins</span>
+                <span className="font-bold text-[#0F172A] dark:text-white">
+                  {stats.boltGridWins} / {stats.drawGuessWins}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Word Clash Best</span>
+                <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                  {stats.wordClashBest.toLocaleString()} pts
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Campus 2048 Best</span>

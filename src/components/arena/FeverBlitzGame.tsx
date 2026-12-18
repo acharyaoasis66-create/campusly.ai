@@ -277,22 +277,22 @@ export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverB
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums border-y border-slate-900/[0.07] dark:border-white/[0.08] py-3.5">
-          <div>
-            <span className="block text-[11px] uppercase tracking-wider text-slate-400">Best Score</span>
-            <span className="font-display text-lg font-extrabold text-[#0F172A] dark:text-white">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums border-y border-slate-900/[0.07] dark:border-white/[0.08] py-3.5">
+          <div className="min-w-0">
+            <span className="block text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400 truncate">Best Score</span>
+            <span className="font-display text-base sm:text-lg font-extrabold text-[#0F172A] dark:text-white">
               {stats.bestBlitzScore.toLocaleString()}
             </span>
           </div>
-          <div>
-            <span className="block text-[11px] uppercase tracking-wider text-slate-400">Best Streak</span>
-            <span className="font-display text-lg font-extrabold text-[#FF5C35]">
+          <div className="min-w-0">
+            <span className="block text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400 truncate">Best Streak</span>
+            <span className="font-display text-base sm:text-lg font-extrabold text-[#FF5C35]">
               {stats.bestBlitzStreak}x
             </span>
           </div>
-          <div>
-            <span className="block text-[11px] uppercase tracking-wider text-slate-400">Controls</span>
-            <span className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
+          <div className="min-w-0">
+            <span className="block text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400 truncate">Controls</span>
+            <span className="font-display text-xs sm:text-sm font-bold text-[#0F172A] dark:text-white">
               Tap or 1–4
             </span>
           </div>
@@ -465,7 +465,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverB
                   key={`${currentQuestion.id}_${idx}`}
                   type="button"
                   onClick={() => handleSelectOption(idx)}
-                  className={`min-h-[52px] px-4 py-3 rounded-2xl border text-left text-sm font-semibold flex items-center gap-3 active:scale-[0.98] transition-all cursor-pointer ${stateStyle}`}
+                  className={`min-h-[54px] px-3.5 sm:px-4 py-3 rounded-2xl border text-left text-sm font-semibold flex items-center gap-3 active:scale-[0.98] transition-all cursor-pointer ${stateStyle}`}
                 >
                   <span className="font-mono text-xs opacity-55 shrink-0">{idx + 1}</span>
                   <span className="leading-snug min-w-0 break-words">{opt}</span>

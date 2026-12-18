@@ -412,7 +412,7 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
             type="button"
             disabled={undosLeft <= 0 || history.length === 0}
             onClick={handleUndo}
-            className="min-h-[42px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+            className="min-h-[44px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
           >
             <Undo2 className="w-3.5 h-3.5" />
             <span>Undo ({undosLeft})</span>
@@ -420,7 +420,7 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
           <button
             type="button"
             onClick={handleRestart}
-            className="min-h-[42px] px-3 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-3 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>New Run</span>
@@ -498,9 +498,9 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
         <div
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="touch-none select-none rounded-[24px] sm:rounded-[26px] p-2.5 sm:p-3 bg-[#E4E8F2] dark:bg-[#101626] border border-slate-900/[0.07] dark:border-white/[0.08] shadow-inner"
+          className="touch-none select-none rounded-[22px] sm:rounded-[26px] p-2 sm:p-3 bg-[#E4E8F2] dark:bg-[#101626] border border-slate-900/[0.07] dark:border-white/[0.08] shadow-inner"
         >
-          <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
+          <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5">
             {grid.map((row, r) =>
               row.map((val, c) => {
                 const key = `${r}-${c}`;
@@ -512,7 +512,7 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
                 return (
                   <div
                     key={key}
-                    className={`aspect-square rounded-xl sm:rounded-2xl flex flex-col items-center justify-center p-1 transition-colors duration-150 overflow-hidden ${style} ${
+                    className={`aspect-square rounded-xl sm:rounded-2xl flex flex-col items-center justify-center p-0.5 sm:p-1 transition-colors duration-150 overflow-hidden ${style} ${
                       isPopped ? 'animate-arena-tile-pop' : ''
                     }`}
                   >
@@ -520,12 +520,12 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
                       <>
                         <span
                           className={`font-display font-extrabold leading-none tabular-nums ${
-                            val >= 1000 ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'
+                            val >= 1000 ? 'text-[15px] sm:text-lg' : 'text-lg sm:text-xl'
                           }`}
                         >
                           {val}
                         </span>
-                        <span className="text-[9px] sm:text-[10px] font-semibold opacity-80 leading-tight mt-0.5 truncate max-w-full">
+                        <span className="text-[8.5px] sm:text-[10px] font-semibold opacity-80 leading-tight mt-0.5 truncate max-w-full px-0.5">
                           {label}
                         </span>
                       </>
@@ -539,8 +539,8 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
 
         {/* Win / Game Over Overlay */}
         {(gameOver || (won2048 && !keepPlayingAfterWin)) && (
-          <div className="absolute inset-0 rounded-[24px] sm:rounded-[26px] bg-white/90 dark:bg-[#0D121E]/92 backdrop-blur-sm flex flex-col items-center justify-center text-center p-5 sm:p-6 space-y-4 animate-campus-fade">
-            <h3 className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white">
+          <div className="absolute inset-0 rounded-[22px] sm:rounded-[26px] bg-white/90 dark:bg-[#0D121E]/92 backdrop-blur-sm flex flex-col items-center justify-center text-center p-4 sm:p-6 space-y-4 animate-campus-fade">
+            <h3 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-white">
               {won2048 ? 'Legend Status Unlocked!' : newPbRun ? 'New Personal Best!' : 'Semester Complete'}
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 tabular-nums">
@@ -585,19 +585,20 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
       <div className="max-w-[390px] mx-auto grid grid-cols-4 gap-1.5 sm:gap-2">
         {(
           [
-            { dir: 'left', label: '← Left' },
-            { dir: 'up', label: '↑ Up' },
-            { dir: 'down', label: '↓ Down' },
-            { dir: 'right', label: 'Right →' },
+            { dir: 'left', arrow: '←', word: 'Left' },
+            { dir: 'up', arrow: '↑', word: 'Up' },
+            { dir: 'down', arrow: '↓', word: 'Down' },
+            { dir: 'right', arrow: '→', word: 'Right' },
           ] as const
         ).map((btn) => (
           <button
             key={btn.dir}
             type="button"
             onClick={() => applyMove(btn.dir)}
-            className="min-h-[44px] px-1 rounded-xl bg-white dark:bg-[#171E30] border border-slate-900/[0.08] dark:border-white/[0.08] text-xs font-semibold text-slate-700 dark:text-slate-200 active:scale-95 transition-transform cursor-pointer truncate"
+            className="min-h-[46px] px-1 rounded-xl bg-white dark:bg-[#171E30] border border-slate-900/[0.08] dark:border-white/[0.08] text-[11px] sm:text-xs font-semibold text-slate-700 dark:text-slate-200 active:scale-95 transition-transform cursor-pointer inline-flex items-center justify-center gap-1"
           >
-            {btn.label}
+            <span aria-hidden="true">{btn.arrow}</span>
+            <span>{btn.word}</span>
           </button>
         ))}
       </div>

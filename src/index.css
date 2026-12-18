@@ -31,7 +31,9 @@
     font-family: var(--font-sans);
     background-color: var(--campus-bg);
     color: #0F172A;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
     overscroll-behavior-y: contain;
   }
@@ -41,7 +43,7 @@
     background-color: var(--campus-bg);
     color: #0F172A;
     overflow-x: clip;
-    min-height: 100%;
+    min-height: 100dvh;
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
   }
@@ -151,6 +153,103 @@
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 18px 42px -18px rgba(0, 0, 0, 0.7);
 }
 
+/* Optical Liquid Glass Navigation Dock & Floating Rails */
+.campus-liquid-dock {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(246, 249, 255, 0.66) 52%,
+    rgba(255, 255, 255, 0.76) 100%
+  );
+  backdrop-filter: blur(26px) saturate(210%) brightness(1.03);
+  -webkit-backdrop-filter: blur(26px) saturate(210%) brightness(1.03);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  box-shadow:
+    0 1.5px 0 rgba(255, 255, 255, 0.92) inset,
+    0 -1px 0 rgba(15, 23, 42, 0.05) inset,
+    0 18px 44px -14px rgba(15, 23, 42, 0.18),
+    0 4px 12px -4px rgba(26, 99, 245, 0.08);
+}
+
+.dark .campus-liquid-dock {
+  background: linear-gradient(
+    165deg,
+    rgba(24, 31, 52, 0.76) 0%,
+    rgba(13, 18, 32, 0.72) 56%,
+    rgba(20, 27, 46, 0.78) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    0 1.5px 0 rgba(255, 255, 255, 0.18) inset,
+    0 -1px 0 rgba(0, 0, 0, 0.4) inset,
+    0 22px 48px -14px rgba(0, 0, 0, 0.82),
+    0 6px 20px -6px rgba(59, 130, 246, 0.14);
+}
+
+/* Sliding Specular Liquid Glass Active Lens */
+.campus-liquid-pill {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(238, 244, 255, 0.86) 55%,
+    rgba(255, 245, 241, 0.88) 100%
+  );
+  border: 1px solid rgba(26, 99, 245, 0.16);
+  box-shadow:
+    0 1.5px 0 rgba(255, 255, 255, 1) inset,
+    0 -1px 0 rgba(26, 99, 245, 0.08) inset,
+    0 6px 16px -6px rgba(26, 99, 245, 0.22);
+}
+
+.dark .campus-liquid-pill {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(59, 130, 246, 0.22) 56%,
+    rgba(255, 92, 53, 0.14) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 1.5px 0 rgba(255, 255, 255, 0.26) inset,
+    0 -1px 0 rgba(0, 0, 0, 0.35) inset,
+    0 8px 20px -6px rgba(37, 99, 235, 0.35);
+}
+
+/* Elevated Refractive Arena Orb on Mobile Liquid Dock */
+.campus-liquid-orb {
+  background-image: linear-gradient(145deg, #FF5A36 0%, #FF3864 46%, #1A63F5 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.48) inset,
+    0 -2px 6px rgba(0, 0, 0, 0.18) inset,
+    0 10px 24px -6px rgba(255, 56, 100, 0.52),
+    0 4px 12px -4px rgba(26, 99, 245, 0.38);
+}
+
+.dark .campus-liquid-orb {
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.34) inset,
+    0 -2px 6px rgba(0, 0, 0, 0.32) inset,
+    0 10px 26px -5px rgba(255, 56, 100, 0.58),
+    0 4px 16px -4px rgba(59, 130, 246, 0.48);
+}
+
+/* Secondary Translucent Liquid Bar / Segmented Switcher */
+.campus-liquid-bar {
+  background-color: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border-color: rgba(15, 23, 42, 0.065);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.72) inset, 0 8px 24px -16px rgba(15, 23, 42, 0.12);
+}
+
+.dark .campus-liquid-bar {
+  background-color: rgba(12, 17, 30, 0.76);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 10px 26px -16px rgba(0, 0, 0, 0.75);
+}
+
 /* Elevated flagship card surface */
 .campus-card {
   background-color: var(--campus-surface);
@@ -193,6 +292,12 @@
   .campus-glass {
     backdrop-filter: blur(12px) saturate(135%);
     -webkit-backdrop-filter: blur(12px) saturate(135%);
+  }
+
+  .campus-liquid-dock,
+  .campus-liquid-bar {
+    backdrop-filter: blur(18px) saturate(175%);
+    -webkit-backdrop-filter: blur(18px) saturate(175%);
   }
 
   .campus-card-interactive:hover {
@@ -289,6 +394,20 @@
 
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.overscroll-contain-sheet {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Prevent iOS Safari & in-app WebView focus zoom on small form inputs (<16px) */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 .nav-no-callout {

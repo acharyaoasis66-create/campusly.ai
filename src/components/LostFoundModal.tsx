@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime } from '../lib/constants';
 import { hapticTap } from '../lib/haptics';
 import {
@@ -131,6 +132,8 @@ export function LostFoundFormModal({
     }
     onClose();
   };
+
+  useBackButtonClose(open, handleCloseWithCleanup);
 
   if (!open || !profile) return null;
 
@@ -289,25 +292,23 @@ export function LostFoundFormModal({
         <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
 
         {/* Sticky Modal Header */}
-        <div className="px-5 py-3.5 border-b border-slate-900/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
-          <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-white">
+        <div className="px-4 sm:px-5 py-3 border-b border-slate-900/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#0F172A] dark:text-white truncate">
             {editingListing ? 'Edit Lost & Found Listing' : 'Report Lost or Found Item'}
           </h2>
           <button
             type="button"
             onClick={handleCloseWithCleanup}
             aria-label="Close dialog"
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Scrollable Form Body */}
-        <form
-          onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto px-5 py-4 space-y-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]"
-        >
+        {/* Form Body + Pinned Thumb-Zone Action Bar */}
+        <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
+          <div className="flex-1 overflow-y-auto overscroll-contain-sheet px-4 sm:px-5 py-4 space-y-4">
           {/* Lost vs Found Toggle */}
           <div className="grid grid-cols-2 gap-2.5">
             {(
@@ -518,7 +519,7 @@ export function LostFoundFormModal({
                     type="button"
                     onClick={() => handleRemoveImage(img)}
                     aria-label="Remove photo"
-                    className="absolute top-1 right-1 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-rose-600 transition-colors cursor-pointer"
+                    className="absolute top-1 right-1 min-w-[36px] min-h-[36px] rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-rose-600 transition-colors cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -553,12 +554,12 @@ export function LostFoundFormModal({
                 </div>
               </div>
 
-              <label className="flex items-start gap-2.5 text-xs font-semibold text-amber-950 dark:text-amber-100 cursor-pointer select-none">
+              <label className="min-h-[48px] p-2.5 rounded-xl bg-white/60 dark:bg-black/20 flex items-start gap-3 text-xs font-semibold text-amber-950 dark:text-amber-100 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={privacyConfirmed}
                   onChange={(e) => setPrivacyConfirmed(e.target.checked)}
-                  className="mt-0.5 rounded border-amber-400 text-indigo-600 focus:ring-indigo-500"
+                  className="mt-0.5 w-5 h-5 shrink-0 rounded border-amber-400 text-indigo-600 focus:ring-indigo-500"
                 />
                 <span>
                   I confirm no private ID numbers, financial details, or phone numbers are exposed in photos or text.
@@ -572,8 +573,10 @@ export function LostFoundFormModal({
               {errorMsg}
             </p>
           )}
+          </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-2">
+          {/* Sticky Bottom Sheet Action Bar */}
+          <div className="shrink-0 px-4 sm:px-5 py-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] sm:pb-4 border-t border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#101522] flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={handleCloseWithCleanup}
@@ -584,7 +587,7 @@ export function LostFoundFormModal({
             <button
               type="submit"
               disabled={submitting || uploadingCount > 0}
-              className="min-h-[44px] px-5 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-[46px] px-5 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>
@@ -633,6 +636,8 @@ export function LostFoundDetailModal({
     setActionErr(null);
     setBusyAction(false);
   }, [listing?.id]);
+
+  useBackButtonClose(Boolean(listing), onClose);
 
   if (!listing || !profile) return null;
 
@@ -696,7 +701,7 @@ export function LostFoundDetailModal({
         <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mt-3 shrink-0" />
 
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-900/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3 border-b border-slate-900/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`text-xs font-extrabold uppercase tracking-wider shrink-0 ${
@@ -717,14 +722,14 @@ export function LostFoundDetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close details"
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
+        <div className="flex-1 overflow-y-auto overscroll-contain-sheet px-4 sm:px-5 py-4 space-y-4">
           {/* Image Gallery Carousel */}
           {activeMedia && (
             <div className="space-y-2">
@@ -742,7 +747,7 @@ export function LostFoundDetailModal({
                         setPhotoIdx((i) => (i - 1 + mediaList.length) % mediaList.length)
                       }
                       aria-label="Previous photo"
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center cursor-pointer"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center cursor-pointer"
                     >
                       <ChevronLeft className="w-5 h-5" />
                     </button>
@@ -750,7 +755,7 @@ export function LostFoundDetailModal({
                       type="button"
                       onClick={() => setPhotoIdx((i) => (i + 1) % mediaList.length)}
                       aria-label="Next photo"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/55 text-white flex items-center justify-center cursor-pointer"
                     >
                       <ChevronRight className="w-5 h-5" />
                     </button>
@@ -870,8 +875,10 @@ export function LostFoundDetailModal({
               {actionErr}
             </p>
           )}
+        </div>
 
-          {/* Primary Actions */}
+        {/* Sticky Bottom Sheet Action Bar */}
+        <div className="shrink-0 px-4 sm:px-5 py-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] sm:pb-4 border-t border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#101522]">
           {!isOwner ? (
             <button
               type="button"
@@ -889,8 +896,8 @@ export function LostFoundDetailModal({
               </span>
             </button>
           ) : (
-            <div className="space-y-3 pt-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {listing.status === 'active' ? (
                   <button
                     type="button"
@@ -930,13 +937,13 @@ export function LostFoundDetailModal({
               </div>
 
               {!confirmDelete ? (
-                <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex items-center justify-between gap-2">
                   {listing.status === 'active' && (
                     <button
                       type="button"
                       disabled={busyAction}
                       onClick={() => void handleStatusChange('closed')}
-                      className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
                     >
                       Close Listing
                     </button>
@@ -945,7 +952,7 @@ export function LostFoundDetailModal({
                     type="button"
                     disabled={busyAction}
                     onClick={() => setConfirmDelete(true)}
-                    className="ml-auto min-h-[40px] px-3 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="ml-auto min-h-[44px] px-3 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Delete Permanently</span>
@@ -960,7 +967,7 @@ export function LostFoundDetailModal({
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="min-h-[38px] px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                      className="min-h-[44px] px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -968,7 +975,7 @@ export function LostFoundDetailModal({
                       type="button"
                       disabled={busyAction}
                       onClick={handlePermanentDelete}
-                      className="min-h-[38px] px-4 rounded-xl bg-rose-600 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-xl bg-rose-600 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       {busyAction && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       <span>Confirm Delete</span>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bot, Check, Copy, Play, RotateCcw, Share2, Swords, Users } from 'lucide-react';
+import { AlertCircle, Bot, Check, Copy, Play, RotateCcw, Share2, Swords, Users, Zap } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   playArenaPop,
@@ -14,9 +14,11 @@ import {
   GHOST_DIFFICULTIES,
   type GhostDifficulty,
   type SubmitArenaRunResponse,
+  subscribeArenaQuickMatch,
   submitArenaRunToServer,
 } from '../../services/arenaService';
 import { createPost } from '../../services/campuslyService';
+import { WaitingMiniArcade } from './WaitingMiniArcade';
 
 interface LiveDuelGameProps {
   stats: ArenaStats;
@@ -107,8 +109,11 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
   const [lastMatchXp, setLastMatchXp] = useState<number | null>(null);
   const [lastDailyBonus, setLastDailyBonus] = useState(0);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
+  const [quickMatching, setQuickMatching] = useState(false);
+  const [queueCount, setQueueCount] = useState(1);
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const quickUnsubRef = useRef<(() => void) | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
   const armTimerRef = useRef<number | null>(null);
   const ghostTimerRef = useRef<number | null>(null);
@@ -142,6 +147,10 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
   }, []);
 
   const leaveChannel = useCallback(() => {
+    if (quickUnsubRef.current) {
+      quickUnsubRef.current();
+      quickUnsubRef.current = null;
+    }
     if (channelRef.current) {
       void supabase.removeChannel(channelRef.current);
       channelRef.current = null;
@@ -325,14 +334,16 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
   ]);
 
   // Connect to a Supabase Realtime Duel Room
-  const connectRoom = (code: string, hostRole: boolean) => {
+  const connectRoom = useCallback((code: string, hostRole: boolean, knownOpponent?: string) => {
     leaveChannel();
     clearTimers();
+    setQuickMatching(false);
     const cleanCode = code.trim().toUpperCase();
     setRoomCode(cleanCode);
     setIsHost(hostRole);
     setVsGhost(false);
     setOpponentLeft(false);
+    setOpponentName(knownOpponent || 'Opponent');
     setLastMatchXp(null);
     setLastDailyBonus(0);
     matchSubmittedRef.current = false;
@@ -395,6 +406,23 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
           await ch.track({ uid, name: myName, joinedAt: Date.now() });
         }
       });
+  }, [clearTimers, ghostDifficulty, leaveChannel, myName, startRoundChallenge, uid]);
+
+  const startQuickMatch = () => {
+    leaveChannel();
+    clearTimers();
+    setQuickMatching(true);
+    setQueueCount(1);
+    setDuelMode('waiting_friend');
+    quickUnsubRef.current = subscribeArenaQuickMatch({
+      mode: 'duel',
+      uid,
+      displayName: myName,
+      onWaitingCount: setQueueCount,
+      onMatched: ({ roomCode: matchedCode, isHost: host, opponentName: opp }) => {
+        connectRoom(matchedCode, host, opp);
+      },
+    });
   };
 
   const launchGhostDuel = (difficultyOverride?: GhostDifficulty) => {
@@ -403,6 +431,7 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
       GHOST_DIFFICULTIES.find((d) => d.id === activeDifficulty)?.label || 'Ghost Rival';
     leaveChannel();
     clearTimers();
+    setQuickMatching(false);
     setVsGhost(true);
     setIsHost(true);
     setOpponentLeft(false);
@@ -558,7 +587,31 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={startQuickMatch}
+              className="min-h-[56px] px-4 py-3 rounded-2xl campus-btn-primary text-left flex items-center gap-3 cursor-pointer"
+            >
+              <Zap className="w-5 h-5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">Quick Match</p>
+                <p className="text-[11px] opacity-85 truncate">Auto-pair online</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => connectRoom(makeRoomCode(), true)}
+              className="min-h-[56px] px-4 py-3 rounded-2xl border border-indigo-500/25 bg-[#EEF2FF] dark:bg-[#171C33] text-[#0F172A] dark:text-white text-left flex items-center gap-3 cursor-pointer"
+            >
+              <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">Friend Room</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">4-char live code</p>
+              </div>
+            </button>
+
             <button
               type="button"
               onClick={() => launchGhostDuel()}
@@ -566,22 +619,10 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
             >
               <Bot className="w-5 h-5 shrink-0" />
               <div className="min-w-0">
-                <p className="text-sm font-bold truncate">Fight Ghost Rival</p>
+                <p className="text-sm font-bold truncate">Ghost Rival</p>
                 <p className="text-[11px] opacity-85 truncate">
-                  {GHOST_DIFFICULTIES.find((d) => d.id === ghostDifficulty)?.label} · Instant start
+                  {GHOST_DIFFICULTIES.find((d) => d.id === ghostDifficulty)?.label} · Instant
                 </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => connectRoom(makeRoomCode(), true)}
-              className="min-h-[56px] px-4 py-3 rounded-2xl campus-btn-primary text-left flex items-center gap-3 cursor-pointer"
-            >
-              <Users className="w-5 h-5 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-sm font-bold truncate">Create Friend Room</p>
-                <p className="text-[11px] opacity-85 truncate">Get 4-char live duel code</p>
               </div>
             </button>
           </div>
@@ -600,12 +641,12 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
               value={joinInput}
               onChange={(e) => setJoinInput(e.target.value.toUpperCase().slice(0, 6))}
               placeholder="Enter friend’s room code (e.g. K7Q2)"
-              className="flex-1 min-h-[46px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-4 text-sm font-mono uppercase tracking-widest text-[#0F172A] dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
+              className="flex-1 min-w-0 min-h-[46px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#161D2F] px-4 text-sm font-mono uppercase tracking-widest text-[#0F172A] dark:text-white placeholder:normal-case placeholder:tracking-normal placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/35"
             />
             <button
               type="submit"
               disabled={joinInput.trim().length < 4}
-              className="min-h-[46px] px-5 rounded-2xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-bold disabled:opacity-40 cursor-pointer"
+              className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-bold disabled:opacity-40 cursor-pointer shrink-0"
             >
               Join Duel
             </button>
@@ -622,29 +663,35 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
 
   if (duelMode === 'waiting_friend') {
     return (
-      <div className="campus-card rounded-[28px] p-6 sm:p-8 text-center space-y-5">
+      <div className="campus-card rounded-[28px] p-5 sm:p-7 text-center space-y-5">
         <Swords className="w-8 h-8 mx-auto text-indigo-600 dark:text-indigo-400" />
         <div className="space-y-1">
           <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Waiting for Classmate
+            {quickMatching ? `Matching Online (${queueCount} in queue)` : 'Waiting for Classmate'}
           </p>
-          <p className="font-display text-4xl font-extrabold tracking-[0.2em] text-[#0F172A] dark:text-white font-mono">
-            {roomCode}
-          </p>
+          {!quickMatching && (
+            <p className="font-display text-4xl font-extrabold tracking-[0.2em] text-[#0F172A] dark:text-white font-mono">
+              {roomCode}
+            </p>
+          )}
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Share this code with a friend so they can tap “Join Duel”. Starts automatically when both join!
+            {quickMatching
+              ? 'Warm up with floating targets below—you will jump straight in when paired!'
+              : 'Share this code with a friend so they can tap “Join Duel”. Starts automatically when both join!'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleCopyCode}
-            className="min-h-[44px] px-4 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-            <span>{copiedCode ? 'Code Copied' : 'Copy Code'}</span>
-          </button>
+          {!quickMatching && (
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              className="min-h-[44px] px-4 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+              <span>{copiedCode ? 'Code Copied' : 'Copy Code'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => launchGhostDuel()}
@@ -664,6 +711,8 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
             Cancel
           </button>
         </div>
+
+        <WaitingMiniArcade />
       </div>
     );
   }
@@ -754,14 +803,14 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
   return (
     <div className="space-y-4">
       {/* Live Scoreboard */}
-      <div className="campus-card rounded-2xl px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm tabular-nums">
-        <span className="font-bold text-[#0F172A] dark:text-white truncate max-w-[110px] sm:max-w-none">
+      <div className="campus-card rounded-2xl px-3.5 sm:px-4 py-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs sm:text-sm tabular-nums">
+        <span className="font-bold text-[#0F172A] dark:text-white truncate">
           {myName} <span className="text-indigo-600 dark:text-indigo-400">{myScore}</span>
         </span>
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-          Round {round}/5 · {challenge.kind === 'reflex' ? 'Reflex' : 'Color Trap'}
+        <span className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center whitespace-nowrap">
+          R{round}/5 · {challenge.kind === 'reflex' ? 'Reflex' : 'Color'}
         </span>
-        <span className="font-bold text-[#0F172A] dark:text-white truncate max-w-[125px] sm:max-w-none">
+        <span className="font-bold text-[#0F172A] dark:text-white truncate text-right">
           <span className="text-[#FF5C35]">{oppScore}</span> {opponentName}
         </span>
       </div>
@@ -798,7 +847,7 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
 
       {/* Round Countdown Overlay / Stage */}
       {roundPhase === 'countdown' ? (
-        <div className="campus-card rounded-[28px] min-h-[260px] p-6 flex flex-col items-center justify-center text-center space-y-2 animate-campus-fade">
+        <div className="campus-card rounded-[26px] sm:rounded-[28px] min-h-[220px] sm:min-h-[260px] p-5 sm:p-6 flex flex-col items-center justify-center text-center space-y-2 animate-campus-fade">
           <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
             Get Ready · Round 1 Starting
           </p>
@@ -815,7 +864,7 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
         <button
           type="button"
           onClick={handleReflexAction}
-          className={`w-full min-h-[260px] rounded-[28px] p-6 flex flex-col items-center justify-center text-center gap-2 transition-colors cursor-pointer select-none ${
+          className={`w-full min-h-[220px] sm:min-h-[260px] rounded-[26px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col items-center justify-center text-center gap-2 transition-colors cursor-pointer select-none ${
             roundPhase === 'arming'
               ? 'bg-[#FFF3EE] dark:bg-[#2A1713] border-2 border-[#FF5C35]/35 text-[#E04322] dark:text-[#FF8566]'
               : roundPhase === 'active'
@@ -842,14 +891,14 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
             </>
           )}
           {roundPhase === 'round_result' && (
-            <p className="font-display text-xl font-bold tabular-nums">{roundBanner}</p>
+            <p className="font-display text-lg sm:text-xl font-bold tabular-nums">{roundBanner}</p>
           )}
         </button>
       ) : (
-        <div className="campus-card rounded-[28px] p-5 sm:p-7 text-center space-y-5">
+        <div className="campus-card rounded-[26px] sm:rounded-[28px] p-4 sm:p-7 text-center space-y-4 sm:space-y-5">
           {roundPhase === 'arming' && (
-            <div className="py-10 space-y-2">
-              <p className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white">
+            <div className="py-8 sm:py-10 space-y-2">
+              <p className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] dark:text-white">
                 GET READY: STROOP TRAP
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -865,7 +914,7 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
                   Tap the INK COLOR
                 </p>
                 <p
-                  className="font-display text-4xl sm:text-5xl font-extrabold tracking-wide py-3"
+                  className="font-display text-4xl sm:text-5xl font-extrabold tracking-wide py-2 sm:py-3"
                   style={{ color: challenge.inkColor.hex }}
                 >
                   {challenge.wordText}
@@ -879,14 +928,14 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 {STROOP_COLORS.map((col) => (
                   <button
                     key={col.name}
                     type="button"
                     disabled={myRoundMs !== null}
                     onClick={() => handleStroopChoice(col.name)}
-                    className="min-h-[54px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#171E30] font-display text-sm font-extrabold flex items-center justify-center gap-2.5 active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
+                    className="min-h-[58px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#171E30] font-display text-sm font-extrabold flex items-center justify-center gap-2.5 active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
                   >
                     <span
                       className="w-3.5 h-3.5 rounded-full shrink-0"

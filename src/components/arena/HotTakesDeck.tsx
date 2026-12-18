@@ -374,12 +374,12 @@ export function HotTakesDeck({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {profile && stats.bestMindReaderStreak >= 2 && (
             <button
               type="button"
               onClick={handleShareStreakToFeed}
-              className="min-h-[42px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{shareStatus || 'Share Streak'}</span>
@@ -389,7 +389,7 @@ export function HotTakesDeck({
           <button
             type="button"
             onClick={() => setComposerOpen((v) => !v)}
-            className="min-h-[42px] px-3.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-3.5 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             {composerOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
             <span>{composerOpen ? 'Close' : 'Drop a Take'}</span>
@@ -408,7 +408,7 @@ export function HotTakesDeck({
                 setCategoryFilter(cat);
                 setCursor(0);
               }}
-              className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
                 categoryFilter === cat
                   ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A]'
                   : 'bg-white/80 dark:bg-[#171E30] border border-slate-900/[0.07] dark:border-white/[0.08] text-slate-600 dark:text-slate-300'
@@ -419,7 +419,7 @@ export function HotTakesDeck({
           ))}
         </div>
 
-        <div className="flex items-center gap-1 bg-white/80 dark:bg-[#101522] p-1 rounded-xl border border-slate-900/[0.06] dark:border-white/[0.08] self-start sm:self-auto shrink-0">
+        <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-white/80 dark:bg-[#101522] p-1 rounded-xl border border-slate-900/[0.06] dark:border-white/[0.08] w-full sm:w-auto shrink-0">
           {(
             [
               { id: 'fresh', label: 'Fresh' },
@@ -434,7 +434,7 @@ export function HotTakesDeck({
                 setTrendMode(item.id);
                 setCursor(0);
               }}
-              className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+              className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                 trendMode === item.id
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-500 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -513,7 +513,7 @@ export function HotTakesDeck({
       )}
 
       {/* Interactive Swipe Deck Stage */}
-      <div className="relative min-h-[285px] sm:min-h-[320px] flex items-center justify-center select-none">
+      <div className="relative min-h-[240px] sm:min-h-[320px] flex items-center justify-center select-none">
         {nextTake && !revealedResult && (
           <div
             aria-hidden="true"
@@ -531,12 +531,12 @@ export function HotTakesDeck({
               transform: `translate3d(${dragX}px, ${Math.abs(dragX) * 0.04}px, 0) rotate(${dragX * 0.05}deg)`,
               transition: dragging ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
-            className="relative w-full campus-card rounded-[28px] p-5 sm:p-8 flex flex-col justify-between min-h-[268px] sm:min-h-[296px] touch-none cursor-grab active:cursor-grabbing overflow-hidden"
+            className="relative w-full campus-card rounded-[26px] sm:rounded-[28px] p-4 sm:p-8 flex flex-col justify-between min-h-[228px] sm:min-h-[296px] touch-none cursor-grab active:cursor-grabbing overflow-hidden"
           >
             {swipeDir === 'agree' && !revealedResult && (
               <div
                 style={{ opacity: Math.max(0.2, swipeIntensity) }}
-                className="pointer-events-none absolute top-5 right-5 px-3 py-1 rounded-xl border-2 border-emerald-500 text-emerald-600 dark:text-emerald-400 font-display text-sm font-extrabold tracking-wide rotate-6"
+                className="pointer-events-none absolute top-4 right-4 sm:top-5 sm:right-5 px-3 py-1 rounded-xl border-2 border-emerald-500 text-emerald-600 dark:text-emerald-400 font-display text-sm font-extrabold tracking-wide rotate-6"
               >
                 FACTS
               </div>
@@ -544,13 +544,13 @@ export function HotTakesDeck({
             {swipeDir === 'cap' && !revealedResult && (
               <div
                 style={{ opacity: Math.max(0.2, swipeIntensity) }}
-                className="pointer-events-none absolute top-5 left-5 px-3 py-1 rounded-xl border-2 border-[#FF5C35] text-[#FF5C35] font-display text-sm font-extrabold tracking-wide -rotate-6"
+                className="pointer-events-none absolute top-4 left-4 sm:top-5 sm:left-5 px-3 py-1 rounded-xl border-2 border-[#FF5C35] text-[#FF5C35] font-display text-sm font-extrabold tracking-wide -rotate-6"
               >
                 CAP
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 truncate">
                 {activeTake.category}
               </span>
@@ -559,8 +559,8 @@ export function HotTakesDeck({
               </span>
             </div>
 
-            <div className="my-5 sm:my-6">
-              <p className="font-display text-lg sm:text-2xl font-bold leading-snug text-[#0F172A] dark:text-white">
+            <div className="my-4 sm:my-6">
+              <p className="font-display text-lg sm:text-2xl font-bold leading-snug text-[#0F172A] dark:text-white break-words">
                 “{activeTake.prompt}”
               </p>
             </div>
@@ -609,26 +609,28 @@ export function HotTakesDeck({
         )}
       </div>
 
-      {/* Big Tactile Action Controls (>= 52px) */}
-      <div className="grid grid-cols-2 gap-3">
+      {/* Big Tactile Action Controls (>= 54px) */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
         <button
           type="button"
           disabled={!activeTake || Boolean(revealedResult)}
           onClick={() => void commitVote('cap')}
-          className="min-h-[52px] px-3 rounded-2xl border border-[#FF5C35]/25 bg-[#FFF3EE] dark:bg-[#2A1713] hover:border-[#FF5C35]/55 text-[#E04322] dark:text-[#FF7D5D] font-display text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+          className="min-h-[54px] px-2.5 sm:px-3 rounded-2xl border border-[#FF5C35]/25 bg-[#FFF3EE] dark:bg-[#2A1713] hover:border-[#FF5C35]/55 text-[#E04322] dark:text-[#FF7D5D] font-display text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
         >
           <ThumbsDown className="w-4 h-4 shrink-0" />
-          <span className="truncate">Cap (Disagree)</span>
+          <span className="sm:hidden">Cap</span>
+          <span className="hidden sm:inline truncate">Cap (Disagree)</span>
         </button>
 
         <button
           type="button"
           disabled={!activeTake || Boolean(revealedResult)}
           onClick={() => void commitVote('agree')}
-          className="min-h-[52px] px-3 rounded-2xl border border-emerald-500/25 bg-[#ECFDF5] dark:bg-[#102721] hover:border-emerald-500/55 text-emerald-700 dark:text-emerald-300 font-display text-sm font-bold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+          className="min-h-[54px] px-2.5 sm:px-3 rounded-2xl border border-emerald-500/25 bg-[#ECFDF5] dark:bg-[#102721] hover:border-emerald-500/55 text-emerald-700 dark:text-emerald-300 font-display text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
         >
           <ThumbsUp className="w-4 h-4 shrink-0" />
-          <span className="truncate">Facts (Agree)</span>
+          <span className="sm:hidden">Facts</span>
+          <span className="hidden sm:inline truncate">Facts (Agree)</span>
         </button>
       </div>
 

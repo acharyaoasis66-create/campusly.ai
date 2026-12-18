@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { ArrowUpRight, Flame, RefreshCw, ThumbsDown, ThumbsUp, X } from 'lucide-react';
+import { ArrowUpRight, Flame, Gamepad2, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { playArenaPop } from '../lib/arenaAudio';
 import { hapticTap } from '../lib/haptics';
 import {
+  type ArenaMode,
   getDailyFeaturedTake,
   loadUserTakeVotes,
   saveUserTakeVote,
@@ -24,7 +26,7 @@ interface FeedViewProps {
   onOpenProfile: (uid: string) => void;
   onOpenCommunity: (communityId: string) => void;
   onOpenConversation?: (conversationId: string) => void;
-  onOpenArena?: () => void;
+  onOpenArena?: (mode?: ArenaMode | 'leaderboard') => void;
   initialStoryId?: string | null;
   onInitialStoryHandled?: () => void;
   highlightedPostId?: string | null;
@@ -352,7 +354,48 @@ export function FeedView({
         };
 
         return (
-          <div className="campus-card rounded-[24px] p-4 sm:px-5 space-y-3">
+          <div className="campus-card rounded-[26px] p-4 sm:px-5 space-y-3 border border-indigo-500/12">
+            {/* Campus Pulse & Arena Spotlight Strip */}
+            {onOpenArena && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.07]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap('medium');
+                    onOpenArena('pulse');
+                  }}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#FF5A36] via-[#FF3864] to-[#1A63F5] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm active:scale-95 transition-transform cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Open Campus Pulse</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap('light');
+                      onOpenArena('bolt_grid');
+                    }}
+                    className="min-h-[36px] px-2.5 py-1 rounded-xl bg-slate-900/[0.045] dark:bg-white/[0.07] text-[11px] font-bold text-[#0F172A] dark:text-slate-100 hover:bg-indigo-500/12 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Gamepad2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>1v1 Games</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap('light');
+                      onOpenArena('draw_guess');
+                    }}
+                    className="min-h-[36px] px-2.5 py-1 rounded-xl bg-slate-900/[0.045] dark:bg-white/[0.07] text-[11px] font-bold text-[#0F172A] dark:text-slate-100 hover:bg-[#FF5C35]/12 transition-colors cursor-pointer"
+                  >
+                    Draw &amp; Guess
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#FF5C35]">
                 <Flame className="w-3.5 h-3.5" />
@@ -361,10 +404,10 @@ export function FeedView({
               {onOpenArena && (
                 <button
                   type="button"
-                  onClick={onOpenArena}
+                  onClick={() => onOpenArena('hot_takes')}
                   className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                 >
-                  <span>Open Arena</span>
+                  <span>All Takes</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -416,8 +459,8 @@ export function FeedView({
         );
       })()}
 
-      {/* Crisp Segmented Feed Switcher */}
-      <div className="flex items-center gap-1 p-1.5 bg-white/75 dark:bg-[#101522]/85 backdrop-blur-md rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08] shadow-xs overflow-x-auto no-scrollbar">
+      {/* Liquid Glass Segmented Feed Switcher */}
+      <div className="flex items-center gap-1 p-1.5 campus-liquid-bar rounded-[20px] border overflow-x-auto no-scrollbar">
         {(
           [
             { id: 'for_you', label: 'For You' },
@@ -425,28 +468,40 @@ export function FeedView({
             { id: 'campus', label: 'Campus' },
             { id: 'saved', label: 'Saved' },
           ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => {
-              hapticTap('light');
-              setTab(item.id);
-            }}
-            className={`flex-1 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-              tab === item.id
-                ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
-            }`}
-          >
-            {item.label}
-            {item.id === 'saved' && bookmarkedPostIds.size > 0 && (
-              <span className="ml-1.5 font-mono text-[10px] opacity-75 tabular-nums">
-                {bookmarkedPostIds.size}
+        ).map((item) => {
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                hapticTap('light');
+                setTab(item.id);
+              }}
+              className={`relative flex-1 min-h-[38px] px-3.5 py-1.5 text-xs font-semibold rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                active
+                  ? 'text-[#0F172A] dark:text-white font-bold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="feed-tab-liquid-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32, mass: 0.8 }}
+                  className="absolute inset-0 rounded-2xl campus-liquid-pill pointer-events-none"
+                />
+              )}
+              <span className="relative z-10 inline-flex items-center justify-center">
+                {item.label}
+                {item.id === 'saved' && bookmarkedPostIds.size > 0 && (
+                  <span className="ml-1.5 font-mono text-[10px] opacity-75 tabular-nums">
+                    {bookmarkedPostIds.size}
+                  </span>
+                )}
               </span>
-            )}
-          </button>
-        ))}
+            </button>
+          );
+        })}
       </div>
 
       {tab !== 'saved' && (

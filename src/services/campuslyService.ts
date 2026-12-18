@@ -1538,7 +1538,7 @@ export function subscribeComments(postId: string, onData: (items: CommentItem[])
         .select('*')
         .eq('post_id', postId)
         .order('created_at', { ascending: true })
-        .limit(100);
+        .limit(500);
       if (!error && data) {
         onData(await hydrateCommentsWithLiveProfiles(data.map(mapComment)));
       }
