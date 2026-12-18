@@ -1070,12 +1070,8 @@ export function AppShell() {
       <header
         className={`${
           isMessagesRoute ? 'hidden' : 'lg:hidden'
-        } sticky top-0 z-30 pt-safe nav-no-callout relative`}
+        } sticky top-0 z-30 pt-safe nav-no-callout campus-liquid-bar border-b`}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 campus-liquid-bar border-b"
-        />
         <div className="relative z-10 h-[52px] pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
@@ -1627,17 +1623,13 @@ export function AppShell() {
         )}
       </div>
 
-      {/* Mobile Floating Liquid Glass Dock (isolated backdrop layer so WebKit/Android blur renders cleanly behind motion pills & orb) */}
+      {/* Mobile Floating Liquid Glass Dock (opaque-frosted with direct backdrop blur so content never bleeds through) */}
       <nav
         aria-label="Mobile navigation"
-        className={`lg:hidden fixed bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] inset-x-2.5 sm:inset-x-5 max-w-[440px] mx-auto z-30 rounded-[28px] p-1.5 nav-no-callout ${
+        className={`lg:hidden fixed bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] inset-x-2.5 sm:inset-x-5 max-w-[440px] mx-auto z-30 rounded-[28px] p-1.5 nav-no-callout campus-liquid-dock ${
           isMobileChatOpen ? 'hidden md:block' : ''
         }`}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-[28px] campus-liquid-dock"
-        />
         <div className="relative z-10 grid grid-cols-5 h-[54px] items-center">
           <motion.button
             type="button"
@@ -1765,12 +1757,8 @@ export function AppShell() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-h-[88dvh] flex flex-col overflow-hidden rounded-t-[30px] shadow-2xl animate-sheet-up nav-no-callout"
+            className="relative w-full max-h-[88dvh] flex flex-col overflow-hidden rounded-t-[30px] shadow-2xl animate-sheet-up nav-no-callout bg-white/95 dark:bg-[#0E1422]/95 backdrop-blur-2xl border-t border-slate-900/10 dark:border-white/12"
           >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-t-[30px] campus-liquid-dock"
-            />
             <div className="relative z-10 px-4 sm:px-5 pt-3 pb-2.5 shrink-0 space-y-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.08]">
               <div className="w-10 h-1.5 bg-slate-300/80 dark:bg-slate-600/80 rounded-full mx-auto" />
               <div className="flex items-center justify-between">

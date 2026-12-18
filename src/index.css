@@ -140,79 +140,75 @@
 
 /* Frosted glass floating chrome (sidebars, mobile bars, floating overlays) */
 .campus-glass {
-  background-color: rgba(255, 255, 255, 0.62);
+  background-color: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(22px) saturate(175%);
   -webkit-backdrop-filter: blur(22px) saturate(175%);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 14px 36px -18px rgba(15, 23, 42, 0.1);
-  transform: translateZ(0);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 14px 36px -18px rgba(15, 23, 42, 0.12);
 }
 
 .dark .campus-glass {
-  background-color: rgba(16, 21, 34, 0.60);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 18px 42px -18px rgba(0, 0, 0, 0.7);
+  background-color: rgba(16, 21, 34, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 18px 42px -18px rgba(0, 0, 0, 0.72);
 }
 
-/* Optical Liquid Glass Navigation Dock & Floating Rails */
+/* Optical Liquid Glass Navigation Dock & Floating Rails (opaque-frosted so content never bleeds through on mobile) */
 .campus-liquid-dock {
   background: linear-gradient(
     165deg,
-    rgba(255, 255, 255, 0.56) 0%,
-    rgba(241, 246, 255, 0.44) 52%,
-    rgba(255, 255, 255, 0.54) 100%
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(244, 248, 255, 0.92) 52%,
+    rgba(255, 255, 255, 0.95) 100%
   );
-  backdrop-filter: blur(24px) saturate(195%);
-  -webkit-backdrop-filter: blur(24px) saturate(195%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(15, 23, 42, 0.09);
   box-shadow:
-    0 1.5px 0 rgba(255, 255, 255, 0.92) inset,
+    0 1.5px 0 rgba(255, 255, 255, 0.96) inset,
     0 -1px 0 rgba(15, 23, 42, 0.06) inset,
-    0 18px 44px -14px rgba(15, 23, 42, 0.2),
-    0 4px 12px -4px rgba(26, 99, 245, 0.1);
-  isolation: isolate;
-  transform: translateZ(0);
-  will-change: backdrop-filter;
+    0 18px 44px -14px rgba(15, 23, 42, 0.24),
+    0 4px 12px -4px rgba(26, 99, 245, 0.12);
 }
 
 .dark .campus-liquid-dock {
   background: linear-gradient(
-    165deg,
-    rgba(24, 32, 54, 0.56) 0%,
-    rgba(12, 17, 31, 0.48) 56%,
-    rgba(20, 27, 46, 0.58) 100%
+    180deg,
+    rgba(19, 26, 44, 0.95) 0%,
+    rgba(11, 16, 29, 0.94) 56%,
+    rgba(17, 23, 39, 0.96) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
-    0 1.5px 0 rgba(255, 255, 255, 0.2) inset,
-    0 -1px 0 rgba(0, 0, 0, 0.42) inset,
-    0 22px 48px -14px rgba(0, 0, 0, 0.82),
-    0 6px 20px -6px rgba(59, 130, 246, 0.16);
+    0 1.5px 0 rgba(255, 255, 255, 0.18) inset,
+    0 -1px 0 rgba(0, 0, 0, 0.45) inset,
+    0 22px 48px -14px rgba(0, 0, 0, 0.85),
+    0 6px 20px -6px rgba(59, 130, 246, 0.18);
 }
 
 /* Sliding Specular Liquid Glass Active Lens */
 .campus-liquid-pill {
   background: linear-gradient(
     155deg,
-    rgba(255, 255, 255, 0.9) 0%,
-    rgba(235, 242, 255, 0.78) 55%,
-    rgba(255, 244, 240, 0.82) 100%
+    rgba(226, 236, 255, 0.96) 0%,
+    rgba(236, 243, 255, 0.94) 55%,
+    rgba(255, 238, 232, 0.94) 100%
   );
-  border: 1px solid rgba(26, 99, 245, 0.18);
+  border: 1px solid rgba(26, 99, 245, 0.24);
   box-shadow:
     0 1.5px 0 rgba(255, 255, 255, 0.98) inset,
-    0 -1px 0 rgba(26, 99, 245, 0.08) inset,
-    0 6px 16px -6px rgba(26, 99, 245, 0.24);
+    0 -1px 0 rgba(26, 99, 245, 0.1) inset,
+    0 6px 16px -6px rgba(26, 99, 245, 0.22);
 }
 
 .dark .campus-liquid-pill {
   background: linear-gradient(
     155deg,
-    rgba(255, 255, 255, 0.18) 0%,
-    rgba(59, 130, 246, 0.24) 56%,
-    rgba(255, 92, 53, 0.16) 100%
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(59, 130, 246, 0.30) 56%,
+    rgba(255, 92, 53, 0.20) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   box-shadow:
     0 1.5px 0 rgba(255, 255, 255, 0.28) inset,
     0 -1px 0 rgba(0, 0, 0, 0.35) inset,
@@ -241,19 +237,17 @@
 
 /* Secondary Translucent Liquid Bar / Segmented Switcher */
 .campus-liquid-bar {
-  background-color: rgba(255, 255, 255, 0.58);
-  backdrop-filter: blur(22px) saturate(185%);
-  -webkit-backdrop-filter: blur(22px) saturate(185%);
-  border-color: rgba(15, 23, 42, 0.075);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.76) inset, 0 8px 24px -16px rgba(15, 23, 42, 0.14);
-  isolation: isolate;
-  transform: translateZ(0);
+  background-color: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border-color: rgba(15, 23, 42, 0.085);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.86) inset, 0 8px 24px -16px rgba(15, 23, 42, 0.14);
 }
 
 .dark .campus-liquid-bar {
-  background-color: rgba(12, 17, 30, 0.58);
-  border-color: rgba(255, 255, 255, 0.11);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset, 0 10px 26px -16px rgba(0, 0, 0, 0.75);
+  background-color: rgba(11, 16, 28, 0.94);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1) inset, 0 10px 26px -16px rgba(0, 0, 0, 0.78);
 }
 
 /* Elevated flagship card surface */
@@ -302,8 +296,8 @@
 
   .campus-liquid-dock,
   .campus-liquid-bar {
-    backdrop-filter: blur(24px) saturate(190%);
-    -webkit-backdrop-filter: blur(24px) saturate(190%);
+    backdrop-filter: blur(28px) saturate(190%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
   }
 
   .campus-card-interactive:hover {
