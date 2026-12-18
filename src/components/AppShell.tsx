@@ -33,6 +33,7 @@ import { hapticTap } from '../lib/haptics';
 import {
   getBrowserNotificationPermission,
   getNotificationPreferences,
+  getPushDiagnostics,
   playNotificationChime,
   registerWebPushSubscription,
   shouldNotifyForItem,
@@ -47,11 +48,13 @@ import {
   subscribeNotifications,
 } from '../services/campuslyService';
 import type { ArenaMode } from '../services/arenaService';
+import { dispatchDailyHotTakeNotification } from '../services/dailyHotTakeNotification';
 import type { AppRoute, CampusEvent, Conversation, NotificationItem } from '../types/campusly';
 import { AudioCallOverlay } from './AudioCallOverlay';
 import { Avatar } from './Avatar';
 import { BrandMark } from './BrandMark';
 import { FeedView } from './FeedView';
+import { NotificationOptInModal } from './NotificationOptInModal';
 import { PipMascot } from './PipMascot';
 import { PostComposer } from './PostComposer';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -205,6 +208,7 @@ export function AppShell() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [quickComposeOpen, setQuickComposeOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [notifPromptOpen, setNotifPromptOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -212,6 +216,7 @@ export function AppShell() {
   const [upcomingEvents, setUpcomingEvents] = useState<CampusEvent[]>([]);
   const [liveAlert, setLiveAlert] = useState<NotificationItem | null>(null);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
+  const dailyTakeCheckDoneRef = useRef<string | null>(null);
   const liveAlertTimerRef = useRef<number | null>(null);
   const routeRef = useRef<AppRoute>(route);
   const activeConversationIdRef = useRef<string | null>(activeConversationId);
@@ -248,6 +253,7 @@ export function AppShell() {
   useBackButtonClose(mobileMoreOpen, () => setMobileMoreOpen(false));
   useBackButtonClose(quickComposeOpen, () => setQuickComposeOpen(false));
   useBackButtonClose(commandOpen, () => setCommandOpen(false));
+  useBackButtonClose(notifPromptOpen, () => setNotifPromptOpen(false));
   useBackButtonClose(Boolean(pendingInviteToken), () => setPendingInviteToken(null));
 
   const applySnapshotToState = useCallback(
@@ -757,6 +763,42 @@ export function AppShell() {
     return undefined;
   }, [commitNavigation]);
 
+  // Prompt anyone with notifications off immediately upon entering the app
+  useEffect(() => {
+    if (!profile?.uid) return;
+    let cancelled = false;
+    const dismissKey = `campusly_notif_prompt_dismissed_${profile.uid}`;
+    try {
+      if (window.sessionStorage.getItem(dismissKey) === '1') {
+        return undefined;
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+
+    const checkEntryNotifications = async () => {
+      const perm = getBrowserNotificationPermission();
+      const prefs = getNotificationPreferences();
+      if (perm === 'unsupported') return;
+
+      if (perm !== 'granted' || !prefs.browserEnabled) {
+        if (!cancelled) setNotifPromptOpen(true);
+        return;
+      }
+
+      const diag = await getPushDiagnostics(profile.uid);
+      if (cancelled) return;
+      if (diag.supported && diag.vapidConfigured && !diag.serverSync.currentDeviceSynced) {
+        setNotifPromptOpen(true);
+      }
+    };
+
+    void checkEntryNotifications();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.uid]);
+
   useEffect(() => {
     if (!profile) return;
     setViewedProfileUid((prev) => prev || profile.uid);
@@ -798,9 +840,31 @@ export function AppShell() {
         setNotifications(items);
       }
 
-      // Seed seen IDs on first snapshot so login never spams old notifications
+      // Seed seen IDs on first snapshot so login never spams old notifications,
+      // then check once per day whether Today's Hot Take CTA notification should go out.
       if (seenNotifIdsRef.current === null) {
         seenNotifIdsRef.current = new Set(items.map((n) => n.id));
+        if (dailyTakeCheckDoneRef.current !== profile.uid) {
+          dailyTakeCheckDoneRef.current = profile.uid;
+          window.setTimeout(() => {
+            void dispatchDailyHotTakeNotification({
+              profile,
+              existingNotifications: items,
+            }).then((ctaAlert) => {
+              if (!ctaAlert) return;
+              const currentPrefs = getNotificationPreferences();
+              if (currentPrefs.inAppBanners) {
+                setLiveAlert(ctaAlert);
+                if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+                liveAlertTimerRef.current = window.setTimeout(() => setLiveAlert(null), 8500);
+              }
+              emitPipEvent({
+                type: 'daily_hot_take',
+                message: "Today's Hot Take is live — Vote now!",
+              });
+            });
+          }, 1600);
+        }
         return;
       }
 
@@ -828,7 +892,10 @@ export function AppShell() {
           if (prefs.inAppBanners) {
             setLiveAlert(latest);
             if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
-            liveAlertTimerRef.current = window.setTimeout(() => setLiveAlert(null), 5000);
+            liveAlertTimerRef.current = window.setTimeout(
+              () => setLiveAlert(null),
+              latest.type === 'arena' ? 8000 : 5000,
+            );
           }
           if (prefs.soundEnabled) {
             playNotificationChime();
@@ -842,6 +909,11 @@ export function AppShell() {
             emitPipEvent({
               type: 'message_received',
               message: `New message from ${latest.actorName}`,
+            });
+          } else if (latest.type === 'arena') {
+            emitPipEvent({
+              type: 'daily_hot_take',
+              message: latest.title || "Today's Hot Take is live!",
             });
           } else {
             emitPipEvent({
@@ -998,9 +1070,13 @@ export function AppShell() {
       <header
         className={`${
           isMessagesRoute ? 'hidden' : 'lg:hidden'
-        } sticky top-0 z-30 pt-safe campus-liquid-bar border-b nav-no-callout`}
+        } sticky top-0 z-30 pt-safe nav-no-callout relative`}
       >
-        <div className="h-[52px] px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 campus-liquid-bar border-b"
+        />
+        <div className="relative z-10 h-[52px] px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
             onClick={() => navigateTo('feed')}
@@ -1241,7 +1317,6 @@ export function AppShell() {
                   onOpenProfile={openProfile}
                   onOpenCommunity={openCommunity}
                   onOpenConversation={openChat}
-                  onOpenArena={openArena}
                   initialStoryId={activeStoryId}
                   onInitialStoryHandled={() => setActiveStoryId(null)}
                   highlightedPostId={highlightedPostId}
@@ -1552,14 +1627,18 @@ export function AppShell() {
         )}
       </div>
 
-      {/* Mobile Floating Liquid Glass Dock (hidden on phone when a chat thread is open; stays visible on tablet split-pane) */}
+      {/* Mobile Floating Liquid Glass Dock (isolated backdrop layer so WebKit/Android blur renders cleanly behind motion pills & orb) */}
       <nav
         aria-label="Mobile navigation"
-        className={`lg:hidden fixed bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] inset-x-2.5 sm:inset-x-5 max-w-[440px] mx-auto z-30 rounded-[28px] campus-liquid-dock p-1.5 nav-no-callout ${
+        className={`lg:hidden fixed bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] inset-x-2.5 sm:inset-x-5 max-w-[440px] mx-auto z-30 rounded-[28px] p-1.5 nav-no-callout ${
           isMobileChatOpen ? 'hidden md:block' : ''
         }`}
       >
-        <div className="grid grid-cols-5 h-[54px] items-center relative">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[28px] campus-liquid-dock"
+        />
+        <div className="relative z-10 grid grid-cols-5 h-[54px] items-center">
           <motion.button
             type="button"
             whileTap={{ scale: 0.91 }}
@@ -1686,9 +1765,13 @@ export function AppShell() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[88dvh] flex flex-col overflow-hidden campus-liquid-dock rounded-t-[30px] shadow-2xl animate-sheet-up nav-no-callout"
+            className="relative w-full max-h-[88dvh] flex flex-col overflow-hidden rounded-t-[30px] shadow-2xl animate-sheet-up nav-no-callout"
           >
-            <div className="px-4 sm:px-5 pt-3 pb-2.5 shrink-0 space-y-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.08]">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-t-[30px] campus-liquid-dock"
+            />
+            <div className="relative z-10 px-4 sm:px-5 pt-3 pb-2.5 shrink-0 space-y-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.08]">
               <div className="w-10 h-1.5 bg-slate-300/80 dark:bg-slate-600/80 rounded-full mx-auto" />
               <div className="flex items-center justify-between">
                 <BrandMark size="sm" />
@@ -1716,7 +1799,7 @@ export function AppShell() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto overscroll-contain-sheet px-4 sm:px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] space-y-3.5">
+            <div className="relative z-10 flex-1 overflow-y-auto overscroll-contain-sheet px-4 sm:px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] space-y-3.5">
               <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
                 <button
                   type="button"
@@ -1871,9 +1954,15 @@ export function AppShell() {
             isMessagesRoute
               ? 'top-[max(0.75rem,env(safe-area-inset-top,0px))]'
               : 'top-[calc(env(safe-area-inset-top,0px)+3.75rem)]'
-          } lg:top-5 right-3 left-3 sm:left-auto sm:right-5 sm:w-[360px] z-50 animate-campus-fade`}
+          } lg:top-5 right-3 left-3 sm:left-auto sm:right-5 sm:w-[376px] z-50 animate-campus-fade`}
         >
-          <div className="bg-white dark:bg-[#161E2E] border border-slate-900/12 dark:border-white/14 rounded-2xl shadow-2xl p-3.5 flex items-start gap-3">
+          <div
+            className={`border rounded-2xl shadow-2xl p-3.5 flex items-start gap-3 ${
+              liveAlert.type === 'arena'
+                ? 'bg-white dark:bg-[#161E2E] border-[#FF5C35]/40'
+                : 'bg-white dark:bg-[#161E2E] border-slate-900/12 dark:border-white/14'
+            }`}
+          >
             <button
               type="button"
               onClick={() => {
@@ -1887,7 +1976,13 @@ export function AppShell() {
               }}
               className="flex-1 min-w-0 flex items-start gap-3 text-left cursor-pointer"
             >
-              <Avatar src={liveAlert.actorAvatarUrl} name={liveAlert.actorName} size="sm" />
+              {liveAlert.type === 'arena' ? (
+                <span className="w-9 h-9 rounded-xl bg-[#FF5C35] text-white flex items-center justify-center shrink-0">
+                  <Flame className="w-4.5 h-4.5" />
+                </span>
+              ) : (
+                <Avatar src={liveAlert.actorAvatarUrl} name={liveAlert.actorName} size="sm" />
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-[#121417] dark:text-white truncate">
                   {liveAlert.title}
@@ -1895,6 +1990,12 @@ export function AppShell() {
                 <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5 leading-snug">
                   {liveAlert.body}
                 </p>
+                {liveAlert.type === 'arena' && (
+                  <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FF5C35]">
+                    <span>Vote Facts or Cap</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </span>
+                )}
               </div>
             </button>
             <button
@@ -1928,9 +2029,37 @@ export function AppShell() {
             unreadCount={unreadMessagesCount + unreadNotificationsCount}
             displayName={profile.displayName}
             onNavigate={(next) => navigateTo(next)}
+            onOpenArena={(mode) => openArena(mode)}
           />
         </div>
       )}
+
+      {/* Immediate Opt-In Notification Prompt for Users With Notifications Off */}
+      <NotificationOptInModal
+        open={notifPromptOpen}
+        userId={profile.uid}
+        onDismiss={() => {
+          setNotifPromptOpen(false);
+          try {
+            window.sessionStorage.setItem(`campusly_notif_prompt_dismissed_${profile.uid}`, '1');
+          } catch {
+            // Ignore
+          }
+        }}
+        onEnabled={() => {
+          setNotifPromptOpen(false);
+          showToast('Notifications enabled! You will get daily Hot Takes & live alerts.');
+          void dispatchDailyHotTakeNotification({
+            profile,
+            existingNotifications: notifications,
+          }).then((ctaAlert) => {
+            if (!ctaAlert) return;
+            setLiveAlert(ctaAlert);
+            if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+            liveAlertTimerRef.current = window.setTimeout(() => setLiveAlert(null), 8500);
+          });
+        }}
+      />
 
       {/* Shareable Group Invitation Acceptance Modal */}
       {pendingInviteToken && (

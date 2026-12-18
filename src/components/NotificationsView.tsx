@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AtSign, Bell, BellRing, CheckCheck, ExternalLink, Gamepad2, PackageSearch, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { AtSign, Bell, BellRing, CheckCheck, ExternalLink, Flame, Gamepad2, PackageSearch, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { formatRelativeTime } from '../lib/constants';
 import {
@@ -424,7 +424,11 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                     aria-hidden="true"
                     className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#FF5C35] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
                   >
-                    <Gamepad2 className="w-3 h-3" />
+                    {n.targetId.startsWith('hot_takes') ? (
+                      <Flame className="w-3 h-3" />
+                    ) : (
+                      <Gamepad2 className="w-3 h-3" />
+                    )}
                   </span>
                 )}
               </div>
@@ -440,6 +444,11 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
                   {n.body}
                 </p>
+                {n.type === 'arena' && n.targetId.startsWith('hot_takes') && (
+                  <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FF5C35]">
+                    <span>Vote Facts or Cap →</span>
+                  </span>
+                )}
               </div>
               {!n.isRead && (
                 <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5">

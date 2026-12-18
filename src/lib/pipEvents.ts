@@ -8,7 +8,9 @@ export type PipEventType =
   | 'group_joined'
   | 'mention_received'
   | 'surprise'
-  | 'study_break';
+  | 'study_break'
+  | 'daily_hot_take'
+  | 'hot_take_voted';
 
 export interface PipEventDetail {
   type: PipEventType;

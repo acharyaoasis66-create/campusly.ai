@@ -378,7 +378,9 @@ self.addEventListener('push', (event: PushEvent) => {
               ? [{ action: 'open', title: 'Open chat' }]
               : data.type === 'quest'
                 ? [{ action: 'open', title: 'View quest' }]
-                : [{ action: 'open', title: 'Open' }],
+                : data.type === 'arena'
+                  ? [{ action: 'open', title: 'Vote Hot Take' }]
+                  : [{ action: 'open', title: 'Open' }],
         };
 
         await self.registration.showNotification(title, notificationOptions);

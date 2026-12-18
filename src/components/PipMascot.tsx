@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import {
   ArrowLeftRight,
   Coffee,
+  Dices,
   EyeOff,
+  Flame,
+  Gamepad2,
+  Music,
   Pause,
   Pizza,
   Play,
@@ -14,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { subscribePipEvents, type PipEventDetail } from '../lib/pipEvents';
+import type { ArenaMode } from '../services/arenaService';
 import type { AppRoute } from '../types/campusly';
 
 type PipMood =
@@ -30,14 +35,18 @@ type PipMood =
   | 'waving'
   | 'celebrating'
   | 'surprised'
-  | 'curious';
+  | 'curious'
+  | 'dancing'
+  | 'oracle';
 
-type PipOutfit = 'classic' | 'scholar' | 'lofi' | 'beanie' | 'wizard';
+type PipOutfit = 'classic' | 'scholar' | 'lofi' | 'beanie' | 'wizard' | 'shades' | 'champion';
 
 interface PipStats {
   tosses: number;
   maxBounces: number;
   sessionsCompleted: number;
+  xp: number;
+  tricks: number;
 }
 
 export interface PipMascotProps {
@@ -47,6 +56,7 @@ export interface PipMascotProps {
   unreadCount?: number;
   displayName?: string;
   onNavigate?: (route: AppRoute) => void;
+  onOpenArena?: (mode?: ArenaMode | 'leaderboard') => void;
 }
 
 const OUTFITS: Array<{ id: PipOutfit; label: string; vibe: string }> = [
@@ -55,6 +65,27 @@ const OUTFITS: Array<{ id: PipOutfit; label: string; vibe: string }> = [
   { id: 'lofi', label: 'Lo-Fi', vibe: 'Headphones' },
   { id: 'beanie', label: 'Beanie', vibe: 'Cozy knit' },
   { id: 'wizard', label: '2 AM Mage', vibe: 'Finals hat' },
+  { id: 'shades', label: 'Cool Shades', vibe: 'Quad icon' },
+  { id: 'champion', label: 'Crown', vibe: 'Arena king' },
+];
+
+const BOND_RANKS = [
+  { minXp: 0, title: 'Hatchling', nextXp: 60 },
+  { minXp: 60, title: 'Study Buddy', nextXp: 160 },
+  { minXp: 160, title: 'Midnight Owl', nextXp: 320 },
+  { minXp: 320, title: 'Quad Legend', nextXp: 550 },
+  { minXp: 550, title: 'Campus Icon', nextXp: 1000 },
+];
+
+const ORACLE_ANSWERS = [
+  '100% YES — Go do it right now!',
+  'Coffee first, then conquer it.',
+  'Future you will thank you. Yes!',
+  'Queue a 1v1 Arena match first!',
+  '25-minute sprint, then zero guilt!',
+  'Bold move — Pip approves!',
+  'Plot twist: take a 5-min breather.',
+  'Trust your gut — make the move!',
 ];
 
 const OUCH_QUIPS = ['BONK!', 'OWWW!', 'WHOA—WALL!', 'MY GLASSES!'];
@@ -65,7 +96,18 @@ const STORAGE_TUCKED_KEY = 'campusly_pip_tucked';
 const STORAGE_SIDE_KEY = 'campusly_pip_dock_side';
 const SESSION_WELCOMED_KEY = 'campusly_pip_welcomed_v1';
 
-function playPipChirp(kind: 'happy' | 'bonk' | 'complete' | 'flip', enabled: boolean) {
+function getBondProgress(xp: number) {
+  let current = BOND_RANKS[0];
+  for (const rank of BOND_RANKS) {
+    if (xp >= rank.minXp) current = rank;
+  }
+  const level = BOND_RANKS.indexOf(current) + 1;
+  const span = Math.max(1, current.nextXp - current.minXp);
+  const pct = Math.min(100, Math.round(((xp - current.minXp) / span) * 100));
+  return { level, title: current.title, nextXp: current.nextXp, pct };
+}
+
+function playPipChirp(kind: 'happy' | 'bonk' | 'complete' | 'flip' | 'dance', enabled: boolean) {
   if (!enabled || typeof window === 'undefined') return;
   try {
     const AudioCtx =
@@ -102,6 +144,15 @@ function playPipChirp(kind: 'happy' | 'bonk' | 'complete' | 'flip', enabled: boo
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
       osc.start(now);
       osc.stop(now + 0.15);
+    } else if (kind === 'dance') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.setValueAtTime(659.25, now + 0.08);
+      osc.frequency.setValueAtTime(783.99, now + 0.16);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      osc.start(now);
+      osc.stop(now + 0.35);
     } else {
       // Gentle two-note chime for study timer finish
       osc.type = 'sine';
@@ -142,6 +193,7 @@ export function PipMascot({
   unreadCount = 0,
   displayName,
   onNavigate,
+  onOpenArena,
 }: PipMascotProps) {
   const uid = useId().replace(/:/g, '');
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -158,6 +210,7 @@ export function PipMascot({
   const [isReducedMotion, setIsReducedMotion] = useState(false);
   const [dismissedHint, setDismissedHint] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
+  const [oracleVerdict, setOracleVerdict] = useState<string | null>(null);
 
   const [outfit, setOutfit] = useState<PipOutfit>(() => {
     if (typeof window === 'undefined') return 'classic';
@@ -183,21 +236,27 @@ export function PipMascot({
   const [celebrateKey, setCelebrateKey] = useState(0);
 
   const [stats, setStats] = useState<PipStats>(() => {
-    if (typeof window === 'undefined') return { tosses: 0, maxBounces: 0, sessionsCompleted: 0 };
+    if (typeof window === 'undefined') {
+      return { tosses: 0, maxBounces: 0, sessionsCompleted: 0, xp: 0, tricks: 0 };
+    }
     try {
       const parsed = JSON.parse(window.localStorage.getItem(STORAGE_STATS_KEY) || '{}');
       return {
         tosses: Number(parsed.tosses || 0),
         maxBounces: Number(parsed.maxBounces || 0),
         sessionsCompleted: Number(parsed.sessionsCompleted || 0),
+        xp: Number(parsed.xp || (Number(parsed.tosses || 0) * 6 + Number(parsed.sessionsCompleted || 0) * 25)),
+        tricks: Number(parsed.tricks || 0),
       };
     } catch {
-      return { tosses: 0, maxBounces: 0, sessionsCompleted: 0 };
+      return { tosses: 0, maxBounces: 0, sessionsCompleted: 0, xp: 0, tricks: 0 };
     }
   });
 
-  // Pomodoro Focus Timer state (25 min focus / 5 min break)
+  // Flexible Pomodoro Focus Timer state (15/25/45m focus or 5/10m break)
   const [timerMode, setTimerMode] = useState<'focus' | 'break'>('focus');
+  const [focusMinutes, setFocusMinutes] = useState<15 | 25 | 45>(25);
+  const [breakMinutes, setBreakMinutes] = useState<5 | 10>(5);
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
 
@@ -209,11 +268,17 @@ export function PipMascot({
   timerRunningRef.current = timerRunning;
   const outfitRef = useRef(outfit);
   outfitRef.current = outfit;
+  const focusMinutesRef = useRef(focusMinutes);
+  focusMinutesRef.current = focusMinutes;
+  const breakMinutesRef = useRef(breakMinutes);
+  breakMinutesRef.current = breakMinutes;
 
   const firstName = useMemo(() => {
     const clean = (displayName || '').trim().split(/\s+/)[0];
     return clean || '';
   }, [displayName]);
+
+  const bond = useMemo(() => getBondProgress(stats.xp), [stats.xp]);
 
   const contextQuips = useMemo(() => {
     const hr = new Date().getHours();
@@ -225,7 +290,11 @@ export function PipMascot({
       base.push(`You've got ${unreadCount} new ${unreadCount === 1 ? 'ping' : 'pings'}!`);
     }
     if (route === 'study') {
-      base.push('Deep focus! Want a 25m timer?', 'Ace that midterm!', 'Notes + coffee = unstoppable.');
+      base.push('Deep focus! Want a sprint timer?', 'Ace that midterm!', 'Notes + coffee = unstoppable.');
+    } else if (route === 'arena') {
+      base.push('Undefeated energy today!', 'Mind-Reader streak time!', 'Go claim that crown!');
+    } else if (route === 'lost_found') {
+      base.push('Eagle eyes ON!', 'Hope everything gets returned!');
     } else if (route === 'messages') {
       base.push('Slide into those study DMs!', 'Catching up with friends?');
     } else if (route === 'events') {
@@ -244,7 +313,7 @@ export function PipMascot({
       base.push(firstName ? `Hey ${firstName}! Toss me!` : 'Toss me across the screen!');
     }
 
-    base.push('Double-tap me for a flip!', 'Campus is buzzing today!');
+    base.push('Double-tap me for a flip!', 'Check my sparkles menu!');
     return base;
   }, [route, unreadCount, firstName]);
 
@@ -433,7 +502,7 @@ export function PipMascot({
       }
       physicsRef.current.lastReactionEventTime = now;
 
-      if (detail.type === 'quest_complete' || detail.type === 'milestone') {
+      if (detail.type === 'quest_complete' || detail.type === 'milestone' || detail.type === 'hot_take_voted') {
         setCelebrateKey((k) => k + 1);
         setHeartKey((k) => k + 1);
         if (!isReducedMotion) {
@@ -448,6 +517,13 @@ export function PipMascot({
           detail.message || (detail.title ? `Crushed "${detail.title}"!` : 'Milestone unlocked!'),
           3400,
         );
+      } else if (detail.type === 'daily_hot_take') {
+        if (!isReducedMotion) {
+          physicsRef.current.vy = -250;
+          physicsRef.current.isSettling = true;
+        }
+        playPipChirp('happy', soundOnRef.current);
+        showReaction('surprised', detail.message || "Today's Hot Take is live!", 3200);
       } else if (detail.type === 'group_joined') {
         setCelebrateKey((k) => k + 1);
         playPipChirp('happy', soundOnRef.current);
@@ -506,18 +582,23 @@ export function PipMascot({
           playPipChirp('complete', soundOnRef.current);
           vibrate([30, 40, 30]);
           if (timerMode === 'focus') {
-            updateStats((s) => ({ ...s, sessionsCompleted: s.sessionsCompleted + 1 }));
+            updateStats((s) => ({
+              ...s,
+              sessionsCompleted: s.sessionsCompleted + 1,
+              xp: s.xp + 25,
+            }));
             setHeartKey((k) => k + 1);
+            setCelebrateKey((k) => k + 1);
             physicsRef.current.vy = -340;
             physicsRef.current.angularVelocity = 420;
             physicsRef.current.isSettling = true;
-            showReaction('happy', 'Focus complete! Take 5!', 2600);
+            showReaction('celebrating', `Focus done! Take ${breakMinutesRef.current}m!`, 2800);
             setTimerMode('break');
-            return 5 * 60;
+            return breakMinutesRef.current * 60;
           } else {
             showReaction('happy', 'Break over — ready to roll!', 2200);
             setTimerMode('focus');
-            return 25 * 60;
+            return focusMinutesRef.current * 60;
           }
         }
         return prev - 1;
@@ -710,58 +791,71 @@ export function PipMascot({
             if (hitEdge && impactSpeed > 300) {
               p.flightBounces += 1;
               const bounces = p.flightBounces;
-              updateStats((s) =>
-                bounces > s.maxBounces ? { ...s, maxBounces: bounces } : s,
-              );
+              updateStats((s) => ({
+                ...s,
+                maxBounces: Math.max(s.maxBounces, bounces),
+                xp: s.xp + (bounces >= 3 ? 6 : 2),
+              }));
               p.angularVelocity = (p.vx >= 0 ? 1 : -1) * Math.min(500, impactSpeed * 0.36);
-              playPipChirp('bonk', soundOnRef.current);
+              playPipChirp(bounces >= 3 ? 'flip' : 'bonk', soundOnRef.current);
               vibrate(14);
-              const quip = OUCH_QUIPS[Math.floor(Math.random() * OUCH_QUIPS.length)];
-              showReaction('ouch', quip, 900, impactSpeed > 640);
+              const quip =
+                bounces >= 4
+                  ? `${bounces}x RICOCHET PRO!`
+                  : bounces === 3
+                    ? '3x WALL COMBO!'
+                    : bounces === 2
+                      ? '2x BOUNCE!'
+                      : OUCH_QUIPS[Math.floor(Math.random() * OUCH_QUIPS.length)];
+              showReaction(bounces >= 3 ? 'celebrating' : 'ouch', quip, 980, impactSpeed > 640);
             }
 
             if (Math.hypot(p.vx, p.vy) < 95 && p.y >= maxY - 12) {
               p.isSettling = true;
             }
           } else {
-            // Cozy idle breathing, caffeinated jitter, vibing groove, curious tilt, celebration bounce, or sleepy nap
+            // Cozy idle breathing, caffeinated jitter, dancing groove, vibing sway, celebration bounce, or sleepy nap
             const curMood = moodRef.current;
             const phaseSpeed =
               curMood === 'caffeinated'
                 ? 11.5
-                : curMood === 'celebrating'
-                  ? 8.5
-                  : curMood === 'waving'
-                    ? 6.2
-                    : curMood === 'vibing'
-                      ? 4.2
-                      : 2.5;
+                : curMood === 'dancing'
+                  ? 9.8
+                  : curMood === 'celebrating' || curMood === 'oracle'
+                    ? 8.5
+                    : curMood === 'waving'
+                      ? 6.2
+                      : curMood === 'vibing'
+                        ? 4.2
+                        : 2.5;
             p.idlePhase += dt * phaseSpeed;
             const sleepy = curMood === 'sleepy';
             const amp =
               curMood === 'caffeinated'
                 ? 4.2
-                : curMood === 'celebrating'
-                  ? 5.2
+                : curMood === 'dancing' || curMood === 'celebrating'
+                  ? 5.5
                   : sleepy
                     ? 1.4
                     : 2.6;
             const breathY = Math.sin(p.idlePhase * (sleepy ? 0.65 : 1)) * amp;
-            const breathScale = 1 + Math.sin(p.idlePhase * (sleepy ? 0.65 : 1)) * 0.025;
+            const breathScale = 1 + Math.sin(p.idlePhase * (sleepy ? 0.65 : 1)) * 0.028;
             const tiltAnim =
               curMood === 'dizzy'
                 ? Math.sin(p.idlePhase * 5.2) * 8
-                : curMood === 'celebrating'
-                  ? Math.sin(p.idlePhase * 1.6) * 7
-                  : curMood === 'waving'
-                    ? Math.sin(p.idlePhase * 1.1) * 4
-                    : curMood === 'curious'
-                      ? 6.5
-                      : curMood === 'vibing'
-                        ? Math.sin(p.idlePhase) * 4.5
-                        : curMood === 'caffeinated'
-                          ? Math.sin(p.idlePhase * 1.9) * 5
-                          : 0;
+                : curMood === 'dancing'
+                  ? Math.sin(p.idlePhase * 0.9) * 11
+                  : curMood === 'celebrating'
+                    ? Math.sin(p.idlePhase * 1.6) * 7
+                    : curMood === 'waving'
+                      ? Math.sin(p.idlePhase * 1.1) * 4
+                      : curMood === 'curious' || curMood === 'oracle'
+                        ? 7.5
+                        : curMood === 'vibing'
+                          ? Math.sin(p.idlePhase) * 4.5
+                          : curMood === 'caffeinated'
+                            ? Math.sin(p.idlePhase * 1.9) * 5
+                            : 0;
 
             if (
               docked &&
@@ -899,16 +993,41 @@ export function PipMascot({
     p.angularVelocity = 680;
     p.isSettling = true;
     setHeartKey((k) => k + 1);
+    updateStats((s) => ({ ...s, tricks: s.tricks + 1, xp: s.xp + 8 }));
     playPipChirp('flip', soundOnRef.current);
     vibrate([12, 24, 12]);
     showReaction('happy', '360° Owl Flip!', 1500);
-  }, [showReaction]);
+  }, [showReaction, updateStats]);
+
+  const doDanceTrick = useCallback(() => {
+    const p = physicsRef.current;
+    p.vy = -210;
+    p.isSettling = true;
+    setCelebrateKey((k) => k + 1);
+    updateStats((s) => ({ ...s, tricks: s.tricks + 1, xp: s.xp + 8 }));
+    playPipChirp('dance', soundOnRef.current);
+    vibrate([10, 18, 10]);
+    showReaction('dancing', 'Campus groove mode!', 2600);
+  }, [showReaction, updateStats]);
+
+  const askCampusOracle = useCallback(() => {
+    const pick = ORACLE_ANSWERS[Math.floor(Math.random() * ORACLE_ANSWERS.length)];
+    setOracleVerdict(pick);
+    const p = physicsRef.current;
+    p.vy = -230;
+    p.isSettling = true;
+    updateStats((s) => ({ ...s, tricks: s.tricks + 1, xp: s.xp + 5 }));
+    playPipChirp('happy', soundOnRef.current);
+    vibrate(10);
+    showReaction('oracle', pick, 3200);
+  }, [showReaction, updateStats]);
 
   const feedEspresso = () => {
     setHubOpen(false);
     const p = physicsRef.current;
     p.vy = -310;
     p.isSettling = true;
+    updateStats((s) => ({ ...s, xp: s.xp + 6 }));
     playPipChirp('flip', soundOnRef.current);
     vibrate(15);
     showReaction('caffeinated', 'ESPRESSO ZOOMIES!!', 3200);
@@ -920,6 +1039,7 @@ export function PipMascot({
     p.vy = -220;
     p.isSettling = true;
     setHeartKey((k) => k + 1);
+    updateStats((s) => ({ ...s, xp: s.xp + 6 }));
     playPipChirp('happy', soundOnRef.current);
     vibrate(10);
     showReaction('happy', 'Best campus slice ever!', 2200);
@@ -1009,12 +1129,12 @@ export function PipMascot({
 
     const throwSpeed = movedDist > 12 ? Math.hypot(p.vx, p.vy) : 0;
     if (throwSpeed > 820) {
-      updateStats((s) => ({ ...s, tosses: s.tosses + 1 }));
+      updateStats((s) => ({ ...s, tosses: s.tosses + 1, xp: s.xp + 8 }));
       p.angularVelocity = (p.vx >= 0 ? 1 : -1) * Math.min(720, throwSpeed * 0.42);
       vibrate(12);
       showReaction('scream', 'AAAAAAAHHHHH!', 1350);
     } else if (throwSpeed > 220) {
-      updateStats((s) => ({ ...s, tosses: s.tosses + 1 }));
+      updateStats((s) => ({ ...s, tosses: s.tosses + 1, xp: s.xp + 5 }));
       p.angularVelocity = (p.vx >= 0 ? 1 : -1) * 150;
       playPipChirp('happy', soundOnRef.current);
       showReaction('happy', 'Weeee!', 950);
@@ -1028,6 +1148,7 @@ export function PipMascot({
         p.vy = -260;
         p.isSettling = true;
         setHeartKey((k) => k + 1);
+        updateStats((s) => ({ ...s, xp: s.xp + 3 }));
         playPipChirp('happy', soundOnRef.current);
         vibrate(8);
         const quip = contextQuips[p.quipIndex++ % contextQuips.length];
@@ -1065,10 +1186,14 @@ export function PipMascot({
   }
 
   const wingFlap =
-    mood === 'scream' || mood === 'grabbed' || mood === 'caffeinated' || mood === 'celebrating';
-  const wingJoy = mood === 'happy' || mood === 'vibing' || mood === 'surprised';
+    mood === 'scream' ||
+    mood === 'grabbed' ||
+    mood === 'caffeinated' ||
+    mood === 'celebrating' ||
+    mood === 'dancing';
+  const wingJoy = mood === 'happy' || mood === 'vibing' || mood === 'surprised' || mood === 'oracle';
   const wingWave = mood === 'waving';
-  const totalSeconds = timerMode === 'focus' ? 25 * 60 : 5 * 60;
+  const totalSeconds = timerMode === 'focus' ? focusMinutes * 60 : breakMinutes * 60;
   const timerProgress = Math.max(0, Math.min(100, ((totalSeconds - secondsLeft) / totalSeconds) * 100));
 
   return (
@@ -1163,8 +1288,16 @@ export function PipMascot({
             </button>
           )}
 
+          {/* Warm Focus Aura when Timer Runs */}
+          {timerRunning && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-1.5 rounded-full bg-indigo-500/20 dark:bg-blue-400/22 blur-md animate-pulse"
+            />
+          )}
+
           {/* Celebration Confetti Sparkles */}
-          {celebrateKey > 0 && mood === 'celebrating' && (
+          {celebrateKey > 0 && (mood === 'celebrating' || mood === 'dancing') && (
             <div
               key={celebrateKey}
               aria-hidden="true"
@@ -1189,8 +1322,8 @@ export function PipMascot({
             </div>
           )}
 
-          {/* Floating Music Notes when Lo-Fi Vibing */}
-          {outfit === 'lofi' && mood === 'vibing' && !speech && (
+          {/* Floating Music Notes when Lo-Fi Vibing or Dancing */}
+          {((outfit === 'lofi' && mood === 'vibing') || mood === 'dancing') && !speech && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-3 right-0 text-xs font-bold text-[#F9632B] animate-pip-z"
@@ -1337,7 +1470,7 @@ export function PipMascot({
               />
 
               {/* Head Tuft Crest (when no full hat covers it) */}
-              {outfit === 'classic' || outfit === 'lofi' ? (
+              {outfit === 'classic' || outfit === 'lofi' || outfit === 'shades' ? (
                 <path
                   d="M44 18 C45 12, 48 10, 50 13 C52 10.5, 55 13, 53 18 Z"
                   fill="#2553FF"
@@ -1509,7 +1642,7 @@ export function PipMascot({
                     strokeLinecap="round"
                   />
                 </>
-              ) : mood === 'caffeinated' || mood === 'celebrating' ? (
+              ) : mood === 'caffeinated' || mood === 'celebrating' || mood === 'dancing' || mood === 'oracle' ? (
                 <>
                   <circle cx="37" cy="39.5" r="5.3" fill="#121417" />
                   <path
@@ -1700,6 +1833,52 @@ export function PipMascot({
                   <circle cx="53" cy="14" r="1.3" fill="#FDE047" />
                 </g>
               )}
+
+              {outfit === 'shades' && (
+                <g>
+                  <rect
+                    x="25"
+                    y="31.5"
+                    width="21"
+                    height="14.5"
+                    rx="4.5"
+                    fill="#0F172A"
+                    stroke="#020617"
+                    strokeWidth="2"
+                  />
+                  <rect
+                    x="50"
+                    y="31.5"
+                    width="21"
+                    height="14.5"
+                    rx="4.5"
+                    fill="#0F172A"
+                    stroke="#020617"
+                    strokeWidth="2"
+                  />
+                  <line x1="46" y1="36" x2="50" y2="36" stroke="#020617" strokeWidth="2.6" />
+                  <line x1="21" y1="35" x2="25" y2="35" stroke="#020617" strokeWidth="2.2" />
+                  <line x1="71" y1="35" x2="75" y2="35" stroke="#020617" strokeWidth="2.2" />
+                  <line x1="29" y1="42" x2="36" y2="34" stroke="#60A5FA" strokeWidth="2.2" strokeLinecap="round" opacity="0.85" />
+                  <line x1="54" y1="42" x2="61" y2="34" stroke="#60A5FA" strokeWidth="2.2" strokeLinecap="round" opacity="0.85" />
+                </g>
+              )}
+
+              {outfit === 'champion' && (
+                <g>
+                  <path
+                    d="M31 21 L29 6 L40 13 L48 2 L56 13 L67 6 L65 21 Z"
+                    fill="#FBBF24"
+                    stroke="#D97706"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                  <rect x="30" y="19" width="36" height="4" rx="2" fill="#F59E0B" />
+                  <circle cx="48" cy="14" r="2.2" fill="#FF3864" />
+                  <circle cx="37" cy="15.5" r="1.6" fill="#2563EB" />
+                  <circle cx="59" cy="15.5" r="1.6" fill="#2563EB" />
+                </g>
+              )}
             </g>
           </svg>
         </div>
@@ -1724,64 +1903,84 @@ export function PipMascot({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full lg:w-[340px] lg:mb-24 bg-white dark:bg-[#121722] rounded-t-3xl lg:rounded-3xl border border-slate-900/10 dark:border-white/12 shadow-2xl px-5 pt-3 pb-7 lg:p-5 space-y-5 animate-sheet-up"
+            className="w-full lg:w-[360px] lg:mb-24 bg-white dark:bg-[#121722] rounded-t-3xl lg:rounded-3xl border border-slate-900/10 dark:border-white/12 shadow-2xl px-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] lg:p-5 space-y-4 max-h-[86dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
           >
             <div className="lg:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
 
-            {/* Header */}
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
-                  Pip&apos;s Corner
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {stats.tosses} tosses · {stats.maxBounces} max bounces · {stats.sessionsCompleted}{' '}
-                  focus wins
-                </p>
+            {/* Header + Bond Rank Progress */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-display text-base font-bold text-[#121417] dark:text-white">
+                      Pip&apos;s Corner
+                    </h3>
+                    <span className="text-[11px] font-bold text-[#2553FF] dark:text-[#6E92FF] tabular-nums">
+                      Lv.{bond.level} · {bond.title}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {stats.tosses} tosses · {stats.maxBounces} max bounces · {stats.sessionsCompleted}{' '}
+                    focus wins
+                  </p>
+                </div>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setDockSide((s) => (s === 'right' ? 'left' : 'right'))}
+                    aria-label="Move Pip to other corner"
+                    title={dockSide === 'right' ? 'Move Pip to left side' : 'Move Pip to right side'}
+                    className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ArrowLeftRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSoundOn((s) => !s)}
+                    aria-label={soundOn ? 'Mute Pip sounds' : 'Enable Pip sounds'}
+                    className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    {soundOn ? <Volume2 className="w-4 h-4 text-[#2553FF]" /> : <VolumeX className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHubOpen(false);
+                      setTucked(true);
+                    }}
+                    aria-label="Tuck Pip aside"
+                    title="Tuck Pip to edge"
+                    className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <EyeOff className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHubOpen(false)}
+                    aria-label="Close Pip menu"
+                    className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setDockSide((s) => (s === 'right' ? 'left' : 'right'))}
-                  aria-label="Move Pip to other corner"
-                  title={dockSide === 'right' ? 'Move Pip to left side' : 'Move Pip to right side'}
-                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <ArrowLeftRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSoundOn((s) => !s)}
-                  aria-label={soundOn ? 'Mute Pip sounds' : 'Enable Pip sounds'}
-                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  {soundOn ? <Volume2 className="w-4 h-4 text-[#2553FF]" /> : <VolumeX className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHubOpen(false);
-                    setTucked(true);
-                  }}
-                  aria-label="Tuck Pip aside"
-                  title="Tuck Pip to edge"
-                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <EyeOff className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHubOpen(false)}
-                  aria-label="Close Pip menu"
-                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 hover:text-[#121417] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span>Bond XP: {stats.xp}</span>
+                  <span>Next rank: {bond.nextXp} XP</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#2553FF] to-[#FF5C35] transition-all duration-500"
+                    style={{ width: `${bond.pct}%` }}
+                  />
+                </div>
               </div>
             </div>
 
-            {/* Study Pomodoro Focus Timer */}
-            <div className="rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121C] border border-slate-900/10 dark:border-white/10 p-4 space-y-3">
+            {/* Flexible Study Pomodoro Focus Timer */}
+            <div className="rounded-2xl bg-[#F6F5F0] dark:bg-[#0D121C] border border-slate-900/10 dark:border-white/10 p-3.5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#EAE7DF] dark:bg-[#192130]">
                   <button
@@ -1789,7 +1988,7 @@ export function PipMascot({
                     onClick={() => {
                       setTimerRunning(false);
                       setTimerMode('focus');
-                      setSecondsLeft(25 * 60);
+                      setSecondsLeft(focusMinutes * 60);
                     }}
                     className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
                       timerMode === 'focus'
@@ -1797,14 +1996,14 @@ export function PipMascot({
                         : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
-                    Focus 25m
+                    Focus {focusMinutes}m
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setTimerRunning(false);
                       setTimerMode('break');
-                      setSecondsLeft(5 * 60);
+                      setSecondsLeft(breakMinutes * 60);
                     }}
                     className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
                       timerMode === 'break'
@@ -1812,13 +2011,58 @@ export function PipMascot({
                         : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
-                    Break 5m
+                    Break {breakMinutes}m
                   </button>
                 </div>
                 <span className="font-mono text-lg font-bold text-[#121417] dark:text-white tabular-nums">
                   {formatTimer(secondsLeft)}
                 </span>
               </div>
+
+              {!timerRunning && (
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                    Duration:
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {timerMode === 'focus'
+                      ? ([15, 25, 45] as const).map((mins) => (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => {
+                              setFocusMinutes(mins);
+                              setSecondsLeft(mins * 60);
+                            }}
+                            className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer ${
+                              focusMinutes === mins
+                                ? 'bg-[#2553FF] text-white'
+                                : 'bg-white/80 dark:bg-[#192130] text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {mins}m
+                          </button>
+                        ))
+                      : ([5, 10] as const).map((mins) => (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => {
+                              setBreakMinutes(mins);
+                              setSecondsLeft(mins * 60);
+                            }}
+                            className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer ${
+                              breakMinutes === mins
+                                ? 'bg-[#2553FF] text-white'
+                                : 'bg-white/80 dark:bg-[#192130] text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {mins}m
+                          </button>
+                        ))}
+                  </div>
+                </div>
+              )}
 
               <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                 <div
@@ -1846,7 +2090,7 @@ export function PipMascot({
                   type="button"
                   onClick={() => {
                     setTimerRunning(false);
-                    setSecondsLeft(timerMode === 'focus' ? 25 * 60 : 5 * 60);
+                    setSecondsLeft(timerMode === 'focus' ? focusMinutes * 60 : breakMinutes * 60);
                   }}
                   aria-label="Reset study timer"
                   className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-900/10 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-[#192130] cursor-pointer"
@@ -1854,6 +2098,24 @@ export function PipMascot({
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
               </div>
+            </div>
+
+            {/* Campus Oracle Mini-Toy */}
+            <div className="rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] p-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#121417] dark:text-white">Campus Oracle</p>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                  {oracleVerdict || 'Need a quick yes/no verdict? Ask Pip'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={askCampusOracle}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform cursor-pointer"
+              >
+                <Dices className="w-3.5 h-3.5" />
+                <span>Ask Pip</span>
+              </button>
             </div>
 
             {/* Wardrobe Switcher */}
@@ -1896,11 +2158,11 @@ export function PipMascot({
             </div>
 
             {/* Snacks & Tricks */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={feedEspresso}
-                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-2 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 cursor-pointer"
               >
                 <Coffee className="w-3.5 h-3.5 text-[#F9632B]" />
                 <span>Espresso</span>
@@ -1908,7 +2170,7 @@ export function PipMascot({
               <button
                 type="button"
                 onClick={feedPizza}
-                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-2 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 cursor-pointer"
               >
                 <Pizza className="w-3.5 h-3.5 text-amber-500" />
                 <span>Slice</span>
@@ -1919,24 +2181,65 @@ export function PipMascot({
                   setHubOpen(false);
                   doFlipTrick();
                 }}
-                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-2 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-[#2553FF] dark:text-[#6E92FF]" />
                 <span>Flip</span>
               </button>
-            </div>
-
-            {onNavigate && route !== 'study' && (
               <button
                 type="button"
                 onClick={() => {
                   setHubOpen(false);
-                  onNavigate('study');
+                  doDanceTrick();
                 }}
-                className="w-full min-h-[40px] rounded-xl text-xs font-semibold text-[#2553FF] dark:text-[#6E92FF] hover:bg-[#EEF2FF] dark:hover:bg-[#1A2542] transition-colors cursor-pointer"
+                className="min-h-[44px] px-2 py-2 rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F8F7F4] dark:bg-[#192130] hover:border-[#2553FF]/40 text-[11px] font-semibold flex flex-col items-center justify-center gap-0.5 cursor-pointer"
               >
-                Open Study Spaces →
+                <Music className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Dance</span>
               </button>
+            </div>
+
+            {/* Quick Campus Hooks */}
+            {(onOpenArena || onNavigate) && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {onOpenArena && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHubOpen(false);
+                      onOpenArena('hot_takes');
+                    }}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#FFF3EE] dark:bg-[#2A1713] border border-[#FF5C35]/25 text-xs font-bold text-[#E04322] dark:text-[#FF7D5D] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Flame className="w-3.5 h-3.5" />
+                    <span>Hot Takes</span>
+                  </button>
+                )}
+                {onNavigate && route !== 'arena' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHubOpen(false);
+                      onNavigate('arena');
+                    }}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#EEF2FF] dark:bg-[#1A2542] text-xs font-bold text-[#2553FF] dark:text-[#6E92FF] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Gamepad2 className="w-3.5 h-3.5" />
+                    <span>Open Arena</span>
+                  </button>
+                ) : onNavigate && route !== 'study' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHubOpen(false);
+                      onNavigate('study');
+                    }}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#EEF2FF] dark:bg-[#1A2542] text-xs font-bold text-[#2553FF] dark:text-[#6E92FF] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Study Spaces →</span>
+                  </button>
+                ) : null}
+              </div>
             )}
           </div>
         </div>

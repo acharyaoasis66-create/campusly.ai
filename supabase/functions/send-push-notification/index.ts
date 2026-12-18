@@ -416,6 +416,20 @@ function buildTargetUrl(row: Pick<NotificationRow, 'target_type' | 'target_id' |
   } else if (row.target_type === 'study' && row.target_id) {
     params.set('route', 'study');
     params.set('space', row.target_id);
+  } else if (row.target_type === 'lost_found') {
+    params.set('route', 'lost_found');
+    if (row.target_id) {
+      params.set('lostFound', row.target_id);
+    }
+  } else if (row.target_type === 'arena') {
+    params.set('route', 'arena');
+    const [arenaMode, arenaRoom] = (row.target_id || '').split('::');
+    if (arenaMode) {
+      params.set('arenaMode', arenaMode);
+    }
+    if (arenaRoom) {
+      params.set('room', arenaRoom);
+    }
   } else if (row.target_type === 'post' && row.target_id) {
     params.set('route', 'feed');
     const [postId, commentId] = row.target_id.split('::');
@@ -504,14 +518,16 @@ async function handlePushRequest(
   });
 
   const isTestAction = body.action === 'test';
+  const isDailyHotTakeAction = body.action === 'daily_hot_take';
+  const isUserAction = isTestAction || isDailyHotTakeAction;
   let authenticatedTestUserId = '';
 
   // --------------------------------------------------------------------------
   // 2. Authenticate caller BEFORE VAPID initialization or database queries.
-  //    Path A (browser test) uses Supabase user JWT; Path B (webhook) uses
-  //    mandatory WEBHOOK_SECRET header verification.
+  //    Path A (browser test / daily hot take) uses Supabase user JWT; Path B
+  //    (webhook) uses mandatory WEBHOOK_SECRET header verification.
   // --------------------------------------------------------------------------
-  if (isTestAction) {
+  if (isUserAction) {
     const authHeader = req.headers.get('authorization') || '';
     const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
     if (!jwt) {
@@ -581,9 +597,9 @@ async function handlePushRequest(
   }
 
   // --------------------------------------------------------------------------
-  // Path A: Browser self-test push ({ action: "test" })
+  // Path A: Browser self-test or Daily Hot Take push ({ action: "test" | "daily_hot_take" })
   // --------------------------------------------------------------------------
-  if (isTestAction) {
+  if (isUserAction) {
     const { data: subs, error: subsErr } = await adminClient
       .from('push_subscriptions')
       .select('id, user_id, endpoint, p256dh, auth, notify_messages, notify_social')
@@ -597,7 +613,10 @@ async function handlePushRequest(
       return jsonResponse({ error: 'Unable to read push subscriptions.' }, 500, corsHeaders);
     }
 
-    const rows = (subs || []) as PushSubRow[];
+    const allRows = (subs || []) as PushSubRow[];
+    const rows = isDailyHotTakeAction
+      ? allRows.filter((s) => s.notify_social !== false)
+      : allRows;
     if (rows.length === 0) {
       return jsonResponse(
         {
@@ -614,23 +633,47 @@ async function handlePushRequest(
       );
     }
 
-    const payload = JSON.stringify({
-      id: `test-${Date.now()}`,
-      title: 'Campusly push test succeeded',
-      body: 'Delivered via Web Push + Service Worker. Background alerts are active on this device.',
-      tag: `campusly-test-${Date.now()}`,
-      url: '/?route=notifications',
-      targetType: 'notifications',
-      targetId: '',
-      type: 'test',
-      icon: '/pwa-192x192.png',
-      badge: '/notification-badge.png',
-      timestamp: Date.now(),
-    });
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const customTitle =
+      typeof body.title === 'string' && body.title.trim()
+        ? body.title.trim().slice(0, 120)
+        : "Today's Hot Take is live — Vote now!";
+    const customBody =
+      typeof body.body === 'string' && body.body.trim()
+        ? body.body.trim().slice(0, 240)
+        : 'Vote Facts or Cap on Campus Arena to build your Mind-Reader streak.';
+
+    const payload = isDailyHotTakeAction
+      ? JSON.stringify({
+          id: `daily-hot-take-${todayKey}`,
+          title: customTitle,
+          body: customBody,
+          tag: `campusly-daily-hot-take-${todayKey}`,
+          url: '/?route=arena&arenaMode=hot_takes',
+          targetType: 'arena',
+          targetId: 'hot_takes',
+          type: 'arena',
+          icon: '/pwa-192x192.png',
+          badge: '/notification-badge.png',
+          timestamp: Date.now(),
+        })
+      : JSON.stringify({
+          id: `test-${Date.now()}`,
+          title: 'Campusly push test succeeded',
+          body: 'Delivered via Web Push + Service Worker. Background alerts are active on this device.',
+          tag: `campusly-test-${Date.now()}`,
+          url: '/?route=notifications',
+          targetType: 'notifications',
+          targetId: '',
+          type: 'test',
+          icon: '/pwa-192x192.png',
+          badge: '/notification-badge.png',
+          timestamp: Date.now(),
+        });
 
     const summary = await deliverToSubscriptions(adminClient, rows, payload);
     console.info(
-      `[send-push-notification] test user=${authenticatedTestUserId.slice(0, 8)} subs=${rows.length} sent=${summary.sent} failed=${summary.failed} removed=${summary.removed}`,
+      `[send-push-notification] ${isDailyHotTakeAction ? 'daily_hot_take' : 'test'} user=${authenticatedTestUserId.slice(0, 8)} subs=${rows.length} sent=${summary.sent} failed=${summary.failed} removed=${summary.removed}`,
     );
 
     return jsonResponse(
@@ -651,8 +694,11 @@ async function handlePushRequest(
     return jsonResponse({ skipped: true, reason: 'Missing notification record' }, 200, corsHeaders);
   }
 
-  // Never push notifications back to the actor themselves
-  if (record.actor_id && record.actor_id === record.recipient_id) {
+  const isDailyArenaSelfAlert =
+    record.type === 'arena' && record.target_type === 'arena';
+
+  // Never push notifications back to the actor themselves (except scheduled/daily Arena prompts)
+  if (record.actor_id && record.actor_id === record.recipient_id && !isDailyArenaSelfAlert) {
     return jsonResponse({ skipped: true, reason: 'Self-notification ignored' }, 200, corsHeaders);
   }
 
