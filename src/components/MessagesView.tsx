@@ -12,6 +12,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Gamepad2,
   Image as ImageIcon,
   Link2,
   Loader2,
@@ -92,6 +93,31 @@ interface MessagesViewProps {
   activeConversationId: string | null;
   onSelectConversation: (id: string | null) => void;
   onOpenProfile: (uid: string) => void;
+  onJoinArenaRoom?: (mode: string, roomCode: string) => void;
+}
+
+const ARENA_MODE_LABELS: Record<string, string> = {
+  bolt_grid: 'Bolt Grid 1v1',
+  word_clash: 'Word Clash',
+  draw_guess: 'Draw & Guess',
+  duel: '1v1 Reflex Duel',
+};
+
+function parseArenaInviteLink(rawUrl: string): { mode: string; room: string; label: string } | null {
+  try {
+    const parsed = new URL(rawUrl, typeof window !== 'undefined' ? window.location.origin : 'https://campusly.app');
+    if (parsed.searchParams.get('route') !== 'arena') return null;
+    const mode = parsed.searchParams.get('arenaMode') || '';
+    const room = (parsed.searchParams.get('room') || '').trim().toUpperCase();
+    if (!mode || !room) return null;
+    return {
+      mode,
+      room,
+      label: ARENA_MODE_LABELS[mode] || 'Campus Arena',
+    };
+  } catch {
+    return null;
+  }
 }
 
 const COMPOSER_EMOJIS = [
@@ -196,6 +222,7 @@ export function MessagesView({
   activeConversationId,
   onSelectConversation,
   onOpenProfile,
+  onJoinArenaRoom,
 }: MessagesViewProps) {
   const { profile, privateSettings } = useAuth();
   const { startCall, activeCall, elapsedSeconds, setMinimized } = useAudioCall();
@@ -2053,6 +2080,7 @@ export function MessagesView({
 
                     const linkPreview =
                       !msg.isDeleted && msg.text ? extractFirstSafeUrl(msg.text) : null;
+                    const arenaInvite = linkPreview ? parseArenaInviteLink(linkPreview.url) : null;
 
                     const showActions = activeActionMsgId === msg.id;
                     const activeSwipeOffset =
@@ -2320,31 +2348,62 @@ export function MessagesView({
                                         </p>
                                       )}
 
-                                      {/* Safe Link Preview Card */}
-                                      {linkPreview && (
-                                        <a
-                                          href={linkPreview.url}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          onClick={(e) => e.stopPropagation()}
-                                          className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border text-xs transition-colors ${
+                                      {/* Safe Link Preview or 1-Tap Arena Match Invite Card */}
+                                      {arenaInvite && onJoinArenaRoom ? (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            hapticTap('medium');
+                                            onJoinArenaRoom(arenaInvite.mode, arenaInvite.room);
+                                          }}
+                                          className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-left text-xs transition-all active:scale-[0.98] cursor-pointer ${
                                             isMine
-                                              ? 'bg-black/16 border-white/20 hover:bg-black/25 text-white'
-                                              : 'bg-slate-50 dark:bg-[#101827] border-slate-900/10 dark:border-white/10 hover:border-[#1A63F5]/40 text-slate-950 dark:text-white'
+                                              ? 'bg-black/20 border-white/25 hover:bg-black/30 text-white'
+                                              : 'bg-gradient-to-r from-[#FFF3EE] to-[#EEF2FF] dark:from-[#2A1713] dark:to-[#171C33] border-[#FF5C35]/30 hover:border-indigo-500/45 text-[#0F172A] dark:text-white'
                                           }`}
                                         >
-                                          <div className="min-w-0">
-                                            <p className="font-semibold truncate">
-                                              {linkPreview.host}
-                                            </p>
-                                            {linkPreview.path && (
-                                              <p className="text-[11px] opacity-75 truncate">
-                                                {linkPreview.path}
+                                          <div className="flex items-center gap-2.5 min-w-0">
+                                            <span className="w-8 h-8 rounded-lg campus-brand-gradient text-white flex items-center justify-center shrink-0 shadow-xs">
+                                              <Gamepad2 className="w-4 h-4" />
+                                            </span>
+                                            <div className="min-w-0">
+                                              <p className="font-bold truncate">{arenaInvite.label}</p>
+                                              <p className="text-[11px] opacity-80 font-mono truncate">
+                                                Room {arenaInvite.room} · Tap to join
                                               </p>
-                                            )}
+                                            </div>
                                           </div>
-                                          <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                                        </a>
+                                          <span className="px-2.5 py-1 rounded-lg bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-[11px] font-bold shrink-0">
+                                            Join
+                                          </span>
+                                        </button>
+                                      ) : (
+                                        linkPreview && (
+                                          <a
+                                            href={linkPreview.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={(e) => e.stopPropagation()}
+                                            className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border text-xs transition-colors ${
+                                              isMine
+                                                ? 'bg-black/16 border-white/20 hover:bg-black/25 text-white'
+                                                : 'bg-slate-50 dark:bg-[#101827] border-slate-900/10 dark:border-white/10 hover:border-[#1A63F5]/40 text-slate-950 dark:text-white'
+                                            }`}
+                                          >
+                                            <div className="min-w-0">
+                                              <p className="font-semibold truncate">
+                                                {linkPreview.host}
+                                              </p>
+                                              {linkPreview.path && (
+                                                <p className="text-[11px] opacity-75 truncate">
+                                                  {linkPreview.path}
+                                                </p>
+                                              )}
+                                            </div>
+                                            <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                                          </a>
+                                        )
                                       )}
                                     </>
                                   )}

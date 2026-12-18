@@ -184,6 +184,11 @@ export function AppShell() {
 
   const [route, setRoute] = useState<AppRoute>('feed');
   const [arenaInitialMode, setArenaInitialMode] = useState<ArenaMode | 'leaderboard'>('pulse');
+  const [arenaJoinRequest, setArenaJoinRequest] = useState<{
+    mode: ArenaMode;
+    room: string;
+    nonce: number;
+  } | null>(null);
   const [viewedProfileUid, setViewedProfileUid] = useState<string>(profile?.uid || '');
   const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
@@ -454,8 +459,17 @@ export function AppShell() {
   );
 
   const openArena = useCallback(
-    (mode: ArenaMode | 'leaderboard' = 'pulse') => {
+    (mode: ArenaMode | 'leaderboard' = 'pulse', roomCode?: string) => {
       setArenaInitialMode(mode);
+      if (roomCode && mode !== 'leaderboard') {
+        setArenaJoinRequest({
+          mode,
+          room: roomCode.trim().toUpperCase(),
+          nonce: Date.now(),
+        });
+      } else {
+        setArenaJoinRequest(null);
+      }
       navigateTo('arena', { resetScroll: true });
     },
     [navigateTo],
@@ -570,9 +584,21 @@ export function AppShell() {
         const comment = parsed.searchParams.get('comment');
         const space = parsed.searchParams.get('space');
         const lostFound = parsed.searchParams.get('lostFound');
+        const arenaModeParam = parsed.searchParams.get('arenaMode');
+        const arenaRoomParam = parsed.searchParams.get('room');
 
         if (invite) {
           setPendingInviteToken(invite);
+          return;
+        }
+        if (arenaRoomParam && arenaModeParam) {
+          setArenaInitialMode(arenaModeParam as ArenaMode);
+          setArenaJoinRequest({
+            mode: arenaModeParam as ArenaMode,
+            room: arenaRoomParam.trim().toUpperCase(),
+            nonce: Date.now(),
+          });
+          commitNavigation({ route: 'arena' }, { resetScroll: true, silentHaptic: true, immediate: true });
           return;
         }
         if (conv) {
@@ -703,6 +729,14 @@ export function AppShell() {
       } else if (data.targetType === 'lost_found') {
         setPendingLostFoundId(data.targetId || null);
         commitNavigation({ route: 'lost_found' }, { resetScroll: true, silentHaptic: true, immediate: true });
+      } else if (data.targetType === 'arena') {
+        const [aMode, aRoom] = (data.targetId || '').split('::');
+        const targetMode = (aMode || 'pulse') as ArenaMode;
+        setArenaInitialMode(targetMode);
+        if (aRoom) {
+          setArenaJoinRequest({ mode: targetMode, room: aRoom.trim().toUpperCase(), nonce: Date.now() });
+        }
+        commitNavigation({ route: 'arena' }, { resetScroll: true, silentHaptic: true, immediate: true });
       } else if (data.targetType === 'post' && data.targetId) {
         const [pId, cId] = data.targetId.split('::');
         setHighlightedPostId(pId || null);
@@ -888,6 +922,9 @@ export function AppShell() {
     } else if (item.targetType === 'lost_found') {
       setPendingLostFoundId(item.targetId || null);
       navigateTo('lost_found', { resetScroll: true });
+    } else if (item.targetType === 'arena') {
+      const [aMode, aRoom] = (item.targetId || '').split('::');
+      openArena((aMode || 'pulse') as ArenaMode, aRoom || undefined);
     } else if (item.targetType === 'story') {
       setActiveStoryId(item.targetId);
       navigateTo('feed');
@@ -1216,7 +1253,12 @@ export function AppShell() {
                 />
               )}
               {route === 'arena' && (
-                <ArenaView initialMode={arenaInitialMode} onOpenProfile={openProfile} />
+                <ArenaView
+                  initialMode={arenaInitialMode}
+                  joinRequest={arenaJoinRequest}
+                  onClearJoinRequest={() => setArenaJoinRequest(null)}
+                  onOpenProfile={openProfile}
+                />
               )}
               {route === 'lost_found' && (
                 <LostFoundView
@@ -1248,6 +1290,7 @@ export function AppShell() {
                   activeConversationId={activeConversationId}
                   onSelectConversation={handleSelectConversation}
                   onOpenProfile={openProfile}
+                  onJoinArenaRoom={(mode, room) => openArena(mode as ArenaMode, room)}
                 />
               )}
               {route === 'communities' && (

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bot, Check, Copy, Play, RotateCcw, Share2, Swords, Users, Zap } from 'lucide-react';
+import { AlertCircle, Bot, Check, Copy, Play, RotateCcw, Share2, Swords, UserPlus, Users, Zap } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   playArenaPop,
@@ -18,10 +18,13 @@ import {
   submitArenaRunToServer,
 } from '../../services/arenaService';
 import { createPost } from '../../services/campuslyService';
+import { ArenaInviteModal } from './ArenaInviteModal';
 import { WaitingMiniArcade } from './WaitingMiniArcade';
 
 interface LiveDuelGameProps {
   stats: ArenaStats;
+  autoJoinCode?: { room: string; nonce: number } | null;
+  onAutoJoinConsumed?: () => void;
   onStatsUpdated: (next: ArenaStats) => void;
   onRunSubmitted?: (res: SubmitArenaRunResponse) => void;
 }
@@ -82,7 +85,13 @@ const CONFETTI_PIECES = [
   { left: '88%', dx: '14px', color: '#FF5C35', delay: '100ms' },
 ];
 
-export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuelGameProps) {
+export function LiveDuelGame({
+  stats,
+  autoJoinCode = null,
+  onAutoJoinConsumed,
+  onStatsUpdated,
+  onRunSubmitted,
+}: LiveDuelGameProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || `guest_${Math.random().toString(36).slice(2, 7)}`;
   const myName = profile?.displayName || 'You';
@@ -93,6 +102,7 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
   const [roomCode, setRoomCode] = useState('');
   const [joinInput, setJoinInput] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [opponentName, setOpponentName] = useState('Opponent');
   const [opponentLeft, setOpponentLeft] = useState(false);
   const [isHost, setIsHost] = useState(false);
@@ -349,6 +359,7 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
     matchSubmittedRef.current = false;
     setMyScore(0);
     setOppScore(0);
+    setInviteOpen(false);
     setDuelMode('waiting_friend');
 
     const ch = supabase.channel(`campusly_duel_${cleanCode}`, {
@@ -366,6 +377,7 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
         peerJoinedRef.current = true;
         setOpponentLeft(false);
         setOpponentName(peers[0]);
+        setInviteOpen(false);
         if (hostRole) {
           const firstChallenge = buildRoundChallenge(1);
           setDuelMode('playing');
@@ -387,6 +399,7 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
           setLastMatchXp(null);
           setLastDailyBonus(0);
           matchSubmittedRef.current = false;
+          setInviteOpen(false);
           setDuelMode('playing');
           startRoundChallenge(payload as DuelChallenge, false, ghostDifficulty);
         }
@@ -407,6 +420,12 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
         }
       });
   }, [clearTimers, ghostDifficulty, leaveChannel, myName, startRoundChallenge, uid]);
+
+  useEffect(() => {
+    if (!autoJoinCode?.room) return;
+    connectRoom(autoJoinCode.room, false);
+    onAutoJoinConsumed?.();
+  }, [autoJoinCode?.nonce, autoJoinCode?.room, connectRoom, onAutoJoinConsumed]);
 
   const startQuickMatch = () => {
     leaveChannel();
@@ -683,14 +702,24 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
 
         <div className="flex flex-wrap items-center justify-center gap-2.5">
           {!quickMatching && (
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              className="min-h-[44px] px-4 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedCode ? 'Code Copied' : 'Copy Code'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setInviteOpen(true)}
+                className="min-h-[44px] px-4 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Invite Friend</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedCode ? 'Code Copied' : 'Copy Code'}</span>
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -713,6 +742,14 @@ export function LiveDuelGame({ stats, onStatsUpdated, onRunSubmitted }: LiveDuel
         </div>
 
         <WaitingMiniArcade />
+
+        <ArenaInviteModal
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          gameMode="duel"
+          gameTitle="1v1 Reflex Duel"
+          roomCode={roomCode}
+        />
       </div>
     );
   }

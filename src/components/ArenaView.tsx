@@ -46,6 +46,8 @@ import { WordClashGame } from './arena/WordClashGame';
 
 interface ArenaViewProps {
   initialMode?: ArenaMode | 'leaderboard';
+  joinRequest?: { mode: ArenaMode; room: string; nonce: number } | null;
+  onClearJoinRequest?: () => void;
   onOpenProfile?: (uid: string) => void;
 }
 
@@ -75,16 +77,27 @@ function formatCountdown(ms: number): string {
   return `${hrs}:${mins}:${secs}`;
 }
 
-export function ArenaView({ initialMode = 'pulse', onOpenProfile }: ArenaViewProps) {
+export function ArenaView({
+  initialMode = 'pulse',
+  joinRequest = null,
+  onClearJoinRequest,
+  onOpenProfile,
+}: ArenaViewProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || 'guest';
   const displayName = profile?.displayName || 'Student';
 
-  const [tab, setTab] = useState<ArenaTab>(initialMode);
+  const [tab, setTab] = useState<ArenaTab>(joinRequest?.mode || initialMode);
 
   useEffect(() => {
     setTab(initialMode);
   }, [initialMode]);
+
+  useEffect(() => {
+    if (joinRequest?.mode) {
+      setTab(joinRequest.mode);
+    }
+  }, [joinRequest]);
   const [muted, setMuted] = useState<boolean>(() => isArenaMuted());
   const [stats, setStats] = useState<ArenaStats>(() => loadArenaStats(uid));
   const [takes, setTakes] = useState<ArenaTake[]>(() => getAllHotTakes());
@@ -428,6 +441,8 @@ export function ArenaView({ initialMode = 'pulse', onOpenProfile }: ArenaViewPro
           {tab === 'bolt_grid' && (
             <BoltGridGame
               stats={stats}
+              autoJoinCode={joinRequest?.mode === 'bolt_grid' ? joinRequest : null}
+              onAutoJoinConsumed={onClearJoinRequest}
               onStatsUpdated={handleStatsUpdated}
               onRunSubmitted={handleRunSubmitted}
             />
@@ -435,6 +450,8 @@ export function ArenaView({ initialMode = 'pulse', onOpenProfile }: ArenaViewPro
           {tab === 'word_clash' && (
             <WordClashGame
               stats={stats}
+              autoJoinCode={joinRequest?.mode === 'word_clash' ? joinRequest : null}
+              onAutoJoinConsumed={onClearJoinRequest}
               onStatsUpdated={handleStatsUpdated}
               onRunSubmitted={handleRunSubmitted}
             />
@@ -442,6 +459,8 @@ export function ArenaView({ initialMode = 'pulse', onOpenProfile }: ArenaViewPro
           {tab === 'draw_guess' && (
             <DrawGuessGame
               stats={stats}
+              autoJoinCode={joinRequest?.mode === 'draw_guess' ? joinRequest : null}
+              onAutoJoinConsumed={onClearJoinRequest}
               onStatsUpdated={handleStatsUpdated}
               onRunSubmitted={handleRunSubmitted}
             />
@@ -463,6 +482,8 @@ export function ArenaView({ initialMode = 'pulse', onOpenProfile }: ArenaViewPro
           {tab === 'duel' && (
             <LiveDuelGame
               stats={stats}
+              autoJoinCode={joinRequest?.mode === 'duel' ? joinRequest : null}
+              onAutoJoinConsumed={onClearJoinRequest}
               onStatsUpdated={handleStatsUpdated}
               onRunSubmitted={handleRunSubmitted}
             />

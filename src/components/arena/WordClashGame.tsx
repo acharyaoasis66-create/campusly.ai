@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, Check, Copy, Heart, RotateCcw, Send, Sparkles, Users, Zap } from 'lucide-react';
+import { Bot, Check, Copy, Flame, Heart, RotateCcw, Send, Sparkles, UserPlus, Users, Zap } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { playArenaPop, playStreakLevelUp, playVictoryFanfare, playWrongBuzz } from '../../lib/arenaAudio';
 import { hapticTap } from '../../lib/haptics';
@@ -10,12 +10,15 @@ import {
   subscribeArenaQuickMatch,
   submitArenaRunToServer,
 } from '../../services/arenaService';
+import { ArenaInviteModal } from './ArenaInviteModal';
 import { WaitingMiniArcade } from './WaitingMiniArcade';
 
 interface WordClashGameProps {
   stats: ArenaStats;
   onStatsUpdated: (next: ArenaStats) => void;
   onRunSubmitted?: (res: SubmitArenaRunResponse) => void;
+  autoJoinCode?: { room: string; nonce: number } | null;
+  onAutoJoinConsumed?: () => void;
 }
 
 type ClashMode = 'lobby' | 'waiting' | 'playing' | 'match_over';
@@ -45,16 +48,30 @@ function makeRoomCode(): string {
   return out;
 }
 
+/**
+ * Escalates difficulty by tightening the fuse every 2 words played:
+ * Starts at 10s and drops down to a 3-second blitz floor.
+ */
+function getTurnDurationSeconds(usedWordsCount: number): number {
+  const wordsPlayed = Math.max(0, usedWordsCount - 1);
+  return Math.max(3, 10 - Math.floor(wordsPlayed / 2));
+}
+
 function isPlausibleWord(word: string): boolean {
   if (!/^[A-Z]{3,18}$/.test(word)) return false;
   if (BOT_VOCABULARY.includes(word)) return true;
-  // Require at least one vowel or Y and avoid absurd triple-consonant spam
   if (!/[AEIOUY]/.test(word)) return false;
   if (/(.)\1\1/.test(word)) return false;
   return true;
 }
 
-export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordClashGameProps) {
+export function WordClashGame({
+  stats,
+  onStatsUpdated,
+  onRunSubmitted,
+  autoJoinCode,
+  onAutoJoinConsumed,
+}: WordClashGameProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || `guest_${Math.random().toString(36).slice(2, 7)}`;
   const myName = profile?.displayName || 'You';
@@ -65,6 +82,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
   const [roomCode, setRoomCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [opponentName, setOpponentName] = useState('Lexicon Bot');
   const [quickMatching, setQuickMatching] = useState(false);
   const [queueCount, setQueueCount] = useState(1);
@@ -81,11 +99,20 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
   const [feedback, setFeedback] = useState<string | null>(null);
   const [lastXp, setLastXp] = useState<number | null>(null);
 
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const wordInputRef = useRef(wordInput);
+  wordInputRef.current = wordInput;
+  const usedWordsCountRef = useRef(usedWords.length);
+  usedWordsCountRef.current = usedWords.length;
+
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const quickUnsubRef = useRef<(() => void) | null>(null);
   const tickRef = useRef<number | null>(null);
   const botRef = useRef<number | null>(null);
   const submittedRef = useRef(false);
+  const consumedNonceRef = useRef<number | null>(null);
+
+  const currentTurnCap = getTurnDurationSeconds(usedWords.length);
 
   const clearTimers = useCallback(() => {
     if (tickRef.current !== null) {
@@ -147,10 +174,12 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
     tickRef.current = window.setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
+          const nextCap = getTurnDurationSeconds(usedWordsCountRef.current);
           if (isMyTurn) {
             playWrongBuzz();
             const nextLives = myLives - 1;
             setMyLives(nextLives);
+            setWordInput('');
             setFeedback('Time expired! Lost 1 heart.');
             if (!vsBot && channelRef.current) {
               void channelRef.current.send({
@@ -165,7 +194,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
               setIsMyTurn(false);
             }
           }
-          return 10;
+          return nextCap;
         }
         return prev - 1;
       });
@@ -178,11 +207,13 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
     };
   }, [chainCount, finishMatch, isMyTurn, mode, myLives, score, uid, vsBot]);
 
-  // Smart Vocabulary Bot response
+  // Smart Vocabulary Bot response — scales speed to always fit escalating fuse
   useEffect(() => {
     if (mode !== 'playing' || !vsBot || isMyTurn) return undefined;
     const needed = currentWord.slice(-1);
-    const delay = 1400 + Math.floor(Math.random() * 1400);
+    const turnCapMs = getTurnDurationSeconds(usedWords.length) * 1000;
+    const maxBotDelay = Math.max(900, turnCapMs - 650);
+    const delay = Math.min(maxBotDelay, 1150 + Math.floor(Math.random() * 1200));
 
     botRef.current = window.setTimeout(() => {
       const candidate = BOT_VOCABULARY.find(
@@ -197,16 +228,17 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
           return;
         }
         setIsMyTurn(true);
-        setTimeLeft(10);
+        setTimeLeft(getTurnDurationSeconds(usedWords.length));
         return;
       }
 
+      const nextUsedCount = usedWords.length + 1;
       playArenaPop('cap');
       setCurrentWord(candidate);
       setUsedWords((prev) => [...prev, candidate]);
       setFeedback(`${opponentName} chained "${candidate}"!`);
       setIsMyTurn(true);
-      setTimeLeft(10);
+      setTimeLeft(getTurnDurationSeconds(nextUsedCount));
     }, delay);
 
     return () => {
@@ -221,12 +253,13 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
     leaveAll();
     const seed = STARTER_WORDS[Math.floor(Math.random() * STARTER_WORDS.length)];
     setQuickMatching(false);
+    setInviteOpen(false);
     setVsBot(true);
     setOpponentName('Lexicon Bot');
     setCurrentWord(seed);
     setUsedWords([seed]);
     setIsMyTurn(true);
-    setTimeLeft(10);
+    setTimeLeft(getTurnDurationSeconds(1));
     setMyLives(3);
     setOppLives(3);
     setScore(0);
@@ -242,6 +275,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
     (code: string, hostRole: boolean, knownOpponent?: string) => {
       leaveAll();
       setQuickMatching(false);
+      setInviteOpen(false);
       const clean = code.trim().toUpperCase();
       const seed = STARTER_WORDS[clean.charCodeAt(0) % STARTER_WORDS.length];
       setRoomCode(clean);
@@ -251,7 +285,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
       setCurrentWord(seed);
       setUsedWords([seed]);
       setIsMyTurn(hostRole);
-      setTimeLeft(10);
+      setTimeLeft(getTurnDurationSeconds(1));
       setMyLives(3);
       setOppLives(3);
       setScore(0);
@@ -274,6 +308,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
           .map(([, metas]) => (metas as Array<{ name?: string }>)[0]?.name || 'Classmate');
         if (peers.length > 0) {
           setOpponentName(peers[0]);
+          setInviteOpen(false);
           setMode('playing');
         }
       })
@@ -282,11 +317,12 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
           const p = payload as { uid?: string; word?: string };
           if (p.uid !== uid && p.word) {
             playArenaPop('cap');
+            const nextCount = usedWordsCountRef.current + 1;
             setCurrentWord(p.word);
             setUsedWords((prev) => [...prev, p.word!]);
             setFeedback(`Opponent played ${p.word}!`);
             setIsMyTurn(true);
-            setTimeLeft(10);
+            setTimeLeft(getTurnDurationSeconds(nextCount));
           }
         })
         .on('broadcast', { event: 'turn_timeout' }, ({ payload }) => {
@@ -299,7 +335,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
               finishMatch(true, score + 60, chainCount);
             } else {
               setIsMyTurn(true);
-              setTimeLeft(10);
+              setTimeLeft(getTurnDurationSeconds(usedWordsCountRef.current));
             }
           }
         })
@@ -311,6 +347,14 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
     },
     [chainCount, finishMatch, leaveAll, myName, score, uid],
   );
+
+  // Auto-join from friend invite DM / notification
+  useEffect(() => {
+    if (!autoJoinCode || consumedNonceRef.current === autoJoinCode.nonce) return;
+    consumedNonceRef.current = autoJoinCode.nonce;
+    connectRoom(autoJoinCode.room, false);
+    onAutoJoinConsumed?.();
+  }, [autoJoinCode, connectRoom, onAutoJoinConsumed]);
 
   const startQuickMatch = () => {
     leaveAll();
@@ -328,68 +372,121 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
     });
   };
 
+  const submitWordValue = useCallback(
+    (rawValue: string) => {
+      if (!isMyTurn || mode !== 'playing') return;
+      const clean = rawValue.trim().toUpperCase();
+      const requiredLetter = currentWord.slice(-1);
+
+      if (!clean.startsWith(requiredLetter)) {
+        playWrongBuzz();
+        setFeedback(`Word must start with "${requiredLetter}"!`);
+        return;
+      }
+      if (usedWords.includes(clean)) {
+        playWrongBuzz();
+        setFeedback(`"${clean}" was already used!`);
+        return;
+      }
+      if (!isPlausibleWord(clean)) {
+        playWrongBuzz();
+        setFeedback('Enter a valid 3+ letter English word.');
+        return;
+      }
+
+      const capNow = getTurnDurationSeconds(usedWords.length);
+      const nextTurnCap = getTurnDurationSeconds(usedWords.length + 1);
+      const speedBonus = timeLeft >= Math.max(1, capNow - 2) ? 25 : 0;
+      const points = 20 + clean.length * 3 + speedBonus;
+      const nextScore = score + points;
+      const nextChain = chainCount + 1;
+
+      hapticTap('medium');
+      if (speedBonus > 0) playStreakLevelUp(Math.min(5, nextChain));
+      else playArenaPop('agree');
+
+      setScore(nextScore);
+      setChainCount(nextChain);
+      setCurrentWord(clean);
+      setUsedWords((prev) => [...prev, clean]);
+      setWordInput('');
+      setFeedback(speedBonus > 0 ? `+${points} pts (Speed Bonus!)` : `+${points} pts!`);
+      setIsMyTurn(false);
+      setTimeLeft(nextTurnCap);
+
+      if (!vsBot && channelRef.current) {
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'word_play',
+          payload: { uid, word: clean },
+        });
+      }
+    },
+    [chainCount, currentWord, isMyTurn, mode, score, timeLeft, uid, usedWords, vsBot],
+  );
+
   const handleSubmitWord = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isMyTurn || mode !== 'playing') return;
-    const clean = wordInput.trim().toUpperCase();
-    const requiredLetter = currentWord.slice(-1);
-
-    if (!clean.startsWith(requiredLetter)) {
-      playWrongBuzz();
-      setFeedback(`Word must start with "${requiredLetter}"!`);
-      return;
-    }
-    if (usedWords.includes(clean)) {
-      playWrongBuzz();
-      setFeedback(`"${clean}" was already used!`);
-      return;
-    }
-    if (!isPlausibleWord(clean)) {
-      playWrongBuzz();
-      setFeedback('Enter a valid 3+ letter English word.');
-      return;
-    }
-
-    const speedBonus = timeLeft >= 7 ? 25 : 0;
-    const points = 20 + clean.length * 3 + speedBonus;
-    const nextScore = score + points;
-    const nextChain = chainCount + 1;
-
-    hapticTap('medium');
-    if (speedBonus > 0) playStreakLevelUp(Math.min(5, nextChain));
-    else playArenaPop('agree');
-
-    setScore(nextScore);
-    setChainCount(nextChain);
-    setCurrentWord(clean);
-    setUsedWords((prev) => [...prev, clean]);
-    setWordInput('');
-    setFeedback(speedBonus > 0 ? `+${points} pts (Speed Bonus!)` : `+${points} pts!`);
-    setIsMyTurn(false);
-    setTimeLeft(10);
-
-    if (!vsBot && channelRef.current) {
-      void channelRef.current.send({
-        type: 'broadcast',
-        event: 'word_play',
-        payload: { uid, word: clean },
-      });
-    }
+    submitWordValue(wordInput);
   };
+
+  // Auto-focus input immediately whenever it becomes the player's turn
+  useEffect(() => {
+    if (mode !== 'playing' || !isMyTurn || inviteOpen) return;
+    inputRef.current?.focus({ preventScroll: true });
+    const raf = window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isMyTurn, mode, inviteOpen, currentWord]);
+
+  // Global keyboard capture on desktop/laptop so first keystrokes immediately register even if cursor left the input
+  useEffect(() => {
+    if (mode !== 'playing' || !isMyTurn || inviteOpen) return undefined;
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active === inputRef.current) return;
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (/^[a-zA-Z]$/.test(e.key)) {
+        e.preventDefault();
+        inputRef.current?.focus({ preventScroll: true });
+        setWordInput((prev) => (prev + e.key.toUpperCase()).slice(0, 18));
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        inputRef.current?.focus({ preventScroll: true });
+        setWordInput((prev) => prev.slice(0, -1));
+      } else if (e.key === 'Enter' && wordInputRef.current.trim()) {
+        e.preventDefault();
+        submitWordValue(wordInputRef.current);
+      }
+    };
+    window.addEventListener('keydown', onWindowKeyDown);
+    return () => window.removeEventListener('keydown', onWindowKeyDown);
+  }, [inviteOpen, isMyTurn, mode, submitWordValue]);
 
   if (mode === 'lobby') {
     return (
       <div className="campus-card rounded-[28px] p-5 sm:p-7 space-y-5">
         <div className="space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-            Real-Time Speed Vocabulary · 3 Hearts
+            Escalating Fuse (10s → 3s) · 3 Hearts
           </p>
           <h2 className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white flex items-center gap-2">
             <Sparkles className="w-6 h-6 text-[#FF5C35]" />
             <span>Word Chain Clash</span>
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-            Chain a word starting with the LAST letter of your opponent’s word before the 10-second fuse burns out.
+            Chain a word starting with the LAST letter of your opponent’s word. Every two words tighten the timer until it locks at a brutal 3-second blitz!
           </p>
         </div>
 
@@ -414,7 +511,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
             <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
             <div className="min-w-0">
               <p className="text-xs sm:text-sm font-bold truncate">Friend Room</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Live 4-char code</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Invite or share code</p>
             </div>
           </button>
 
@@ -463,56 +560,76 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
 
   if (mode === 'waiting') {
     return (
-      <div className="campus-card rounded-[28px] p-5 sm:p-7 space-y-5 text-center">
-        <div className="space-y-1.5">
-          <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-            {quickMatching ? `Matching Online (${queueCount} in queue)` : 'Word Clash Room Ready'}
-          </p>
-          {!quickMatching && (
-            <p className="font-display text-4xl font-extrabold font-mono tracking-[0.2em] text-[#0F172A] dark:text-white">
-              {roomCode}
+      <>
+        <div className="campus-card rounded-[28px] p-5 sm:p-7 space-y-5 text-center">
+          <div className="space-y-1.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              {quickMatching ? `Matching Online (${queueCount} in queue)` : 'Word Clash Room Ready'}
             </p>
-          )}
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
             {!quickMatching && (
+              <p className="font-display text-4xl font-extrabold font-mono tracking-[0.2em] text-[#0F172A] dark:text-white">
+                {roomCode}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              {!quickMatching && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setInviteOpen(true)}
+                    className="min-h-[42px] px-3.5 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Invite Friend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(roomCode);
+                        setCopiedCode(true);
+                        window.setTimeout(() => setCopiedCode(false), 1600);
+                      } catch {}
+                    }}
+                    className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                    {copiedCode ? 'Copied' : 'Copy Code'}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(roomCode);
-                    setCopiedCode(true);
-                    window.setTimeout(() => setCopiedCode(false), 1600);
-                  } catch {}
-                }}
-                className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={startBotGame}
+                className="min-h-[42px] px-3.5 rounded-xl campus-btn-warm text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                {copiedCode ? 'Copied' : 'Copy Code'}
+                <Bot className="w-4 h-4" />
+                Fight Lexicon Bot Now
               </button>
-            )}
-            <button
-              type="button"
-              onClick={startBotGame}
-              className="min-h-[42px] px-3.5 rounded-xl campus-btn-warm text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Bot className="w-4 h-4" />
-              Fight Lexicon Bot Now
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                leaveAll();
-                setMode('lobby');
-              }}
-              className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-slate-500 cursor-pointer"
-            >
-              Cancel
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  leaveAll();
+                  setMode('lobby');
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-slate-500 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
+
+          <WaitingMiniArcade />
         </div>
 
-        <WaitingMiniArcade />
-      </div>
+        <ArenaInviteModal
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          gameMode="word_clash"
+          gameTitle="Word Chain Clash"
+          roomCode={roomCode}
+        />
+      </>
     );
   }
 
@@ -558,7 +675,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
 
   return (
     <div className="space-y-4">
-      {/* Hearts & Timer HUD */}
+      {/* Hearts & Escalating Timer HUD */}
       <div className="campus-card rounded-2xl px-4 py-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs tabular-nums">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="font-bold text-[#0F172A] dark:text-white truncate">{myName}</span>
@@ -569,13 +686,23 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
           </span>
         </div>
 
-        <span
-          className={`px-2.5 py-1 rounded-xl font-mono font-extrabold ${
-            timeLeft <= 3 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
-          }`}
-        >
-          {timeLeft}s
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span
+            className={`px-2.5 py-1 rounded-xl font-mono font-extrabold ${
+              timeLeft <= 3
+                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+            }`}
+          >
+            {timeLeft}s / {currentTurnCap}s
+          </span>
+          {currentTurnCap === 3 && (
+            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FF5C35]/15 text-[#FF5C35] text-[10px] font-extrabold uppercase tracking-wider">
+              <Flame className="w-3 h-3" />
+              3s Blitz
+            </span>
+          )}
+        </div>
 
         <div className="flex items-center justify-end gap-1.5 min-w-0">
           <span className="inline-flex items-center gap-0.5 text-[#FF5C35] shrink-0">
@@ -591,7 +718,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
       <div className="campus-card rounded-[28px] p-5 sm:p-7 space-y-5 text-center">
         <div className="space-y-1.5">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Active Word · Score {score.toLocaleString()} pts
+            Active Word · Score {score.toLocaleString()} pts · Fuse {currentTurnCap}s
           </p>
           <p className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide text-[#0F172A] dark:text-white">
             <span>{currentWord.slice(0, -1)}</span>
@@ -601,7 +728,7 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
           </p>
           <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
             {isMyTurn
-              ? `Type any word starting with "${nextLetter}"`
+              ? `Just start typing — word must begin with "${nextLetter}"`
               : `${opponentName} is thinking of a "${nextLetter}" word...`}
           </p>
         </div>
@@ -614,12 +741,20 @@ export function WordClashGame({ stats, onStatsUpdated, onRunSubmitted }: WordCla
 
         <form onSubmit={handleSubmitWord} className="flex gap-2 max-w-md mx-auto">
           <input
+            ref={inputRef}
             type="text"
             value={wordInput}
-            disabled={!isMyTurn}
-            onChange={(e) => setWordInput(e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase())}
-            placeholder={isMyTurn ? `${nextLetter}...` : 'Wait for your turn'}
-            className="flex-1 min-w-0 min-h-[48px] px-4 rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] text-sm font-bold uppercase tracking-wider text-[#0F172A] dark:text-white placeholder:normal-case placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-indigo-500/40 disabled:opacity-50"
+            readOnly={!isMyTurn}
+            aria-readonly={!isMyTurn}
+            autoFocus={isMyTurn}
+            onChange={(e) => {
+              if (!isMyTurn) return;
+              setWordInput(e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 18));
+            }}
+            placeholder={isMyTurn ? `${nextLetter}... (type immediately)` : 'Wait for your turn'}
+            className={`flex-1 min-w-0 min-h-[48px] px-4 rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] text-sm font-bold uppercase tracking-wider text-[#0F172A] dark:text-white placeholder:normal-case placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+              !isMyTurn ? 'opacity-50 cursor-not-allowed' : ''
+            }`}
           />
           <button
             type="submit"

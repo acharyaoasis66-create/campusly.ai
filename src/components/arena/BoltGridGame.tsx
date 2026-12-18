@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, Check, Copy, Grid3x3, RotateCcw, Sparkles, Users, Zap } from 'lucide-react';
+import { Bot, Check, Copy, Grid3x3, RotateCcw, Sparkles, UserPlus, Users, Zap } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { playArenaPop, playVictoryFanfare, playWrongBuzz } from '../../lib/arenaAudio';
 import { hapticTap } from '../../lib/haptics';
@@ -10,10 +10,13 @@ import {
   subscribeArenaQuickMatch,
   submitArenaRunToServer,
 } from '../../services/arenaService';
+import { ArenaInviteModal } from './ArenaInviteModal';
 import { WaitingMiniArcade } from './WaitingMiniArcade';
 
 interface BoltGridGameProps {
   stats: ArenaStats;
+  autoJoinCode?: { room: string; nonce: number } | null;
+  onAutoJoinConsumed?: () => void;
   onStatsUpdated: (next: ArenaStats) => void;
   onRunSubmitted?: (res: SubmitArenaRunResponse) => void;
 }
@@ -93,7 +96,13 @@ function pickBotMove(xQueue: number[], oQueue: number[], botMark: Mark): number 
   return empty[Math.floor(Math.random() * empty.length)];
 }
 
-export function BoltGridGame({ stats, onStatsUpdated, onRunSubmitted }: BoltGridGameProps) {
+export function BoltGridGame({
+  stats,
+  autoJoinCode = null,
+  onAutoJoinConsumed,
+  onStatsUpdated,
+  onRunSubmitted,
+}: BoltGridGameProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || `guest_${Math.random().toString(36).slice(2, 7)}`;
   const myName = profile?.displayName || 'You';
@@ -104,6 +113,7 @@ export function BoltGridGame({ stats, onStatsUpdated, onRunSubmitted }: BoltGrid
   const [roomCode, setRoomCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [opponentName, setOpponentName] = useState('Rival');
   const [quickMatching, setQuickMatching] = useState(false);
   const [queueCount, setQueueCount] = useState(1);
@@ -288,6 +298,7 @@ export function BoltGridGame({ stats, onStatsUpdated, onRunSubmitted }: BoltGrid
       setWinLine([]);
       setLastXp(null);
       submittedRef.current = false;
+      setInviteOpen(false);
       setMode('waiting');
 
       const ch = supabase.channel(`campusly_bolt_${clean}`, {
@@ -302,6 +313,7 @@ export function BoltGridGame({ stats, onStatsUpdated, onRunSubmitted }: BoltGrid
           .map(([, metas]) => (metas as Array<{ name?: string }>)[0]?.name || 'Classmate');
         if (peers.length > 0) {
           setOpponentName(peers[0]);
+          setInviteOpen(false);
           setMode('playing');
         }
       })
@@ -320,6 +332,12 @@ export function BoltGridGame({ stats, onStatsUpdated, onRunSubmitted }: BoltGrid
     },
     [applyCellMove, clearAll, myName, uid],
   );
+
+  useEffect(() => {
+    if (!autoJoinCode?.room) return;
+    connectRoom(autoJoinCode.room, false);
+    onAutoJoinConsumed?.();
+  }, [autoJoinCode?.nonce, autoJoinCode?.room, connectRoom, onAutoJoinConsumed]);
 
   const startQuickMatch = () => {
     clearAll();
@@ -435,20 +453,30 @@ export function BoltGridGame({ stats, onStatsUpdated, onRunSubmitted }: BoltGrid
           )}
           <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
             {!quickMatching && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(roomCode);
-                    setCopiedCode(true);
-                    window.setTimeout(() => setCopiedCode(false), 1600);
-                  } catch {}
-                }}
-                className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                {copiedCode ? 'Copied' : 'Copy Code'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setInviteOpen(true)}
+                  className="min-h-[42px] px-4 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Invite Friend</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(roomCode);
+                      setCopiedCode(true);
+                      window.setTimeout(() => setCopiedCode(false), 1600);
+                    } catch {}
+                  }}
+                  className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                  {copiedCode ? 'Copied' : 'Copy Code'}
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -473,6 +501,14 @@ export function BoltGridGame({ stats, onStatsUpdated, onRunSubmitted }: BoltGrid
 
         {/* Zero-Boredom Playable Waiting Widget */}
         <WaitingMiniArcade />
+
+        <ArenaInviteModal
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          gameMode="bolt_grid"
+          gameTitle="Bolt Grid 1v1"
+          roomCode={roomCode}
+        />
       </div>
     );
   }

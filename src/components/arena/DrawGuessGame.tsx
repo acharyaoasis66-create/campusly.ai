@@ -1,5 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Eraser, Paintbrush, RotateCcw, Send, Sparkles, Users, Zap } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Copy,
+  Eraser,
+  Paintbrush,
+  RotateCcw,
+  Send,
+  Sparkles,
+  UserPlus,
+  Users,
+  Zap,
+} from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { playArenaPop, playVictoryFanfare } from '../../lib/arenaAudio';
 import { hapticTap } from '../../lib/haptics';
@@ -10,12 +22,15 @@ import {
   subscribeArenaQuickMatch,
   submitArenaRunToServer,
 } from '../../services/arenaService';
+import { ArenaInviteModal } from './ArenaInviteModal';
 import { WaitingMiniArcade } from './WaitingMiniArcade';
 
 interface DrawGuessGameProps {
   stats: ArenaStats;
   onStatsUpdated: (next: ArenaStats) => void;
   onRunSubmitted?: (res: SubmitArenaRunResponse) => void;
+  autoJoinCode?: { room: string; nonce: number } | null;
+  onAutoJoinConsumed?: () => void;
 }
 
 type DrawMode = 'lobby' | 'waiting' | 'playing' | 'match_over';
@@ -24,9 +39,241 @@ const DRAW_PROMPTS = [
   'COFFEE', 'LAPTOP', 'BACKPACK', 'SUNGLASSES', 'PIZZA', 'GUITAR',
   'ROCKET', 'HEADPHONES', 'BICYCLE', 'CAMPFIRE', 'VOLCANO', 'CAMERA',
   'UMBRELLA', 'TROPHY', 'ASTRONAUT', 'SKATEBOARD',
-];
+] as const;
 
 const INK_COLORS = ['#0F172A', '#FF5C35', '#1A63F5', '#10B981', '#F59E0B', '#8B5CF6'];
+
+interface PolyStroke {
+  color: string;
+  pts: Array<[number, number]>;
+}
+
+// Expressive normalized [0..1] vector stroke recipes drawn step-by-step by Sketch Bot AI
+const AI_SKETCH_RECIPES: Record<string, PolyStroke[]> = {
+  COFFEE: [
+    // Mug body
+    { color: '#0F172A', pts: [[0.34, 0.42], [0.36, 0.78], [0.62, 0.78], [0.64, 0.42], [0.34, 0.42]] },
+    // Mug handle
+    { color: '#0F172A', pts: [[0.64, 0.49], [0.74, 0.49], [0.76, 0.59], [0.72, 0.68], [0.63, 0.68]] },
+    // Dark brew rim
+    { color: '#8B5CF6', pts: [[0.37, 0.45], [0.49, 0.47], [0.61, 0.45]] },
+    // Saucer
+    { color: '#1A63F5', pts: [[0.26, 0.81], [0.49, 0.85], [0.72, 0.81]] },
+    // Steam wisps
+    { color: '#FF5C35', pts: [[0.42, 0.36], [0.39, 0.28], [0.44, 0.2], [0.41, 0.14]] },
+    { color: '#FF5C35', pts: [[0.54, 0.35], [0.51, 0.26], [0.56, 0.18], [0.53, 0.12]] },
+  ],
+  LAPTOP: [
+    // Screen frame
+    { color: '#0F172A', pts: [[0.26, 0.2], [0.74, 0.2], [0.74, 0.58], [0.26, 0.58], [0.26, 0.2]] },
+    // Screen glow bar
+    { color: '#1A63F5', pts: [[0.31, 0.26], [0.69, 0.26], [0.69, 0.52], [0.31, 0.52], [0.31, 0.26]] },
+    // Keyboard base
+    { color: '#0F172A', pts: [[0.26, 0.58], [0.16, 0.8], [0.84, 0.8], [0.74, 0.58]] },
+    // Key rows & trackpad
+    { color: '#8B5CF6', pts: [[0.25, 0.65], [0.75, 0.65]] },
+    { color: '#8B5CF6', pts: [[0.23, 0.7], [0.77, 0.7]] },
+    { color: '#1A63F5', pts: [[0.42, 0.73], [0.58, 0.73], [0.59, 0.78], [0.41, 0.78], [0.42, 0.73]] },
+  ],
+  BACKPACK: [
+    // Top carry loop
+    { color: '#0F172A', pts: [[0.44, 0.2], [0.44, 0.13], [0.56, 0.13], [0.56, 0.2]] },
+    // Main bag
+    { color: '#1A63F5', pts: [[0.32, 0.26], [0.4, 0.2], [0.6, 0.2], [0.68, 0.26], [0.7, 0.78], [0.3, 0.78], [0.32, 0.26]] },
+    // Flap zip curve
+    { color: '#0F172A', pts: [[0.32, 0.42], [0.5, 0.47], [0.68, 0.42]] },
+    // Front pocket
+    { color: '#FF5C35', pts: [[0.36, 0.53], [0.64, 0.53], [0.64, 0.74], [0.36, 0.74], [0.36, 0.53]] },
+    // Shoulder straps hints
+    { color: '#0F172A', pts: [[0.31, 0.34], [0.24, 0.48], [0.25, 0.7], [0.3, 0.72]] },
+    { color: '#0F172A', pts: [[0.69, 0.34], [0.76, 0.48], [0.75, 0.7], [0.7, 0.72]] },
+  ],
+  SUNGLASSES: [
+    // Left lens
+    { color: '#0F172A', pts: [[0.18, 0.42], [0.44, 0.42], [0.42, 0.64], [0.22, 0.64], [0.18, 0.42]] },
+    // Bridge
+    { color: '#0F172A', pts: [[0.44, 0.46], [0.5, 0.43], [0.56, 0.46]] },
+    // Right lens
+    { color: '#0F172A', pts: [[0.56, 0.42], [0.82, 0.42], [0.78, 0.64], [0.58, 0.64], [0.56, 0.42]] },
+    // Glare reflections
+    { color: '#1A63F5', pts: [[0.24, 0.47], [0.3, 0.58]] },
+    { color: '#1A63F5', pts: [[0.62, 0.47], [0.68, 0.58]] },
+    // Arms
+    { color: '#FF5C35', pts: [[0.18, 0.43], [0.1, 0.34], [0.24, 0.3]] },
+    { color: '#FF5C35', pts: [[0.82, 0.43], [0.9, 0.34], [0.76, 0.3]] },
+  ],
+  PIZZA: [
+    // Crust arc
+    { color: '#F59E0B', pts: [[0.28, 0.24], [0.5, 0.17], [0.72, 0.24], [0.7, 0.3], [0.5, 0.24], [0.3, 0.3], [0.28, 0.24]] },
+    // Cheese slice triangle
+    { color: '#F59E0B', pts: [[0.3, 0.3], [0.5, 0.86], [0.7, 0.3]] },
+    // Pepperoni 1
+    { color: '#FF5C35', pts: [[0.42, 0.39], [0.47, 0.38], [0.48, 0.44], [0.42, 0.45], [0.42, 0.39]] },
+    // Pepperoni 2
+    { color: '#FF5C35', pts: [[0.54, 0.43], [0.6, 0.42], [0.6, 0.48], [0.54, 0.49], [0.54, 0.43]] },
+    // Pepperoni 3
+    { color: '#FF5C35', pts: [[0.47, 0.57], [0.53, 0.56], [0.53, 0.63], [0.47, 0.63], [0.47, 0.57]] },
+  ],
+  GUITAR: [
+    // Upper + lower acoustic body
+    { color: '#F59E0B', pts: [[0.5, 0.42], [0.38, 0.46], [0.4, 0.58], [0.33, 0.68], [0.38, 0.84], [0.62, 0.84], [0.67, 0.68], [0.6, 0.58], [0.62, 0.46], [0.5, 0.42]] },
+    // Sound hole
+    { color: '#0F172A', pts: [[0.45, 0.57], [0.55, 0.57], [0.56, 0.65], [0.44, 0.65], [0.45, 0.57]] },
+    // Neck + headstock
+    { color: '#0F172A', pts: [[0.47, 0.43], [0.47, 0.14], [0.53, 0.14], [0.53, 0.43]] },
+    { color: '#FF5C35', pts: [[0.45, 0.14], [0.44, 0.08], [0.56, 0.08], [0.55, 0.14]] },
+    // Bridge
+    { color: '#0F172A', pts: [[0.43, 0.74], [0.57, 0.74]] },
+  ],
+  ROCKET: [
+    // Nose cone & fuselage
+    { color: '#0F172A', pts: [[0.5, 0.1], [0.61, 0.28], [0.61, 0.68], [0.39, 0.68], [0.39, 0.28], [0.5, 0.1]] },
+    // Nose stripe
+    { color: '#FF5C35', pts: [[0.41, 0.28], [0.59, 0.28]] },
+    // Porthole window
+    { color: '#1A63F5', pts: [[0.45, 0.4], [0.55, 0.4], [0.55, 0.5], [0.45, 0.5], [0.45, 0.4]] },
+    // Left & right fins
+    { color: '#FF5C35', pts: [[0.39, 0.52], [0.27, 0.72], [0.39, 0.68]] },
+    { color: '#FF5C35', pts: [[0.61, 0.52], [0.73, 0.72], [0.61, 0.68]] },
+    // Exhaust flame
+    { color: '#F59E0B', pts: [[0.42, 0.7], [0.46, 0.85], [0.5, 0.77], [0.54, 0.89], [0.58, 0.7]] },
+  ],
+  HEADPHONES: [
+    // Arch headband
+    { color: '#0F172A', pts: [[0.24, 0.54], [0.26, 0.3], [0.38, 0.18], [0.5, 0.15], [0.62, 0.18], [0.74, 0.3], [0.76, 0.54]] },
+    // Top cushion
+    { color: '#1A63F5', pts: [[0.36, 0.21], [0.5, 0.18], [0.64, 0.21]] },
+    // Left earcup
+    { color: '#FF5C35', pts: [[0.2, 0.5], [0.32, 0.5], [0.32, 0.76], [0.2, 0.76], [0.2, 0.5]] },
+    // Right earcup
+    { color: '#FF5C35', pts: [[0.68, 0.5], [0.8, 0.5], [0.8, 0.76], [0.68, 0.76], [0.68, 0.5]] },
+    // Sound wave accent
+    { color: '#8B5CF6', pts: [[0.42, 0.63], [0.46, 0.58], [0.5, 0.68], [0.54, 0.57], [0.58, 0.63]] },
+  ],
+  BICYCLE: [
+    // Rear wheel
+    { color: '#0F172A', pts: [[0.2, 0.65], [0.28, 0.52], [0.38, 0.65], [0.28, 0.78], [0.2, 0.65]] },
+    // Front wheel
+    { color: '#0F172A', pts: [[0.62, 0.65], [0.72, 0.52], [0.8, 0.65], [0.72, 0.78], [0.62, 0.65]] },
+    // Frame triangles
+    { color: '#1A63F5', pts: [[0.29, 0.65], [0.48, 0.65], [0.62, 0.44], [0.4, 0.44], [0.29, 0.65]] },
+    { color: '#1A63F5', pts: [[0.4, 0.44], [0.48, 0.65]] },
+    // Seat & handlebar
+    { color: '#FF5C35', pts: [[0.38, 0.44], [0.37, 0.36], [0.32, 0.36], [0.42, 0.36]] },
+    { color: '#0F172A', pts: [[0.72, 0.65], [0.6, 0.33], [0.67, 0.31]] },
+  ],
+  CAMPFIRE: [
+    // Crossed logs
+    { color: '#0F172A', pts: [[0.25, 0.78], [0.75, 0.66], [0.76, 0.73], [0.26, 0.85], [0.25, 0.78]] },
+    { color: '#0F172A', pts: [[0.26, 0.66], [0.75, 0.79], [0.74, 0.85], [0.24, 0.72], [0.26, 0.66]] },
+    // Outer orange flame
+    { color: '#FF5C35', pts: [[0.36, 0.68], [0.33, 0.48], [0.43, 0.38], [0.5, 0.18], [0.59, 0.38], [0.67, 0.49], [0.63, 0.68]] },
+    // Inner yellow flame
+    { color: '#F59E0B', pts: [[0.43, 0.67], [0.45, 0.48], [0.5, 0.35], [0.55, 0.48], [0.57, 0.67]] },
+  ],
+  VOLCANO: [
+    // Mountain cone
+    { color: '#0F172A', pts: [[0.14, 0.82], [0.4, 0.38], [0.6, 0.38], [0.86, 0.82], [0.14, 0.82]] },
+    // Lava crater & drips
+    { color: '#FF5C35', pts: [[0.4, 0.38], [0.45, 0.43], [0.5, 0.39], [0.55, 0.44], [0.6, 0.38]] },
+    { color: '#FF5C35', pts: [[0.46, 0.42], [0.43, 0.56], [0.47, 0.68]] },
+    { color: '#FF5C35', pts: [[0.54, 0.43], [0.58, 0.58]] },
+    // Eruption plume
+    { color: '#F59E0B', pts: [[0.48, 0.36], [0.42, 0.22], [0.35, 0.16]] },
+    { color: '#F59E0B', pts: [[0.52, 0.36], [0.58, 0.22], [0.65, 0.16]] },
+  ],
+  CAMERA: [
+    // Camera body
+    { color: '#0F172A', pts: [[0.2, 0.34], [0.8, 0.34], [0.8, 0.78], [0.2, 0.78], [0.2, 0.34]] },
+    // Top bump + shutter button
+    { color: '#0F172A', pts: [[0.38, 0.34], [0.42, 0.22], [0.58, 0.22], [0.62, 0.34]] },
+    { color: '#FF5C35', pts: [[0.67, 0.34], [0.67, 0.28], [0.74, 0.28], [0.74, 0.34]] },
+    // Outer lens ring
+    { color: '#1A63F5', pts: [[0.41, 0.46], [0.59, 0.46], [0.62, 0.57], [0.58, 0.68], [0.42, 0.68], [0.38, 0.57], [0.41, 0.46]] },
+    // Flash
+    { color: '#F59E0B', pts: [[0.26, 0.41], [0.33, 0.41], [0.33, 0.46], [0.26, 0.46], [0.26, 0.41]] },
+  ],
+  UMBRELLA: [
+    // Canopy arc
+    { color: '#1A63F5', pts: [[0.18, 0.48], [0.28, 0.26], [0.5, 0.18], [0.72, 0.26], [0.82, 0.48]] },
+    // Scalloped bottom
+    { color: '#1A63F5', pts: [[0.18, 0.48], [0.34, 0.44], [0.5, 0.48], [0.66, 0.44], [0.82, 0.48]] },
+    // Ribs
+    { color: '#8B5CF6', pts: [[0.5, 0.18], [0.35, 0.44]] },
+    { color: '#8B5CF6', pts: [[0.5, 0.18], [0.65, 0.44]] },
+    // Handle shaft + hook
+    { color: '#0F172A', pts: [[0.5, 0.14], [0.5, 0.78], [0.55, 0.84], [0.62, 0.8], [0.62, 0.74]] },
+  ],
+  TROPHY: [
+    // Cup bowl
+    { color: '#F59E0B', pts: [[0.34, 0.2], [0.66, 0.2], [0.61, 0.52], [0.5, 0.58], [0.39, 0.52], [0.34, 0.2]] },
+    // Handles
+    { color: '#F59E0B', pts: [[0.35, 0.26], [0.24, 0.28], [0.25, 0.42], [0.37, 0.45]] },
+    { color: '#F59E0B', pts: [[0.65, 0.26], [0.76, 0.28], [0.75, 0.42], [0.63, 0.45]] },
+    // Stem & pedestal
+    { color: '#0F172A', pts: [[0.5, 0.58], [0.5, 0.72]] },
+    { color: '#0F172A', pts: [[0.34, 0.72], [0.66, 0.72], [0.68, 0.84], [0.32, 0.84], [0.34, 0.72]] },
+    // Star
+    { color: '#FF5C35', pts: [[0.5, 0.28], [0.53, 0.39], [0.44, 0.33], [0.56, 0.33], [0.47, 0.39], [0.5, 0.28]] },
+  ],
+  ASTRONAUT: [
+    // Helmet & visor
+    { color: '#0F172A', pts: [[0.38, 0.16], [0.62, 0.16], [0.65, 0.34], [0.35, 0.34], [0.38, 0.16]] },
+    { color: '#1A63F5', pts: [[0.42, 0.21], [0.58, 0.21], [0.58, 0.3], [0.42, 0.3], [0.42, 0.21]] },
+    // Suit torso
+    { color: '#0F172A', pts: [[0.36, 0.35], [0.64, 0.35], [0.62, 0.62], [0.38, 0.62], [0.36, 0.35]] },
+    // Backpack tank + waving arms
+    { color: '#FF5C35', pts: [[0.36, 0.4], [0.24, 0.29], [0.21, 0.34]] },
+    { color: '#0F172A', pts: [[0.64, 0.4], [0.76, 0.52]] },
+    // Boots
+    { color: '#0F172A', pts: [[0.41, 0.62], [0.39, 0.82], [0.46, 0.82], [0.48, 0.64]] },
+    { color: '#0F172A', pts: [[0.52, 0.64], [0.54, 0.82], [0.61, 0.82], [0.59, 0.62]] },
+  ],
+  SKATEBOARD: [
+    // Deck
+    { color: '#1A63F5', pts: [[0.14, 0.5], [0.22, 0.56], [0.78, 0.56], [0.86, 0.5]] },
+    { color: '#FF5C35', pts: [[0.2, 0.59], [0.8, 0.59]] },
+    // Trucks
+    { color: '#0F172A', pts: [[0.3, 0.59], [0.3, 0.67]] },
+    { color: '#0F172A', pts: [[0.7, 0.59], [0.7, 0.67]] },
+    // Left wheel
+    { color: '#F59E0B', pts: [[0.26, 0.67], [0.34, 0.67], [0.34, 0.76], [0.26, 0.76], [0.26, 0.67]] },
+    // Right wheel
+    { color: '#F59E0B', pts: [[0.66, 0.67], [0.74, 0.67], [0.74, 0.76], [0.66, 0.76], [0.66, 0.67]] },
+  ],
+};
+
+function buildSegmentsFromRecipe(word: string): Array<{ x0: number; y0: number; x1: number; y1: number; color: string }> {
+  const strokes = AI_SKETCH_RECIPES[word] || AI_SKETCH_RECIPES.COFFEE;
+  const segs: Array<{ x0: number; y0: number; x1: number; y1: number; color: string }> = [];
+  for (const stroke of strokes) {
+    for (let i = 0; i < stroke.pts.length - 1; i += 1) {
+      const [x0, y0] = stroke.pts[i];
+      const [x1, y1] = stroke.pts[i + 1];
+      const dist = Math.hypot(x1 - x0, y1 - y0);
+      const subSteps = Math.max(1, Math.min(6, Math.ceil(dist / 0.065)));
+      for (let s = 0; s < subSteps; s += 1) {
+        const t0 = s / subSteps;
+        const t1 = (s + 1) / subSteps;
+        segs.push({
+          x0: x0 + (x1 - x0) * t0,
+          y0: y0 + (y1 - y0) * t0,
+          x1: x0 + (x1 - x0) * t1,
+          y1: y0 + (y1 - y0) * t1,
+          color: stroke.color,
+        });
+      }
+    }
+  }
+  return segs;
+}
+
+function makeMaskHint(word: string, revealCount: number): string {
+  return word
+    .split('')
+    .map((ch, idx) => (idx < revealCount || idx === word.length - 1 ? ch : '_'))
+    .join(' ');
+}
 
 function makeRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -35,16 +282,24 @@ function makeRoomCode(): string {
   return out;
 }
 
-export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGuessGameProps) {
+export function DrawGuessGame({
+  stats,
+  onStatsUpdated,
+  onRunSubmitted,
+  autoJoinCode,
+  onAutoJoinConsumed,
+}: DrawGuessGameProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || `guest_${Math.random().toString(36).slice(2, 7)}`;
   const myName = profile?.displayName || 'You';
 
   const [mode, setMode] = useState<DrawMode>('lobby');
-  const [soloSketch, setSoloSketch] = useState(false);
+  const [vsAi, setVsAi] = useState(false);
+  const [isHost, setIsHost] = useState(true);
   const [roomCode, setRoomCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [opponentName, setOpponentName] = useState('Classmate');
   const [quickMatching, setQuickMatching] = useState(false);
   const [queueCount, setQueueCount] = useState(1);
@@ -61,21 +316,78 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
   const [lastXp, setLastXp] = useState<number | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const guessInputRef = useRef<HTMLInputElement | null>(null);
   const drawingRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
+  const strokeStatsRef = useRef({
+    strokeCount: 0,
+    segmentsCount: 0,
+    minX: 1,
+    maxX: 0,
+    minY: 1,
+    maxY: 0,
+    colors: new Set<string>(),
+  });
+
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const quickUnsubRef = useRef<(() => void) | null>(null);
   const timerRef = useRef<number | null>(null);
+  const aiDrawTimerRef = useRef<number | null>(null);
+  const aiGuessTimerRef = useRef<number | null>(null);
+  const roundAdvanceTimeoutRef = useRef<number | null>(null);
   const submittedRef = useRef(false);
+  const consumedNonceRef = useRef<number | null>(null);
+
+  // Refs synced with latest state to avoid stale closures inside interval callbacks
+  const myScoreRef = useRef(myScore);
+  myScoreRef.current = myScore;
+  const oppScoreRef = useRef(oppScore);
+  oppScoreRef.current = oppScore;
+  const roundRef = useRef(round);
+  roundRef.current = round;
+  const isDrawerRef = useRef(isDrawer);
+  isDrawerRef.current = isDrawer;
+  const timeLeftRef = useRef(timeLeft);
+  timeLeftRef.current = timeLeft;
+  const roundResolvedRef = useRef(false);
+  const usedAiWordsRef = useRef<string[]>([]);
+
+  const resetStrokeStats = useCallback(() => {
+    strokeStatsRef.current = {
+      strokeCount: 0,
+      segmentsCount: 0,
+      minX: 1,
+      maxX: 0,
+      minY: 1,
+      maxY: 0,
+      colors: new Set<string>(),
+    };
+  }, []);
+
+  const clearAiTimers = useCallback(() => {
+    if (aiDrawTimerRef.current !== null) {
+      window.clearInterval(aiDrawTimerRef.current);
+      aiDrawTimerRef.current = null;
+    }
+    if (aiGuessTimerRef.current !== null) {
+      window.clearInterval(aiGuessTimerRef.current);
+      aiGuessTimerRef.current = null;
+    }
+    if (roundAdvanceTimeoutRef.current !== null) {
+      window.clearTimeout(roundAdvanceTimeoutRef.current);
+      roundAdvanceTimeoutRef.current = null;
+    }
+  }, []);
 
   const clearCanvasLocal = useCallback(() => {
+    resetStrokeStats();
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }, []);
+  }, [resetStrokeStats]);
 
   const drawSegmentLocal = useCallback(
     (x0: number, y0: number, x1: number, y1: number, color: string) => {
@@ -100,6 +412,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    clearAiTimers();
     if (quickUnsubRef.current) {
       quickUnsubRef.current();
       quickUnsubRef.current = null;
@@ -108,7 +421,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
       void supabase.removeChannel(channelRef.current);
       channelRef.current = null;
     }
-  }, []);
+  }, [clearAiTimers]);
 
   useEffect(() => () => leaveAll(), [leaveAll]);
 
@@ -124,6 +437,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
         window.clearInterval(timerRef.current);
         timerRef.current = null;
       }
+      clearAiTimers();
       setMode('match_over');
       const won = finalMy >= finalOpp;
       if (won) playVictoryFanfare();
@@ -145,40 +459,80 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
         });
       }
     },
-    [onRunSubmitted, onStatsUpdated, uid],
+    [clearAiTimers, onRunSubmitted, onStatsUpdated, uid],
   );
+
+  const pickNextPrompt = useCallback((exclude: string[]): string => {
+    const pool = DRAW_PROMPTS.filter((p) => !exclude.includes(p));
+    const source = pool.length > 0 ? pool : DRAW_PROMPTS;
+    return source[Math.floor(Math.random() * source.length)];
+  }, []);
 
   const advanceRound = useCallback(
     (nextMy: number, nextOpp: number) => {
-      if (round >= 4) {
+      clearAiTimers();
+      const currentRound = roundRef.current;
+      if (currentRound >= 4) {
         finishMatch(nextMy, nextOpp);
         return;
       }
-      const nextWord = DRAW_PROMPTS[(round + Math.floor(Math.random() * 5)) % DRAW_PROMPTS.length];
-      setRound((r) => r + 1);
-      setIsDrawer((d) => !d);
+      const nextWord = pickNextPrompt(usedAiWordsRef.current);
+      usedAiWordsRef.current.push(nextWord);
+      const nextRoundNum = currentRound + 1;
+      const nextIsDrawer = !isDrawerRef.current;
+      roundResolvedRef.current = false;
+
+      setRound(nextRoundNum);
+      setIsDrawer(nextIsDrawer);
       setSecretWord(nextWord);
       setTimeLeft(45);
+      setGuessInput('');
       clearCanvasLocal();
 
-      if (!soloSketch && channelRef.current) {
+      if (vsAi) {
+        setFeedLogs((prev) => [
+          ...prev.slice(-12),
+          {
+            id: `sys_${Date.now()}`,
+            sender: 'Arena',
+            text: nextIsDrawer
+              ? `Round ${nextRoundNum}: Your turn to draw "${nextWord}"!`
+              : `Round ${nextRoundNum}: Sketch Bot is drawing (${nextWord.length} letters)...`,
+          },
+        ]);
+      } else if (channelRef.current) {
         void channelRef.current.send({
           type: 'broadcast',
           event: 'round_advance',
-          payload: { uid, nextRound: round + 1, nextWord, drawerUid: !isDrawer ? uid : '' },
+          payload: { uid, nextRound: nextRoundNum, nextWord, drawerUid: nextIsDrawer ? uid : '' },
         });
       }
     },
-    [clearCanvasLocal, finishMatch, isDrawer, round, soloSketch, uid],
+    [clearAiTimers, clearCanvasLocal, finishMatch, pickNextPrompt, uid, vsAi],
   );
 
+  // Round countdown timer
   useEffect(() => {
     if (mode !== 'playing') return undefined;
     timerRef.current = window.setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
-          if (isDrawer || soloSketch) {
-            advanceRound(myScore, oppScore);
+          if (!roundResolvedRef.current && (isDrawerRef.current || vsAi)) {
+            roundResolvedRef.current = true;
+            if (vsAi && !isDrawerRef.current) {
+              setFeedLogs((logs) => [
+                ...logs.slice(-14),
+                { id: `reveal_${Date.now()}`, sender: 'Sketch Bot AI', text: `Time's up! My drawing was "${secretWord}".` },
+              ]);
+            } else if (vsAi && isDrawerRef.current) {
+              setFeedLogs((logs) => [
+                ...logs.slice(-14),
+                { id: `reveal_${Date.now()}`, sender: 'Sketch Bot AI', text: `Ran out of time on "${secretWord}"!` },
+              ]);
+            }
+            window.setTimeout(() => {
+              advanceRound(myScoreRef.current, oppScoreRef.current);
+            }, 600);
           }
           return 45;
         }
@@ -191,16 +545,158 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
         timerRef.current = null;
       }
     };
-  }, [advanceRound, isDrawer, mode, myScore, oppScore, soloSketch]);
+  }, [advanceRound, mode, secretWord, vsAi]);
+
+  // Sketch Bot AI drawing (when vsAi && !isDrawer)
+  useEffect(() => {
+    if (mode !== 'playing' || !vsAi || isDrawer) return undefined;
+    const segments = buildSegmentsFromRecipe(secretWord);
+    let idx = 0;
+
+    aiDrawTimerRef.current = window.setInterval(() => {
+      if (roundResolvedRef.current) return;
+      if (idx < segments.length) {
+        const seg = segments[idx];
+        drawSegmentLocal(seg.x0, seg.y0, seg.x1, seg.y1, seg.color);
+        idx += 1;
+      } else if (aiDrawTimerRef.current !== null) {
+        window.clearInterval(aiDrawTimerRef.current);
+        aiDrawTimerRef.current = null;
+      }
+    }, 115);
+
+    // Progressive hints timed to elapsed round seconds
+    let hint1Sent = false;
+    let hint2Sent = false;
+    aiGuessTimerRef.current = window.setInterval(() => {
+      if (roundResolvedRef.current) return;
+      const t = timeLeftRef.current;
+      if (!hint1Sent && t <= 31) {
+        hint1Sent = true;
+        setFeedLogs((prev) => [
+          ...prev.slice(-16),
+          {
+            id: `h1_${Date.now()}`,
+            sender: 'Hint',
+            text: `${makeMaskHint(secretWord, 1)} (${secretWord.length} letters)`,
+          },
+        ]);
+      } else if (!hint2Sent && t <= 16) {
+        hint2Sent = true;
+        const reveal = Math.max(2, Math.floor(secretWord.length / 2));
+        setFeedLogs((prev) => [
+          ...prev.slice(-16),
+          {
+            id: `h2_${Date.now()}`,
+            sender: 'Hint',
+            text: makeMaskHint(secretWord, reveal),
+          },
+        ]);
+      }
+    }, 1000);
+
+    return () => clearAiTimers();
+  }, [clearAiTimers, drawSegmentLocal, isDrawer, mode, round, secretWord, vsAi]);
+
+  // Sketch Bot AI guessing what player draws (when vsAi && isDrawer)
+  useEffect(() => {
+    if (mode !== 'playing' || !vsAi || !isDrawer) return undefined;
+    const guessedWords = new Set<string>();
+
+    aiGuessTimerRef.current = window.setInterval(() => {
+      if (roundResolvedRef.current) return;
+      const s = strokeStatsRef.current;
+      if (s.strokeCount < 1 || s.segmentsCount < 6) return;
+
+      const elapsed = 45 - timeLeftRef.current;
+      const readyToSolve =
+        (s.strokeCount >= 5 && s.segmentsCount >= 22 && elapsed >= 12) ||
+        (s.strokeCount >= 8 && s.segmentsCount >= 36 && elapsed >= 8) ||
+        (s.strokeCount >= 3 && s.segmentsCount >= 14 && elapsed >= 28);
+
+      if (readyToSolve) {
+        roundResolvedRef.current = true;
+        playVictoryFanfare();
+        const nextMy = myScoreRef.current + 85;
+        const nextOpp = oppScoreRef.current + 65;
+        myScoreRef.current = nextMy;
+        oppScoreRef.current = nextOpp;
+        setMyScore(nextMy);
+        setOppScore(nextOpp);
+        setFeedLogs((prev) => [
+          ...prev.slice(-16),
+          {
+            id: `ai_hit_${Date.now()}`,
+            sender: 'Sketch Bot AI',
+            text: `Aha! It's "${secretWord}"!`,
+            hit: true,
+          },
+        ]);
+        roundAdvanceTimeoutRef.current = window.setTimeout(() => {
+          advanceRound(nextMy, nextOpp);
+        }, 1100);
+        return;
+      }
+
+      // Contextual decoy guess based on stroke bounding box aspect & ink colors
+      const width = Math.max(0.05, s.maxX - s.minX);
+      const height = Math.max(0.05, s.maxY - s.minY);
+      const ratio = width / height;
+      const hasWarm = s.colors.has('#FF5C35') || s.colors.has('#F59E0B');
+
+      let candidates: string[] = [];
+      if (ratio > 1.35) {
+        candidates = ['SKATEBOARD', 'BICYCLE', 'SUNGLASSES', 'LAPTOP', 'CAMERA'];
+      } else if (ratio < 0.78) {
+        candidates = ['ROCKET', 'TROPHY', 'GUITAR', 'ASTRONAUT', 'VOLCANO'];
+      } else if (hasWarm) {
+        candidates = ['PIZZA', 'CAMPFIRE', 'VOLCANO', 'TROPHY', 'COFFEE'];
+      } else {
+        candidates = ['COFFEE', 'HEADPHONES', 'BACKPACK', 'UMBRELLA', 'CAMERA'];
+      }
+
+      const pool = candidates.filter((c) => c !== secretWord && !guessedWords.has(c));
+      const fallback = DRAW_PROMPTS.filter((c) => c !== secretWord && !guessedWords.has(c));
+      const pick = pool[0] || fallback[Math.floor(Math.random() * fallback.length)] || 'COFFEE';
+      guessedWords.add(pick);
+
+      playArenaPop('cap');
+      setFeedLogs((prev) => [
+        ...prev.slice(-16),
+        {
+          id: `ai_g_${Date.now()}`,
+          sender: 'Sketch Bot AI',
+          text: `Hmm... is it ${pick.toLowerCase()}?`,
+        },
+      ]);
+    }, 3600);
+
+    return () => {
+      if (aiGuessTimerRef.current !== null) {
+        window.clearInterval(aiGuessTimerRef.current);
+        aiGuessTimerRef.current = null;
+      }
+    };
+  }, [advanceRound, isDrawer, mode, round, secretWord, vsAi]);
+
+  // Auto-focus guess input when player is guessing
+  useEffect(() => {
+    if (mode !== 'playing' || isDrawer || inviteOpen) return;
+    guessInputRef.current?.focus({ preventScroll: true });
+  }, [isDrawer, mode, round, inviteOpen]);
 
   const connectRoom = useCallback(
     (code: string, hostRole: boolean, knownOpponent?: string) => {
       leaveAll();
       setQuickMatching(false);
-      setSoloSketch(false);
+      setInviteOpen(false);
+      setVsAi(false);
       const clean = code.trim().toUpperCase();
       const firstWord = DRAW_PROMPTS[clean.charCodeAt(0) % DRAW_PROMPTS.length];
+      usedAiWordsRef.current = [firstWord];
+      roundResolvedRef.current = false;
       setRoomCode(clean);
+      setIsHost(hostRole);
       setIsDrawer(hostRole);
       setOpponentName(knownOpponent || 'Classmate');
       setSecretWord(firstWord);
@@ -208,6 +704,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
       setTimeLeft(45);
       setMyScore(0);
       setOppScore(0);
+      setGuessInput('');
       setFeedLogs([]);
       setLastXp(null);
       submittedRef.current = false;
@@ -225,6 +722,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
           .map(([, metas]) => (metas as Array<{ name?: string }>)[0]?.name || 'Classmate');
         if (peers.length > 0) {
           setOpponentName(peers[0]);
+          setInviteOpen(false);
           setMode('playing');
         }
       })
@@ -259,13 +757,18 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
               ...prev.slice(-18),
               { id: `${Date.now()}_${Math.random()}`, sender: p.sender || 'Classmate', text: p.text!, hit: p.hit },
             ]);
-            if (p.hit) {
+            if (p.hit && !roundResolvedRef.current) {
+              roundResolvedRef.current = true;
               playVictoryFanfare();
-              const nextOpp = oppScore + 100;
-              const nextMy = myScore + 60;
+              const nextOpp = oppScoreRef.current + 100;
+              const nextMy = myScoreRef.current + 60;
+              oppScoreRef.current = nextOpp;
+              myScoreRef.current = nextMy;
               setOppScore(nextOpp);
               setMyScore(nextMy);
-              if (isDrawer) advanceRound(nextMy, nextOpp);
+              if (isDrawerRef.current) {
+                window.setTimeout(() => advanceRound(nextMy, nextOpp), 800);
+              }
             }
           }
         })
@@ -273,10 +776,12 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
           if (!payload || typeof payload !== 'object') return;
           const p = payload as { uid?: string; nextRound?: number; nextWord?: string; drawerUid?: string };
           if (p.uid !== uid && p.nextWord) {
+            roundResolvedRef.current = false;
             setRound(p.nextRound || 2);
             setSecretWord(p.nextWord);
             setIsDrawer(p.drawerUid === uid);
             setTimeLeft(45);
+            setGuessInput('');
             clearCanvasLocal();
           }
         })
@@ -286,8 +791,16 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
           }
         });
     },
-    [advanceRound, clearCanvasLocal, drawSegmentLocal, isDrawer, leaveAll, myName, myScore, oppScore, uid],
+    [advanceRound, clearCanvasLocal, drawSegmentLocal, leaveAll, myName, uid],
   );
+
+  // Auto-join from friend invite DM / notification
+  useEffect(() => {
+    if (!autoJoinCode || consumedNonceRef.current === autoJoinCode.nonce) return;
+    consumedNonceRef.current = autoJoinCode.nonce;
+    connectRoom(autoJoinCode.room, false);
+    onAutoJoinConsumed?.();
+  }, [autoJoinCode, connectRoom, onAutoJoinConsumed]);
 
   const startQuickMatch = () => {
     leaveAll();
@@ -305,17 +818,29 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
     });
   };
 
-  const startSoloPractice = () => {
+  const startAiGame = () => {
     leaveAll();
-    setSoloSketch(true);
-    setIsDrawer(true);
-    setOpponentName('Studio Practice');
-    setSecretWord(DRAW_PROMPTS[Math.floor(Math.random() * DRAW_PROMPTS.length)]);
+    const firstWord = pickNextPrompt([]);
+    usedAiWordsRef.current = [firstWord];
+    roundResolvedRef.current = false;
+    setQuickMatching(false);
+    setInviteOpen(false);
+    setVsAi(true);
+    setIsDrawer(false); // Round 1: AI draws first so player immediately experiences Sketch Bot drawing & guessing!
+    setOpponentName('Sketch Bot AI');
+    setSecretWord(firstWord);
     setRound(1);
     setTimeLeft(45);
     setMyScore(0);
     setOppScore(0);
-    setFeedLogs([]);
+    setGuessInput('');
+    setFeedLogs([
+      {
+        id: `intro_${Date.now()}`,
+        sender: 'Arena',
+        text: `Round 1: Watch Sketch Bot draw and guess the ${firstWord.length}-letter word!`,
+      },
+    ]);
     setLastXp(null);
     submittedRef.current = false;
     setMode('playing');
@@ -336,6 +861,12 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
     drawingRef.current = true;
     const pt = getRelPoint(e);
     lastPtRef.current = pt;
+    strokeStatsRef.current.strokeCount += 1;
+    strokeStatsRef.current.colors.add(brushColor);
+    strokeStatsRef.current.minX = Math.min(strokeStatsRef.current.minX, pt.x);
+    strokeStatsRef.current.maxX = Math.max(strokeStatsRef.current.maxX, pt.x);
+    strokeStatsRef.current.minY = Math.min(strokeStatsRef.current.minY, pt.y);
+    strokeStatsRef.current.maxY = Math.max(strokeStatsRef.current.maxY, pt.y);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -346,7 +877,13 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
     drawSegmentLocal(prevPt.x, prevPt.y, nextPt.x, nextPt.y, brushColor);
     lastPtRef.current = nextPt;
 
-    if (!soloSketch && channelRef.current) {
+    strokeStatsRef.current.segmentsCount += 1;
+    strokeStatsRef.current.minX = Math.min(strokeStatsRef.current.minX, nextPt.x);
+    strokeStatsRef.current.maxX = Math.max(strokeStatsRef.current.maxX, nextPt.x);
+    strokeStatsRef.current.minY = Math.min(strokeStatsRef.current.minY, nextPt.y);
+    strokeStatsRef.current.maxY = Math.max(strokeStatsRef.current.maxY, nextPt.y);
+
+    if (!vsAi && channelRef.current) {
       void channelRef.current.send({
         type: 'broadcast',
         event: 'stroke',
@@ -362,7 +899,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
 
   const handleGuessSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isDrawer || !guessInput.trim()) return;
+    if (isDrawer || !guessInput.trim() || roundResolvedRef.current) return;
     const raw = guessInput.trim();
     const hit = raw.toUpperCase() === secretWord.toUpperCase();
     setGuessInput('');
@@ -373,7 +910,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
       { id: `${Date.now()}`, sender: myName, text: hit ? `Guessed "${secretWord}"!` : raw, hit },
     ]);
 
-    if (!soloSketch && channelRef.current) {
+    if (!vsAi && channelRef.current) {
       void channelRef.current.send({
         type: 'broadcast',
         event: 'guess_msg',
@@ -382,11 +919,20 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
     }
 
     if (hit) {
+      roundResolvedRef.current = true;
       playVictoryFanfare();
-      const nextMy = myScore + 100;
-      const nextOpp = oppScore + 60;
+      const speedBonus = Math.min(35, timeLeftRef.current);
+      const nextMy = myScoreRef.current + 100 + speedBonus;
+      const nextOpp = oppScoreRef.current + 55;
+      myScoreRef.current = nextMy;
+      oppScoreRef.current = nextOpp;
       setMyScore(nextMy);
       setOppScore(nextOpp);
+      if (vsAi) {
+        roundAdvanceTimeoutRef.current = window.setTimeout(() => {
+          advanceRound(nextMy, nextOpp);
+        }, 1000);
+      }
     } else {
       playArenaPop('cap');
     }
@@ -404,7 +950,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
             <span>Campus Draw &amp; Guess</span>
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-            Sketch fast on a touch canvas while your classmate guesses your strokes live over real-time sync.
+            Sketch fast on a touch canvas while a classmate guesses live — or challenge Sketch Bot AI, where you take turns guessing AI drawings and drawing for the bot.
           </p>
         </div>
 
@@ -428,20 +974,20 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
           >
             <Users className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
             <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-bold truncate">Create Room</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">4-char invite</p>
+              <p className="text-xs sm:text-sm font-bold truncate">Friend Room</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Invite or share code</p>
             </div>
           </button>
 
           <button
             type="button"
-            onClick={startSoloPractice}
+            onClick={startAiGame}
             className="min-h-[54px] px-4 py-3 rounded-2xl campus-btn-warm text-left flex items-center gap-3 cursor-pointer"
           >
-            <Sparkles className="w-5 h-5 shrink-0" />
+            <Bot className="w-5 h-5 shrink-0" />
             <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-bold truncate">Sketch Warmup</p>
-              <p className="text-[11px] opacity-85 truncate">Solo prompt pad</p>
+              <p className="text-xs sm:text-sm font-bold truncate">Sketch Bot AI</p>
+              <p className="text-[11px] opacity-85 truncate">4-round AI duel</p>
             </div>
           </button>
         </div>
@@ -478,55 +1024,76 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
 
   if (mode === 'waiting') {
     return (
-      <div className="campus-card rounded-[28px] p-5 sm:p-7 space-y-5 text-center">
-        <div className="space-y-1.5">
-          <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-            {quickMatching ? `Finding Sketch Partner (${queueCount} in queue)` : 'Draw Room Ready'}
-          </p>
-          {!quickMatching && (
-            <p className="font-display text-4xl font-extrabold font-mono tracking-[0.2em] text-[#0F172A] dark:text-white">
-              {roomCode}
+      <>
+        <div className="campus-card rounded-[28px] p-5 sm:p-7 space-y-5 text-center">
+          <div className="space-y-1.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              {quickMatching ? `Finding Sketch Partner (${queueCount} in queue)` : 'Draw Room Ready'}
             </p>
-          )}
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
             {!quickMatching && (
+              <p className="font-display text-4xl font-extrabold font-mono tracking-[0.2em] text-[#0F172A] dark:text-white">
+                {roomCode}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              {!quickMatching && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setInviteOpen(true)}
+                    className="min-h-[42px] px-3.5 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Invite Friend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(roomCode);
+                        setCopiedCode(true);
+                        window.setTimeout(() => setCopiedCode(false), 1600);
+                      } catch {}
+                    }}
+                    className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                    {copiedCode ? 'Copied' : 'Copy Code'}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(roomCode);
-                    setCopiedCode(true);
-                    window.setTimeout(() => setCopiedCode(false), 1600);
-                  } catch {}
-                }}
-                className="min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={startAiGame}
+                className="min-h-[42px] px-3.5 rounded-xl campus-btn-warm text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                {copiedCode ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                {copiedCode ? 'Copied' : 'Copy Code'}
+                <Sparkles className="w-4 h-4" />
+                Play Sketch Bot AI
               </button>
-            )}
-            <button
-              type="button"
-              onClick={startSoloPractice}
-              className="min-h-[42px] px-3.5 rounded-xl campus-btn-warm text-xs font-bold cursor-pointer"
-            >
-              Sketch Solo While Ready
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                leaveAll();
-                setMode('lobby');
-              }}
-              className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-slate-500 cursor-pointer"
-            >
-              Cancel
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  leaveAll();
+                  setMode('lobby');
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl text-xs font-semibold text-slate-500 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
+
+          <WaitingMiniArcade />
         </div>
 
-        <WaitingMiniArcade />
-      </div>
+        <ArenaInviteModal
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          gameMode="draw_guess"
+          gameTitle="Campus Draw & Guess"
+          roomCode={roomCode}
+        />
+      </>
     );
   }
 
@@ -535,21 +1102,19 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
     return (
       <div className="campus-card rounded-[28px] p-6 sm:p-8 text-center space-y-5 animate-campus-fade">
         <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 tabular-nums">
-          {soloSketch ? 'Sketch Complete' : won ? 'Victory' : 'Round Complete'}
+          {won ? 'Victory' : 'Round Complete'}
           {lastXp !== null ? ` · +${lastXp} XP` : ''}
         </p>
         <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] dark:text-white">
-          {soloSketch ? 'Great Warm-Up Sketches!' : won ? 'Master Illustrator!' : `${opponentName} Took the Crown`}
+          {won ? 'Master Illustrator!' : `${opponentName} Took the Crown`}
         </h2>
-        {!soloSketch && (
-          <p className="font-display text-lg font-bold text-slate-600 dark:text-slate-300 tabular-nums">
-            {myName} {myScore} — {oppScore} {opponentName}
-          </p>
-        )}
+        <p className="font-display text-lg font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+          {myName} {myScore} — {oppScore} {opponentName}
+        </p>
         <div className="flex flex-wrap items-center justify-center gap-2.5">
           <button
             type="button"
-            onClick={() => (soloSketch ? startSoloPractice() : connectRoom(makeRoomCode(), true))}
+            onClick={() => (vsAi ? startAiGame() : connectRoom(makeRoomCode(), isHost))}
             className="min-h-[46px] px-5 rounded-2xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
@@ -573,17 +1138,17 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
   return (
     <div className="space-y-3.5">
       <div className="campus-card rounded-2xl px-4 py-2.5 flex items-center justify-between gap-2 text-xs tabular-nums">
-        <span className="font-bold text-[#0F172A] dark:text-white">
-          {isDrawer ? `Draw: ${secretWord}` : `Guess: ${secretWord.length} letters`}
+        <span className="font-bold text-[#0F172A] dark:text-white truncate">
+          {isDrawer
+            ? `Draw: ${secretWord}`
+            : `Guess ${opponentName}'s sketch (${secretWord.length} letters)`}
         </span>
-        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+        <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
           R{round}/4 · {timeLeft}s
         </span>
-        {!soloSketch && (
-          <span className="font-bold text-[#FF5C35]">
-            {myScore}–{oppScore}
-          </span>
-        )}
+        <span className="font-bold text-[#FF5C35] shrink-0">
+          {myScore}–{oppScore}
+        </span>
       </div>
 
       <div className="campus-card rounded-[26px] p-3.5 sm:p-4 space-y-3">
@@ -595,7 +1160,9 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="w-full aspect-[16/10] rounded-2xl bg-white border border-slate-900/10 touch-none cursor-crosshair"
+          className={`w-full aspect-[16/10] rounded-2xl bg-white border border-slate-900/10 touch-none ${
+            isDrawer ? 'cursor-crosshair' : 'cursor-default'
+          }`}
         />
 
         {isDrawer ? (
@@ -619,7 +1186,7 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
                 type="button"
                 onClick={() => {
                   clearCanvasLocal();
-                  if (!soloSketch && channelRef.current) {
+                  if (!vsAi && channelRef.current) {
                     void channelRef.current.send({ type: 'broadcast', event: 'clear_canvas', payload: { uid } });
                   }
                 }}
@@ -628,13 +1195,18 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
                 <Eraser className="w-3.5 h-3.5" />
                 Clear
               </button>
-              {soloSketch && (
+              {vsAi && (
                 <button
                   type="button"
-                  onClick={() => advanceRound(myScore + 40, 0)}
-                  className="min-h-[38px] px-3 rounded-xl campus-btn-primary text-xs font-bold cursor-pointer"
+                  onClick={() => {
+                    if (!roundResolvedRef.current) {
+                      roundResolvedRef.current = true;
+                      advanceRound(myScoreRef.current, oppScoreRef.current);
+                    }
+                  }}
+                  className="min-h-[38px] px-3 rounded-xl border border-indigo-500/25 text-indigo-600 dark:text-indigo-400 text-xs font-bold cursor-pointer"
                 >
-                  Next Prompt
+                  Skip Prompt
                 </button>
               )}
             </div>
@@ -642,11 +1214,13 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
         ) : (
           <form onSubmit={handleGuessSubmit} className="flex gap-2">
             <input
+              ref={guessInputRef}
               type="text"
               value={guessInput}
+              autoFocus
               onChange={(e) => setGuessInput(e.target.value)}
               placeholder={`Type your guess (${secretWord.length} letters)...`}
-              className="flex-1 min-h-[44px] px-3.5 rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] text-xs text-[#0F172A] dark:text-white"
+              className="flex-1 min-h-[44px] px-3.5 rounded-2xl border border-slate-900/12 dark:border-white/12 bg-[#F6F8FC] dark:bg-[#161D2F] text-xs font-semibold text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
             />
             <button
               type="submit"
@@ -660,12 +1234,16 @@ export function DrawGuessGame({ stats, onStatsUpdated, onRunSubmitted }: DrawGue
         )}
 
         {feedLogs.length > 0 && (
-          <div className="max-h-24 overflow-y-auto space-y-1 text-xs pt-1 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
+          <div className="max-h-28 overflow-y-auto space-y-1 text-xs pt-1.5 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
             {feedLogs.map((log) => (
               <p
                 key={log.id}
                 className={
-                  log.hit ? 'font-bold text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-300'
+                  log.hit
+                    ? 'font-bold text-emerald-600 dark:text-emerald-400'
+                    : log.sender === 'Hint'
+                      ? 'font-mono font-bold text-indigo-600 dark:text-indigo-400'
+                      : 'text-slate-600 dark:text-slate-300'
                 }
               >
                 <strong>{log.sender}:</strong> {log.text}
