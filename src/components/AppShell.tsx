@@ -24,7 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { AudioCallProvider } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -215,6 +215,30 @@ export function AppShell() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [notifPromptOpen, setNotifPromptOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [feedSwipeOffset, setFeedSwipeOffset] = useState(0);
+  const feedSwipeRef = useRef<{
+    tracking: boolean;
+    locked: boolean;
+    cancelled: boolean;
+    startX: number;
+    startY: number;
+    startTime: number;
+  }>({
+    tracking: false,
+    locked: false,
+    cancelled: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const t = window.setTimeout(() => {
+      void loadFlipView();
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, []);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -1064,9 +1088,104 @@ export function AppShell() {
       ? route
       : 'more';
 
+  const isInsideHorizontalScroller = (startEl: HTMLElement | null): boolean => {
+    let el = startEl;
+    let depth = 0;
+    while (el && depth < 8) {
+      if (el.dataset?.noFlipSwipe !== undefined) return true;
+      const tag = el.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (el.scrollWidth > el.clientWidth + 6) {
+        const ox = window.getComputedStyle(el).overflowX;
+        if (ox === 'auto' || ox === 'scroll') return true;
+      }
+      el = el.parentElement;
+      depth += 1;
+    }
+    return false;
+  };
+
+  const handleShellTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (
+      typeof window === 'undefined' ||
+      window.innerWidth >= 1024 ||
+      route !== 'feed' ||
+      mobileMoreOpen ||
+      quickComposeOpen ||
+      commandOpen ||
+      e.touches.length !== 1
+    ) {
+      feedSwipeRef.current.tracking = false;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[role="dialog"]') || isInsideHorizontalScroller(target)) {
+      feedSwipeRef.current.tracking = false;
+      return;
+    }
+    const t = e.touches[0];
+    feedSwipeRef.current = {
+      tracking: true,
+      locked: false,
+      cancelled: false,
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: performance.now(),
+    };
+  };
+
+  const handleShellTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const s = feedSwipeRef.current;
+    if (!s.tracking || s.cancelled || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - s.startX;
+    const dy = t.clientY - s.startY;
+    if (!s.locked) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+        s.cancelled = true;
+        return;
+      }
+      if (dx > 10) {
+        s.cancelled = true;
+        return;
+      }
+      if (dx < -16 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        s.locked = true;
+        prefetchRoute('flip');
+      } else {
+        return;
+      }
+    }
+    setFeedSwipeOffset(Math.min(0, Math.max(-window.innerWidth, dx)));
+  };
+
+  const handleShellTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const s = feedSwipeRef.current;
+    if (!s.tracking) return;
+    const wasLocked = s.locked;
+    const endX = e.changedTouches[0]?.clientX ?? s.startX;
+    const dx = endX - s.startX;
+    const dt = Math.max(1, performance.now() - s.startTime);
+    const velocity = Math.abs(dx) / dt;
+    s.tracking = false;
+    s.locked = false;
+    s.cancelled = false;
+    setFeedSwipeOffset(0);
+    if (!wasLocked) return;
+    const threshold = Math.min(100, window.innerWidth * 0.24);
+    if (dx < -threshold || (dx < -48 && velocity > 0.42)) {
+      hapticTap('light');
+      navigateTo('flip');
+    }
+  };
+
   return (
     <AudioCallProvider>
     <div
+      onTouchStart={handleShellTouchStart}
+      onTouchMove={handleShellTouchMove}
+      onTouchEnd={handleShellTouchEnd}
+      onTouchCancel={handleShellTouchEnd}
       className={`${
         isMessagesRoute
           ? 'h-[100dvh] overflow-hidden lg:h-auto lg:min-h-[100dvh] lg:overflow-visible'
@@ -1313,9 +1432,9 @@ export function AppShell() {
               : 'lg:col-span-9 xl:col-span-7 py-3.5 sm:py-6 pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)] lg:pb-10'
           }`}
         >
-          <div key={route} className={isMessagesRoute ? 'h-full' : 'campus-view-enter'}>
+          <div key={route === 'flip' ? 'feed' : route} className={isMessagesRoute ? 'h-full' : 'campus-view-enter'}>
             <Suspense fallback={<RouteSkeleton />}>
-              {route === 'feed' && (
+              {(route === 'feed' || route === 'flip') && (
                 <FeedView
                   onOpenProfile={openProfile}
                   onOpenCommunity={openCommunity}
@@ -2020,16 +2139,35 @@ export function AppShell() {
       {/* Non-blocking Daily Loop XP & Combo Burst Toasts */}
       <RetentionToastLayer />
 
-      {/* Full-Screen Immersive Campusly Flip Deck */}
-      {route === 'flip' && (
-        <Suspense fallback={null}>
-          <FlipView
-            onClose={() => navigateTo('feed')}
-            onOpenProfile={(targetUid) => openProfile(targetUid)}
-            onShowToast={showToast}
-          />
-        </Suspense>
+      {/* Right-Edge Instagram-style Swipe Peek Indicator on Mobile Feed */}
+      {feedSwipeOffset < -6 && route === 'feed' && (
+        <div
+          aria-hidden="true"
+          className="lg:hidden fixed inset-y-0 right-0 w-full z-40 pointer-events-none bg-[#05060A] campus-gpu-layer flex items-center pl-6 shadow-2xl"
+          style={{
+            transform: `translate3d(calc(100% + ${feedSwipeOffset}px), 0, 0)`,
+          }}
+        >
+          <div className="flex items-center gap-2 text-white/90">
+            <Layers className="w-5 h-5" />
+            <span className="font-display text-lg font-extrabold tracking-tight">Flip</span>
+          </div>
+        </div>
       )}
+
+      {/* Full-Screen Immersive Campusly Flip Deck with smooth slide transition */}
+      <AnimatePresence>
+        {route === 'flip' && (
+          <Suspense fallback={null}>
+            <FlipView
+              key="flip-theater"
+              onClose={() => navigateTo('feed')}
+              onOpenProfile={(targetUid) => openProfile(targetUid)}
+              onShowToast={showToast}
+            />
+          </Suspense>
+        )}
+      </AnimatePresence>
 
       {/* Context-Aware Interactive Pip Mascot (kept off mobile chats to avoid overlapping messages/inbox rows) */}
       {!isMobileChatOpen && (

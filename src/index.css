@@ -36,6 +36,7 @@
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
     overscroll-behavior-y: contain;
+    overscroll-behavior-x: none;
   }
 
   body {
@@ -45,6 +46,7 @@
     overflow-x: clip;
     min-height: 100dvh;
     overscroll-behavior-y: contain;
+    overscroll-behavior-x: none;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -55,6 +57,11 @@
   textarea,
   [role="button"] {
     touch-action: manipulation;
+  }
+
+  .campus-gpu-layer {
+    transform: translateZ(0);
+    backface-visibility: hidden;
   }
 
   html.dark, html.dark body {

@@ -1292,13 +1292,33 @@ const DARES = [
   'Share the funniest thing a professor said this semester.',
 ];
 
-export function MysteryDoorsCard({ salt = 0, onReward, onPostPrompt, onNextCard }: ChaosCardCommonProps) {
+export function MysteryDoorsCard({
+  salt = 0,
+  onReward,
+  onSharePrank,
+  onPostPrompt,
+  onNextCard,
+}: ChaosCardCommonProps) {
   const outcomes = useMemo(() => {
     const arr = ['jackpot', 'scare', 'dare'] as const;
     return [...arr].sort(() => Math.random() - 0.5);
   }, []);
   const [pickedIdx, setPickedIdx] = useState<number | null>(null);
+  const [scareStage, setScareStage] = useState<'none' | 'scare' | 'after'>('none');
   const dare = useMemo(() => DARES[Math.abs(salt) % DARES.length], [salt]);
+  const scareImg = useMemo(
+    () => HORROR_REEL_ASSETS[Math.abs(salt + 2) % HORROR_REEL_ASSETS.length],
+    [salt],
+  );
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  useEffect(() => {
+    if (scareStage !== 'scare') return undefined;
+    const t = window.setTimeout(() => setScareStage('after'), 1450);
+    return () => window.clearTimeout(t);
+  }, [scareStage]);
 
   const choose = (idx: number) => {
     if (pickedIdx !== null) return;
@@ -1309,9 +1329,10 @@ export function MysteryDoorsCard({ salt = 0, onReward, onPostPrompt, onNextCard 
       hapticTap('success');
       onReward('DOOR JACKPOT!', 65);
     } else if (kind === 'scare') {
+      setScareStage('scare');
       playFlipSfx('boo');
       hapticTap('success');
-      onReward('Cursed Door!', 20);
+      onReward('Cursed Door!', 35);
     } else {
       playFlipSfx('pop');
       hapticTap('medium');
@@ -1319,7 +1340,104 @@ export function MysteryDoorsCard({ salt = 0, onReward, onPostPrompt, onNextCard 
     }
   };
 
+  const resetDoors = () => {
+    setPickedIdx(null);
+    setScareStage('none');
+  };
+
   const result = pickedIdx !== null ? outcomes[pickedIdx] : null;
+
+  if (result === 'scare' && (scareStage === 'scare' || scareStage === 'after')) {
+    return (
+      <div
+        className="absolute inset-0 z-20 overflow-hidden bg-black"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <motion.img
+          src={scareImg}
+          alt="Cursed door jumpscare"
+          initial={false}
+          animate={
+            scareStage === 'scare'
+              ? reducedMotion
+                ? { scale: 1.08, opacity: 1 }
+                : {
+                    scale: [1.06, 1.32, 1.18, 1.36, 1.18],
+                    x: [0, -16, 16, -10, 10, 0],
+                    y: [0, 8, -8, 5, 0],
+                    opacity: 1,
+                  }
+              : { scale: 1.04, opacity: 0.48 }
+          }
+          transition={
+            scareStage === 'scare'
+              ? { duration: 0.36, ease: [0.16, 1, 0.3, 1] }
+              : { duration: 0.8, ease: 'easeOut' }
+          }
+          className={`w-full h-full object-cover select-none ${
+            scareStage === 'scare' ? 'contrast-125 brightness-110' : 'contrast-110 brightness-75'
+          }`}
+        />
+
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_25%,rgba(0,0,0,0.88)_100%)] pointer-events-none"
+        />
+
+        {scareStage === 'scare' && (
+          <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center pointer-events-none">
+            <p className="font-mono text-4xl sm:text-5xl font-black text-rose-500 tracking-widest drop-shadow-[0_0_24px_rgba(244,63,94,0.9)]">
+              WRONG DOOR
+            </p>
+          </div>
+        )}
+
+        {scareStage === 'after' && (
+          <div className="absolute inset-x-6 bottom-24 text-center space-y-4">
+            <div className="space-y-1">
+              <p className="font-display text-3xl sm:text-4xl font-black text-white drop-shadow-xl">
+                Wrong door!
+              </p>
+              <p className="text-xs sm:text-sm text-white/85 max-w-xs mx-auto">
+                You picked the haunted one. Dare your friends to pick Door {(pickedIdx ?? 0) + 1}.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={resetDoors}
+                className="min-h-[44px] px-4 rounded-full bg-white/18 border border-white/25 backdrop-blur-md text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Replay
+              </button>
+              {onSharePrank && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSharePrank(
+                      `Open Campusly Flip and pick Door ${(pickedIdx ?? 0) + 1} with your sound ON`,
+                    )
+                  }
+                  className="min-h-[44px] px-4 rounded-full bg-[#FF5C35] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  Prank a Friend
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onNextCard}
+                className="min-h-[44px] px-5 rounded-full bg-white text-[#0F172A] text-xs font-extrabold cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1354,21 +1472,15 @@ export function MysteryDoorsCard({ salt = 0, onReward, onPostPrompt, onNextCard 
       ) : (
         <div className="space-y-3 max-w-xs">
           <div className="text-6xl">
-            {result === 'jackpot' ? '🏆' : result === 'scare' ? '👻' : '🎭'}
+            {result === 'jackpot' ? '🏆' : '🎭'}
           </div>
           <h3 className="font-display text-3xl font-black text-white">
-            {result === 'jackpot'
-              ? '+65 XP JACKPOT!'
-              : result === 'scare'
-                ? 'WRONG DOOR! BOO!'
-                : 'CHAOS DARE'}
+            {result === 'jackpot' ? '+65 XP JACKPOT!' : 'CHAOS DARE'}
           </h3>
           <p className="text-sm text-white/85">
             {result === 'jackpot'
               ? 'Pure luck. Your Daily Loop XP just exploded.'
-              : result === 'scare'
-                ? 'You woke up the ghost of unfinished assignments.'
-                : dare}
+              : dare}
           </p>
           <div className="flex flex-wrap justify-center gap-2 pt-1">
             {result === 'dare' && onPostPrompt && (

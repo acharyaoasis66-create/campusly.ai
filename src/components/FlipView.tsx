@@ -122,6 +122,23 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
   const channelRef = useRef<FlipChannelHandle | null>(null);
   const seenIndicesRef = useRef<Set<number>>(new Set([0]));
   const lastTapRef = useRef<{ cardId: string; time: number }>({ cardId: '', time: 0 });
+  const swipeBackRef = useRef<{
+    tracking: boolean;
+    locked: boolean;
+    cancelled: boolean;
+    startX: number;
+    startY: number;
+    startTime: number;
+  }>({
+    tracking: false,
+    locked: false,
+    cancelled: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+  });
+  const [swipeBackX, setSwipeBackX] = useState(0);
+  const [swipeBackDragging, setSwipeBackDragging] = useState(false);
   const waveIndexRef = useRef(0);
   const postsRef = useRef<Post[]>([]);
 
@@ -535,12 +552,103 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     }
   };
 
+  const handleFlipTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (
+      typeof window === 'undefined' ||
+      window.innerWidth >= 1024 ||
+      lockedByGame ||
+      dropOpen ||
+      commentPost ||
+      e.touches.length !== 1
+    ) {
+      swipeBackRef.current.tracking = false;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) {
+      swipeBackRef.current.tracking = false;
+      return;
+    }
+    const t = e.touches[0];
+    swipeBackRef.current = {
+      tracking: true,
+      locked: false,
+      cancelled: false,
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: performance.now(),
+    };
+  };
+
+  const handleFlipTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const s = swipeBackRef.current;
+    if (!s.tracking || s.cancelled || lockedByGame || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - s.startX;
+    const dy = t.clientY - s.startY;
+    if (!s.locked) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+        s.cancelled = true;
+        return;
+      }
+      if (dx < -10) {
+        s.cancelled = true;
+        return;
+      }
+      if (dx > 14 && dx > Math.abs(dy) * 1.35) {
+        s.locked = true;
+        setSwipeBackDragging(true);
+      } else {
+        return;
+      }
+    }
+    setSwipeBackX(Math.max(0, dx));
+  };
+
+  const handleFlipTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const s = swipeBackRef.current;
+    if (!s.tracking) return;
+    const wasLocked = s.locked;
+    const endX = e.changedTouches[0]?.clientX ?? s.startX;
+    const dx = Math.max(0, endX - s.startX);
+    const dt = Math.max(1, performance.now() - s.startTime);
+    const velocity = dx / dt;
+    s.tracking = false;
+    s.locked = false;
+    s.cancelled = false;
+    setSwipeBackDragging(false);
+    if (!wasLocked) {
+      setSwipeBackX(0);
+      return;
+    }
+    const threshold = Math.min(110, window.innerWidth * 0.25);
+    if (dx > threshold || (dx > 52 && velocity > 0.42)) {
+      hapticTap('light');
+      setSwipeBackX(0);
+      onClose();
+    } else {
+      setSwipeBackX(0);
+    }
+  };
+
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label="Campusly Flip Roulette"
-      className="fixed inset-0 z-50 bg-[#05060A] text-white flex flex-col select-none"
+      initial={{ x: '100%' }}
+      animate={{ x: swipeBackX }}
+      exit={{ x: '100%' }}
+      transition={
+        swipeBackDragging
+          ? { duration: 0 }
+          : { type: 'spring', stiffness: 420, damping: 38, mass: 0.85 }
+      }
+      onTouchStart={handleFlipTouchStart}
+      onTouchMove={handleFlipTouchMove}
+      onTouchEnd={handleFlipTouchEnd}
+      onTouchCancel={handleFlipTouchEnd}
+      className="fixed inset-0 z-50 bg-[#05060A] text-white flex flex-col select-none campus-gpu-layer"
     >
       {/* Top Minimal HUD */}
       <header className="absolute top-0 inset-x-0 z-30 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] px-3.5 sm:px-6 pb-3 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none">
@@ -1087,6 +1195,6 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
           }}
         />
       )}
-    </div>
+    </motion.div>
   );
 }
