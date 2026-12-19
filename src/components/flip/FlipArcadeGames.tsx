@@ -13,6 +13,13 @@ import {
 import campusDashBackdropUrl from '../../assets/images/campus_dash_backdrop_1797685939187.jpg';
 import asphaltTexUrl from '../../assets/images/street_asphalt_texture_1797685940804.jpg';
 import { playFlipSfx } from '../../lib/flipAudio';
+import {
+  buildRadialGlowSprite,
+  buildScaledBackdropCanvas,
+  buildTiledTextureCanvas,
+  getOptimalGameDpr,
+  observeCanvasSize,
+} from '../../lib/flipCanvasCache';
 import { hapticTap } from '../../lib/haptics';
 import type { ChaosCardCommonProps } from './FlipChaosCards';
 
@@ -45,7 +52,7 @@ function PauseOverlay({
 }) {
   return (
     <div
-      className="absolute inset-0 z-20 bg-black/72 backdrop-blur-xs flex flex-col items-center justify-center gap-3.5 p-6 text-center"
+      className="absolute inset-0 z-20 bg-black/78 flex flex-col items-center justify-center gap-3.5 p-6 text-center"
       onClick={(e) => e.stopPropagation()}
     >
       <p className="text-xs font-bold text-amber-300 uppercase tracking-widest">Paused</p>
@@ -148,6 +155,8 @@ export function CampusDashGame({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdropRef = useRef<HTMLImageElement | null>(null);
   const ballastRef = useRef<HTMLImageElement | null>(null);
+  const assetVersionRef = useRef(0);
+  const renderOnceRef = useRef<(() => void) | null>(null);
   const [phase, setPhase] = useState<'idle' | 'playing' | 'paused' | 'over'>('idle');
   const [score, setScore] = useState(0);
   const [coins, setCoins] = useState(0);
@@ -156,9 +165,18 @@ export function CampusDashGame({
 
   useEffect(() => {
     const bg = new Image();
+    bg.onload = () => {
+      assetVersionRef.current += 1;
+      renderOnceRef.current?.();
+    };
     bg.src = campusDashBackdropUrl;
     backdropRef.current = bg;
+
     const gr = new Image();
+    gr.onload = () => {
+      assetVersionRef.current += 1;
+      renderOnceRef.current?.();
+    };
     gr.src = asphaltTexUrl;
     ballastRef.current = gr;
   }, []);
@@ -291,12 +309,61 @@ export function CampusDashGame({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return undefined;
 
-    let rafId = 0;
-    let lastTime = performance.now();
-    let hudTick = 0;
+    const sizeWatcher = observeCanvasSize(canvas);
+
+    // Pre-baked offscreen sprites & static stage buffers (0 per-frame gradient/pattern allocs!)
+    let cacheW = 0;
+    let cacheH = 0;
+    let cacheAssetVer = -1;
+    let skyCanvas: HTMLCanvasElement | null = null;
+    let trackStageCanvas: HTMLCanvasElement | null = null;
+    const stageTopRatio = 0.28;
+
+    const lampGlow = buildRadialGlowSprite(96, 'rgba(255,224,140,0.95)', 'rgba(255,130,40,0)');
+    const coinHaloGlow = buildRadialGlowSprite(64, 'rgba(250,204,21,0.58)', 'rgba(250,204,21,0)');
+    const headlightBeamGlow = buildRadialGlowSprite(96, 'rgba(254,249,195,0.5)', 'rgba(254,249,195,0)');
+
+    // Pre-bake coin metallic disc sprite ONCE
+    const coinSprite = document.createElement('canvas');
+    coinSprite.width = 64;
+    coinSprite.height = 64;
+    {
+      const cctx = coinSprite.getContext('2d');
+      if (cctx) {
+        const cg = cctx.createLinearGradient(8, 8, 56, 56);
+        cg.addColorStop(0, '#FEF08A');
+        cg.addColorStop(0.5, '#F59E0B');
+        cg.addColorStop(1, '#B45309');
+        cctx.fillStyle = cg;
+        cctx.beginPath();
+        cctx.arc(32, 32, 26, 0, Math.PI * 2);
+        cctx.fill();
+        cctx.strokeStyle = '#FFFBEB';
+        cctx.lineWidth = 4;
+        cctx.stroke();
+      }
+    }
+
+    // Pre-bake brushed stainless-steel metallic strip for metro trains ONCE
+    const metalStripSprite = document.createElement('canvas');
+    metalStripSprite.width = 128;
+    metalStripSprite.height = 16;
+    {
+      const mctx = metalStripSprite.getContext('2d', { alpha: false });
+      if (mctx) {
+        const metal = mctx.createLinearGradient(0, 0, 128, 0);
+        metal.addColorStop(0, '#334155');
+        metal.addColorStop(0.2, '#CBD5E1');
+        metal.addColorStop(0.5, '#94A3B8');
+        metal.addColorStop(0.85, '#E2E8F0');
+        metal.addColorStop(1, '#1E293B');
+        mctx.fillStyle = metal;
+        mctx.fillRect(0, 0, 128, 16);
+      }
+    }
 
     const project = (laneOffset: number, z: number, w: number, h: number) => {
       const horizonY = h * 0.34;
@@ -304,20 +371,122 @@ export function CampusDashGame({
       const clampedZ = Math.max(0.03, z);
       const persp = Math.pow(clampedZ, 1.35);
       const y = horizonY + (roadBottomY - horizonY) * persp;
-      const halfRoad = (w * 0.09) + (w * 0.44) * persp;
+      const halfRoad = w * 0.09 + w * 0.44 * persp;
       const x = w * 0.5 + (laneOffset - 1) * (halfRoad * 0.62);
       const scale = 0.22 + persp * 0.95;
       return { x, y, halfRoad, scale };
     };
 
+    const ensureBakedStage = (w: number, h: number, dpr: number) => {
+      if (cacheW === w && cacheH === h && cacheAssetVer === assetVersionRef.current) return;
+      cacheW = w;
+      cacheH = h;
+      cacheAssetVer = assetVersionRef.current;
+
+      const bgImg = backdropRef.current;
+      if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+        const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
+        const drawH = h * 0.62;
+        const drawW = Math.max(w * 1.16, drawH * imgAspect);
+        skyCanvas = buildScaledBackdropCanvas(bgImg, drawW, drawH);
+      } else {
+        skyCanvas = null;
+      }
+
+      // Bake static horizon haze + shaded foundation + clipped ballast aggregate + 6 steel rails + curbs
+      const stageY = Math.floor(h * stageTopRatio);
+      const stageH = Math.max(1, h - stageY);
+      const stage = document.createElement('canvas');
+      stage.width = w;
+      stage.height = stageH;
+      const sctx = stage.getContext('2d');
+      if (sctx) {
+        const horizonHaze = sctx.createLinearGradient(0, 0, 0, h * 0.16);
+        horizonHaze.addColorStop(0, 'rgba(255,146,72,0)');
+        horizonHaze.addColorStop(0.45, 'rgba(255,160,92,0.28)');
+        horizonHaze.addColorStop(1, 'rgba(18,22,34,0.94)');
+        sctx.fillStyle = horizonHaze;
+        sctx.fillRect(0, 0, w, h * 0.16);
+
+        const groundY = h * 0.34 - stageY;
+        const ground = sctx.createLinearGradient(0, groundY, 0, stageH);
+        ground.addColorStop(0, '#1B191E');
+        ground.addColorStop(1, '#090A10');
+        sctx.fillStyle = ground;
+        sctx.fillRect(0, groundY, w, stageH - groundY);
+
+        const topL = project(-0.62, 0.03, w, h);
+        const topR = project(2.62, 0.03, w, h);
+        const botL = project(-0.62, 1.08, w, h);
+        const botR = project(2.62, 1.08, w, h);
+
+        sctx.save();
+        sctx.beginPath();
+        sctx.moveTo(topL.x, topL.y - stageY);
+        sctx.lineTo(topR.x, topR.y - stageY);
+        sctx.lineTo(botR.x, botR.y - stageY);
+        sctx.lineTo(botL.x, botL.y - stageY);
+        sctx.closePath();
+        sctx.clip();
+
+        const tileCanvas = ballastRef.current
+          ? buildTiledTextureCanvas(ballastRef.current, 256)
+          : null;
+        const pat = tileCanvas ? sctx.createPattern(tileCanvas, 'repeat') : null;
+        if (pat) {
+          sctx.fillStyle = pat;
+          sctx.fillRect(0, groundY, w, stageH - groundY);
+        } else {
+          sctx.fillStyle = '#252126';
+          sctx.fill();
+        }
+        const bedShade = sctx.createLinearGradient(0, groundY, 0, stageH);
+        bedShade.addColorStop(0, 'rgba(30,22,20,0.78)');
+        bedShade.addColorStop(0.35, 'rgba(18,16,22,0.42)');
+        bedShade.addColorStop(1, 'rgba(8,8,14,0.52)');
+        sctx.fillStyle = bedShade;
+        sctx.fillRect(0, groundY, w, stageH - groundY);
+        sctx.restore();
+
+        // Twin shiny steel rails per lane (baked permanently into stage!)
+        sctx.strokeStyle = 'rgba(203,213,225,0.68)';
+        sctx.lineWidth = 2.6 * dpr;
+        sctx.beginPath();
+        for (const lane of [0, 1, 2]) {
+          for (const railOff of [-0.31, 0.31]) {
+            const a = project(lane + railOff, 0.03, w, h);
+            const b = project(lane + railOff, 1.08, w, h);
+            sctx.moveTo(a.x, a.y - stageY);
+            sctx.lineTo(b.x, b.y - stageY);
+          }
+        }
+        sctx.stroke();
+
+        // Glowing golden concrete platform curbs
+        sctx.strokeStyle = 'rgba(251,146,60,0.78)';
+        sctx.lineWidth = 3.5 * dpr;
+        sctx.beginPath();
+        sctx.moveTo(topL.x, topL.y - stageY);
+        sctx.lineTo(botL.x, botL.y - stageY);
+        sctx.moveTo(topR.x, topR.y - stageY);
+        sctx.lineTo(botR.x, botR.y - stageY);
+        sctx.stroke();
+      }
+      trackStageCanvas = stage;
+    };
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let hudTick = 0;
+
     const drawFrame = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const rect = canvas.getBoundingClientRect();
-      const targetW = Math.max(260, Math.floor(rect.width * dpr));
-      const targetH = Math.max(320, Math.floor(rect.height * dpr));
+      const dpr = getOptimalGameDpr();
+      const { width: cssW, height: cssH } = sizeWatcher.getSize();
+      const targetW = Math.max(260, Math.floor(cssW * dpr));
+      const targetH = Math.max(320, Math.floor(cssH * dpr));
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
@@ -325,9 +494,10 @@ export function CampusDashGame({
 
       const w = canvas.width;
       const h = canvas.height;
+      ensureBakedStage(w, h, dpr);
       const s = stateRef.current;
 
-      if (s.running) {
+      if (s.running && isActive) {
         s.speed = Math.min(1.62, s.speed + dt * 0.022);
         s.distance += dt * s.speed * 18;
         s.gridOffset = (s.gridOffset + dt * s.speed * 2.6) % 1;
@@ -442,135 +612,57 @@ export function CampusDashGame({
         s.shake = Math.max(0, s.shake - dt * 48);
       }
 
-      s.particles.forEach((pt) => {
+      for (let i = s.particles.length - 1; i >= 0; i -= 1) {
+        const pt = s.particles[i];
         pt.x += pt.vx * dt;
         pt.y += pt.vy * dt;
         pt.vy += 420 * dt;
         pt.life -= dt;
-      });
-      s.particles = s.particles.filter((pt) => pt.life > 0);
+        if (pt.life <= 0) s.particles.splice(i, 1);
+      }
 
       ctx.save();
       if (s.shake > 0) {
         ctx.translate((Math.random() - 0.5) * s.shake * dpr, (Math.random() - 0.5) * s.shake * dpr);
       }
 
-      // 1. Real photorealistic golden-hour campus corridor skyline backdrop
-      const bgImg = backdropRef.current;
-      if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+      // 1. Pre-scaled golden-hour campus corridor skyline blit
+      if (skyCanvas) {
         const panX = (1 - s.renderLane) * 16 * dpr;
-        const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
-        const drawH = h * 0.62;
-        const drawW = Math.max(w * 1.16, drawH * imgAspect);
-        ctx.drawImage(bgImg, (w - drawW) / 2 + panX, -h * 0.04, drawW, drawH);
+        ctx.drawImage(skyCanvas, (w - skyCanvas.width) * 0.5 + panX, -h * 0.04);
       } else {
-        const sky = ctx.createLinearGradient(0, 0, 0, h * 0.42);
-        sky.addColorStop(0, '#0F172A');
-        sky.addColorStop(0.6, '#7C2D12');
-        sky.addColorStop(1, '#F97316');
-        ctx.fillStyle = sky;
+        ctx.fillStyle = '#451A03';
         ctx.fillRect(0, 0, w, h * 0.42);
       }
 
-      // Warm golden atmospheric haze seam at horizon
-      const horizonHaze = ctx.createLinearGradient(0, h * 0.28, 0, h * 0.44);
-      horizonHaze.addColorStop(0, 'rgba(255,146,72,0)');
-      horizonHaze.addColorStop(0.55, 'rgba(255,160,92,0.28)');
-      horizonHaze.addColorStop(1, 'rgba(18,22,34,0.92)');
-      ctx.fillStyle = horizonHaze;
-      ctx.fillRect(0, h * 0.28, w, h * 0.16);
-
-      // Deep shaded track bed foundation
-      const ground = ctx.createLinearGradient(0, h * 0.34, 0, h);
-      ground.addColorStop(0, '#1B191E');
-      ground.addColorStop(1, '#090A10');
-      ctx.fillStyle = ground;
-      ctx.fillRect(0, h * 0.34, w, h * 0.66);
-
-      const topL = project(-0.62, 0.03, w, h);
-      const topR = project(2.62, 0.03, w, h);
-      const botL = project(-0.62, 1.08, w, h);
-      const botR = project(2.62, 1.08, w, h);
-
-      // Textured gravel ballast roadbed using real mineral aggregate texture
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(topL.x, topL.y);
-      ctx.lineTo(topR.x, topR.y);
-      ctx.lineTo(botR.x, botR.y);
-      ctx.lineTo(botL.x, botL.y);
-      ctx.closePath();
-      ctx.clip();
-
-      const bal = ballastRef.current;
-      if (bal && bal.complete && bal.naturalWidth > 0) {
-        const pat = ctx.createPattern(bal, 'repeat');
-        if (pat) {
-          ctx.fillStyle = pat;
-          ctx.fillRect(0, h * 0.34, w, h * 0.68);
-        }
-      } else {
-        ctx.fillStyle = '#252126';
-        ctx.fill();
+      // 2. Pre-baked horizon haze + clipped ballast texture + rails + curbs blit (1 call!)
+      if (trackStageCanvas) {
+        ctx.drawImage(trackStageCanvas, 0, Math.floor(h * stageTopRatio));
       }
-      const bedShade = ctx.createLinearGradient(0, h * 0.34, 0, h);
-      bedShade.addColorStop(0, 'rgba(30,22,20,0.78)');
-      bedShade.addColorStop(0.35, 'rgba(18,16,22,0.42)');
-      bedShade.addColorStop(1, 'rgba(8,8,14,0.52)');
-      ctx.fillStyle = bedShade;
-      ctx.fillRect(0, h * 0.34, w, h * 0.68);
 
-      // Wooden railroad ties across all 3 tracks
-      for (let i = 0; i < 16; i += 1) {
-        const z = (i + s.gridOffset) / 16;
-        const pL = project(-0.55, z, w, h);
-        const pR = project(2.55, z, w, h);
+      // 3. Moving wooden railroad ties (single color + alpha steps, zero string allocs)
+      ctx.fillStyle = '#3E2B20';
+      for (let i = 0; i < 14; i += 1) {
+        const z = (i + s.gridOffset) / 14;
+        const pL = project(-0.54, z, w, h);
+        const pR = project(2.54, z, w, h);
         const tieH = Math.max(2, 6.5 * pL.scale * dpr);
-        ctx.fillStyle = `rgba(62,43,32,${0.32 + z * 0.58})`;
+        ctx.globalAlpha = 0.34 + z * 0.56;
         ctx.fillRect(pL.x, pL.y - tieH * 0.5, pR.x - pL.x, tieH);
       }
+      ctx.globalAlpha = 1;
 
-      // Twin shiny steel rails per lane (6 rails total!)
-      [0, 1, 2].forEach((lane) => {
-        [-0.31, 0.31].forEach((railOff) => {
-          const a = project(lane + railOff, 0.03, w, h);
-          const b = project(lane + railOff, 1.08, w, h);
-          ctx.strokeStyle = 'rgba(203,213,225,0.68)';
-          ctx.lineWidth = 2.6 * dpr;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
-        });
-      });
-      ctx.restore();
-
-      // Glowing golden concrete platform curbs on both outer edges
-      ctx.strokeStyle = 'rgba(251,146,60,0.78)';
-      ctx.lineWidth = 3.5 * dpr;
-      ctx.beginPath();
-      ctx.moveTo(topL.x, topL.y);
-      ctx.lineTo(botL.x, botL.y);
-      ctx.moveTo(topR.x, topR.y);
-      ctx.lineTo(botR.x, botR.y);
-      ctx.stroke();
-
-      // Warm golden receding campus streetlamps along the tracks
-      for (let i = 0; i < 6; i += 1) {
-        const z = (i + s.gridOffset) / 6;
-        [-0.78, 2.78].forEach((edge) => {
+      // 4. Warm golden receding campus streetlamps (sprite glows = 0 gradient allocs)
+      ctx.fillStyle = '#1E293B';
+      for (let i = 0; i < 5; i += 1) {
+        const z = (i + s.gridOffset) / 5;
+        for (const edge of [-0.78, 2.78]) {
           const p = project(edge, z, w, h);
           const lampH = 120 * p.scale * dpr;
-          ctx.fillStyle = '#1E293B';
+          const r = 26 * p.scale * dpr;
           ctx.fillRect(p.x - 2.5 * p.scale * dpr, p.y - lampH, 5 * p.scale * dpr, lampH);
-          const g = ctx.createRadialGradient(p.x, p.y - lampH, 1, p.x, p.y - lampH, 26 * p.scale * dpr);
-          g.addColorStop(0, 'rgba(255,224,140,0.95)');
-          g.addColorStop(1, 'rgba(255,130,40,0)');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y - lampH, 26 * p.scale * dpr, 0, Math.PI * 2);
-          ctx.fill();
-        });
+          ctx.drawImage(lampGlow, p.x - r, p.y - lampH - r, r * 2, r * 2);
+        }
       }
 
       const drawables = [
@@ -586,31 +678,13 @@ export function CampusDashGame({
           const bob = Math.sin(now * 0.009 + item.c.z * 8) * 5 * p.scale * dpr;
           const cy = p.y - 25 * p.scale * dpr + bob;
 
-          const halo = ctx.createRadialGradient(p.x, cy, 1, p.x, cy, r * 1.9);
-          halo.addColorStop(0, 'rgba(250,204,21,0.55)');
-          halo.addColorStop(1, 'rgba(250,204,21,0)');
-          ctx.fillStyle = halo;
-          ctx.beginPath();
-          ctx.arc(p.x, cy, r * 1.9, 0, Math.PI * 2);
-          ctx.fill();
-
-          const cg = ctx.createLinearGradient(p.x - r, cy - r, p.x + r, cy + r);
-          cg.addColorStop(0, '#FEF08A');
-          cg.addColorStop(0.5, '#F59E0B');
-          cg.addColorStop(1, '#B45309');
-          ctx.fillStyle = cg;
-          ctx.beginPath();
-          ctx.ellipse(p.x, cy, r * spin, r, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#FFFBEB';
-          ctx.lineWidth = 1.8 * p.scale * dpr;
-          ctx.stroke();
+          ctx.drawImage(coinHaloGlow, p.x - r * 1.9, cy - r * 1.9, r * 3.8, r * 3.8);
+          ctx.drawImage(coinSprite, p.x - r * spin, cy - r, r * 2 * spin, r * 2);
         } else {
           const o = item.o;
           const p = project(o.lane, o.z, w, h);
           const ow = 60 * p.scale * dpr;
           if (o.kind === 'low') {
-            // Realistic construction sawhorse hazard barrier
             const oh = 38 * p.scale * dpr;
             ctx.fillStyle = 'rgba(0,0,0,0.45)';
             ctx.fillRect(p.x - ow * 0.5, p.y - 3 * dpr, ow, 7 * dpr);
@@ -629,56 +703,46 @@ export function CampusDashGame({
             ctx.arc(p.x + ow * 0.36, p.y - oh - 2 * dpr, 4 * p.scale * dpr, 0, Math.PI * 2);
             ctx.fill();
           } else if (o.kind === 'train') {
-            // Detailed stainless-steel commuter metro train with volumetric headlight beams
             const oh = 104 * p.scale * dpr;
             const tx = p.x - ow * 0.58;
             const tw = ow * 1.16;
             const ty = p.y - oh;
 
-            // Ground shadow & bright headlight pool on steel tracks
             ctx.fillStyle = 'rgba(0,0,0,0.58)';
             ctx.beginPath();
             ctx.ellipse(p.x, p.y + 4 * dpr, tw * 0.58, 10 * p.scale * dpr, 0, 0, Math.PI * 2);
             ctx.fill();
-            const beam = ctx.createRadialGradient(p.x, p.y + 20 * p.scale * dpr, 2, p.x, p.y + 20 * p.scale * dpr, tw * 0.95);
-            beam.addColorStop(0, 'rgba(254,249,195,0.48)');
-            beam.addColorStop(1, 'rgba(254,249,195,0)');
-            ctx.fillStyle = beam;
-            ctx.beginPath();
-            ctx.ellipse(p.x, p.y + 18 * p.scale * dpr, tw * 0.92, 32 * p.scale * dpr, 0, 0, Math.PI * 2);
-            ctx.fill();
 
-            // Brushed metallic body gradient
-            const metal = ctx.createLinearGradient(tx, ty, tx + tw, ty);
-            metal.addColorStop(0, '#334155');
-            metal.addColorStop(0.2, '#CBD5E1');
-            metal.addColorStop(0.5, '#94A3B8');
-            metal.addColorStop(0.85, '#E2E8F0');
-            metal.addColorStop(1, '#1E293B');
-            ctx.fillStyle = metal;
+            ctx.drawImage(
+              headlightBeamGlow,
+              p.x - tw * 0.92,
+              p.y - 14 * p.scale * dpr,
+              tw * 1.84,
+              64 * p.scale * dpr,
+            );
+
+            // Brushed metallic body using pre-baked strip clipped to rounded metro shape!
+            ctx.save();
             ctx.beginPath();
             ctx.roundRect(tx, ty, tw, oh, [14 * p.scale * dpr, 14 * p.scale * dpr, 4 * p.scale * dpr, 4 * p.scale * dpr]);
-            ctx.fill();
+            ctx.clip();
+            ctx.drawImage(metalStripSprite, tx, ty, tw, oh);
+            ctx.restore();
 
-            // Colored metro livery band
             ctx.fillStyle = o.color;
             ctx.fillRect(tx, ty + oh * 0.54, tw, oh * 0.14);
 
-            // Glowing amber LED destination header
             ctx.fillStyle = '#0F172A';
             ctx.fillRect(tx + tw * 0.14, ty + oh * 0.08, tw * 0.72, oh * 0.09);
             ctx.fillStyle = '#F59E0B';
             ctx.fillRect(tx + tw * 0.24, ty + oh * 0.11, tw * 0.52, oh * 0.035);
 
-            // Reflective tinted cab windshield
-            const glass = ctx.createLinearGradient(tx, ty + oh * 0.2, tx + tw, ty + oh * 0.48);
-            glass.addColorStop(0, '#0F172A');
-            glass.addColorStop(0.5, '#1E3A8A');
-            glass.addColorStop(1, '#020617');
-            ctx.fillStyle = glass;
+            ctx.fillStyle = '#0F172A';
             ctx.beginPath();
             ctx.roundRect(tx + tw * 0.1, ty + oh * 0.21, tw * 0.8, oh * 0.28, 6 * p.scale * dpr);
             ctx.fill();
+            ctx.fillStyle = '#1E3A8A';
+            ctx.fillRect(tx + tw * 0.18, ty + oh * 0.24, tw * 0.64, oh * 0.16);
             ctx.fillStyle = 'rgba(255,255,255,0.22)';
             ctx.beginPath();
             ctx.moveTo(tx + tw * 0.18, ty + oh * 0.22);
@@ -688,18 +752,16 @@ export function CampusDashGame({
             ctx.closePath();
             ctx.fill();
 
-            // Twin bright halogen headlights
             ctx.fillStyle = '#FEF9C3';
             const lw = 11 * p.scale * dpr;
             ctx.beginPath();
             ctx.arc(tx + tw * 0.22, ty + oh * 0.78, lw * 0.55, 0, Math.PI * 2);
             ctx.arc(tx + tw * 0.78, ty + oh * 0.78, lw * 0.55, 0, Math.PI * 2);
             ctx.fill();
-            // Lower cowcatcher bumper
+
             ctx.fillStyle = '#1E293B';
             ctx.fillRect(tx, ty + oh * 0.9, tw, oh * 0.1);
           } else {
-            // Overhead steel signal gantry you slide under
             const legW = 8.5 * p.scale * dpr;
             const totalH = 104 * p.scale * dpr;
             const barH = 42 * p.scale * dpr;
@@ -716,7 +778,7 @@ export function CampusDashGame({
         }
       }
 
-      // 4. Athletic animated varsity student runner (varsity jacket, backpack, pumping sneakers, lean!)
+      // 5. Athletic animated varsity student runner
       const playerP = project(s.renderLane, 0.86, w, h);
       const lift = s.jumpY * 124 * dpr;
       const ducked = s.duckTimer > 0;
@@ -742,7 +804,6 @@ export function CampusDashGame({
       ctx.rotate(lean);
 
       if (ducked) {
-        // Low crouch baseball slide
         ctx.fillStyle = '#1E293B';
         ctx.beginPath();
         ctx.roundRect(-24 * dpr, -22 * dpr, 48 * dpr, 16 * dpr, 8 * dpr);
@@ -760,7 +821,6 @@ export function CampusDashGame({
         ctx.arc(0, -46 * dpr, 11 * dpr, Math.PI, Math.PI * 2);
         ctx.fill();
       } else {
-        // Pumping legs & crisp white sneakers
         ctx.fillStyle = '#1E293B';
         ctx.fillRect(-13 * dpr, -28 * dpr, 10 * dpr, 22 * dpr + stride * 4 * dpr);
         ctx.fillRect(3 * dpr, -28 * dpr, 10 * dpr, 22 * dpr - stride * 4 * dpr);
@@ -773,12 +833,10 @@ export function CampusDashGame({
         ctx.fillRect(-15 * dpr, -4 * dpr + stride * 5 * dpr, 13 * dpr, 3 * dpr);
         ctx.fillRect(2 * dpr, -4 * dpr - stride * 5 * dpr, 13 * dpr, 3 * dpr);
 
-        // Varsity jacket arms swinging
         ctx.fillStyle = '#F1F5F9';
         ctx.fillRect(-23 * dpr, -56 * dpr - stride * 5 * dpr, 9 * dpr, 22 * dpr);
         ctx.fillRect(14 * dpr, -56 * dpr + stride * 5 * dpr, 9 * dpr, 22 * dpr);
 
-        // Crimson varsity torso + campus backpack
         ctx.fillStyle = '#DC2626';
         ctx.beginPath();
         ctx.roundRect(-16 * dpr, -60 * dpr, 32 * dpr, 34 * dpr, 9 * dpr);
@@ -790,7 +848,6 @@ export function CampusDashGame({
         ctx.fillStyle = '#F59E0B';
         ctx.fillRect(-5 * dpr, -46 * dpr, 10 * dpr, 3.5 * dpr);
 
-        // Head + dark hoodie/cap
         ctx.fillStyle = '#1E293B';
         ctx.beginPath();
         ctx.arc(0, -73 * dpr, 13.5 * dpr, 0, Math.PI * 2);
@@ -805,19 +862,37 @@ export function CampusDashGame({
       for (const pt of s.particles) {
         ctx.fillStyle = pt.color;
         ctx.globalAlpha = Math.max(0, pt.life * 2);
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 4 * dpr, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(pt.x - 3 * dpr, pt.y - 3 * dpr, 6 * dpr, 6 * dpr);
       }
       ctx.globalAlpha = 1;
       ctx.restore();
-
-      rafId = requestAnimationFrame(drawFrame);
     };
 
-    rafId = requestAnimationFrame(drawFrame);
-    return () => cancelAnimationFrame(rafId);
-  }, [onReward]);
+    renderOnceRef.current = () => drawFrame(performance.now());
+    drawFrame(performance.now());
+
+    let loopRunning = false;
+    const tick = (now: number) => {
+      drawFrame(now);
+      const s = stateRef.current;
+      if (isActive && (s.running || s.shake > 0.1 || s.particles.length > 0)) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        loopRunning = false;
+      }
+    };
+
+    if (isActive && phase === 'playing') {
+      loopRunning = true;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => {
+      sizeWatcher.disconnect();
+      renderOnceRef.current = null;
+      if (loopRunning || rafId) cancelAnimationFrame(rafId);
+    };
+  }, [isActive, phase, onReward]);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (phase !== 'playing') return;
@@ -937,7 +1012,7 @@ export function CampusDashGame({
         )}
 
         {phase === 'idle' && (
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px] flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center gap-4 p-6 text-center">
             <p className="text-xs font-bold text-amber-300 tracking-wide uppercase">
               3D Perspective Runner
             </p>
@@ -959,7 +1034,7 @@ export function CampusDashGame({
         )}
 
         {phase === 'over' && (
-          <div className="absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-4 p-6 text-center">
             <Trophy className="w-10 h-10 text-amber-300" />
             <div>
               <p className="font-mono text-4xl font-black text-white tabular-nums">{score}m</p>
@@ -1174,19 +1249,20 @@ export function StackTowerGame({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return undefined;
 
+    const sizeWatcher = observeCanvasSize(canvas);
     let rafId = 0;
     let last = performance.now();
 
     const draw = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const rect = canvas.getBoundingClientRect();
-      const targetW = Math.max(260, Math.floor(rect.width * dpr));
-      const targetH = Math.max(320, Math.floor(rect.height * dpr));
+      const dpr = getOptimalGameDpr();
+      const { width: cssW, height: cssH } = sizeWatcher.getSize();
+      const targetW = Math.max(260, Math.floor(cssW * dpr));
+      const targetH = Math.max(320, Math.floor(cssH * dpr));
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
@@ -1196,19 +1272,20 @@ export function StackTowerGame({
       const h = canvas.height;
       const s = stateRef.current;
 
-      if (s.running) {
+      if (s.running && isActive) {
         s.moverX += s.moverDir * s.speed * dt;
         if (s.moverX + s.moverWidth > 1.04) s.moverDir = -1;
         if (s.moverX < -0.04) s.moverDir = 1;
       }
       if (s.flash > 0) s.flash = Math.max(0, s.flash - dt * 2.5);
 
-      s.falling.forEach((f) => {
+      for (let i = s.falling.length - 1; i >= 0; i -= 1) {
+        const f = s.falling[i];
         f.y -= f.vy * dt * 8;
         f.vy += 2.2 * dt;
         f.x += f.vx * dt;
-      });
-      s.falling = s.falling.filter((f) => f.y > -8);
+        if (f.y <= -8) s.falling.splice(i, 1);
+      }
 
       const bgHue = s.hue;
       const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -1268,13 +1345,31 @@ export function StackTowerGame({
         ctx.fillStyle = `rgba(255,255,255,${s.flash * 0.25})`;
         ctx.fillRect(0, 0, w, h);
       }
-
-      rafId = requestAnimationFrame(draw);
     };
 
-    rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
+    draw(performance.now());
+
+    let loopRunning = false;
+    const tick = (now: number) => {
+      draw(now);
+      const s = stateRef.current;
+      if (isActive && (s.running || s.falling.length > 0 || s.flash > 0.01)) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        loopRunning = false;
+      }
+    };
+
+    if (isActive && (phase === 'playing' || stateRef.current.falling.length > 0)) {
+      loopRunning = true;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => {
+      sizeWatcher.disconnect();
+      if (loopRunning || rafId) cancelAnimationFrame(rafId);
+    };
+  }, [isActive, phase]);
 
   return (
     <div
@@ -1340,7 +1435,7 @@ export function StackTowerGame({
         )}
 
         {phase === 'idle' && (
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px] flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center gap-4 p-6 text-center">
             <p className="text-xs font-bold text-sky-300 uppercase tracking-wide">
               3D Precision Stacker
             </p>
@@ -1365,7 +1460,7 @@ export function StackTowerGame({
         )}
 
         {phase === 'over' && (
-          <div className="absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-4 p-6 text-center">
             <Trophy className="w-10 h-10 text-amber-300" />
             <div>
               <p className="font-mono text-4xl font-black text-white tabular-nums">{score}</p>
@@ -1504,19 +1599,23 @@ export function CampusFlapGame({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return undefined;
 
+    const sizeWatcher = observeCanvasSize(canvas);
+    let cacheW = 0;
+    let cacheH = 0;
+    let skyBg: CanvasGradient | null = null;
     let rafId = 0;
     let last = performance.now();
 
     const draw = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const rect = canvas.getBoundingClientRect();
-      const targetW = Math.max(260, Math.floor(rect.width * dpr));
-      const targetH = Math.max(320, Math.floor(rect.height * dpr));
+      const dpr = getOptimalGameDpr();
+      const { width: cssW, height: cssH } = sizeWatcher.getSize();
+      const targetW = Math.max(260, Math.floor(cssW * dpr));
+      const targetH = Math.max(320, Math.floor(cssH * dpr));
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
@@ -1524,10 +1623,18 @@ export function CampusFlapGame({
 
       const w = canvas.width;
       const h = canvas.height;
-      const s = stateRef.current;
-      s.skyOffset = (s.skyOffset + dt * (s.running ? 48 : 14)) % w;
+      if (cacheW !== w || cacheH !== h || !skyBg) {
+        cacheW = w;
+        cacheH = h;
+        skyBg = ctx.createLinearGradient(0, 0, 0, h);
+        skyBg.addColorStop(0, '#0F172A');
+        skyBg.addColorStop(0.65, '#312E81');
+        skyBg.addColorStop(1, '#F97316');
+      }
 
-      if (s.running) {
+      const s = stateRef.current;
+      if (s.running && isActive) {
+        s.skyOffset = (s.skyOffset + dt * 48) % w;
         s.birdVy += 1.9 * dt;
         s.birdY += s.birdVy * dt;
 
@@ -1582,19 +1689,17 @@ export function CampusFlapGame({
         }
       }
 
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, '#0F172A');
-      bg.addColorStop(0.65, '#312E81');
-      bg.addColorStop(1, '#F97316');
-      ctx.fillStyle = bg;
+      ctx.fillStyle = skyBg;
       ctx.fillRect(0, 0, w, h);
 
       ctx.fillStyle = 'rgba(15,23,42,0.55)';
+      ctx.beginPath();
       for (let i = -1; i < 8; i += 1) {
         const bx = ((i * w * 0.16 - s.skyOffset * 0.35) % (w * 1.28) + w * 1.28) % (w * 1.28) - w * 0.16;
         const bh = h * (0.14 + (Math.abs(i) % 3) * 0.07);
-        ctx.fillRect(bx, h - bh, w * 0.13, bh);
+        ctx.rect(bx, h - bh, w * 0.13, bh);
       }
+      ctx.fill();
 
       for (const p of s.pipes) {
         const px = p.x * w;
@@ -1602,13 +1707,12 @@ export function CampusFlapGame({
         const topH = p.gapY * h;
         const botY = (p.gapY + p.gapH) * h;
 
-        const pg = ctx.createLinearGradient(px, 0, px + pw, 0);
-        pg.addColorStop(0, '#10B981');
-        pg.addColorStop(0.5, '#34D399');
-        pg.addColorStop(1, '#047857');
-        ctx.fillStyle = pg;
+        ctx.fillStyle = '#10B981';
         ctx.fillRect(px, 0, pw, topH);
         ctx.fillRect(px, botY, pw, h - botY);
+        ctx.fillStyle = '#34D399';
+        ctx.fillRect(px + pw * 0.2, 0, pw * 0.32, topH);
+        ctx.fillRect(px + pw * 0.2, botY, pw * 0.32, h - botY);
 
         ctx.fillStyle = '#065F46';
         ctx.fillRect(px - 4 * dpr, topH - 18 * dpr, pw + 8 * dpr, 18 * dpr);
@@ -1641,13 +1745,30 @@ export function CampusFlapGame({
       ctx.arc(7.5 * dpr, -4 * dpr, 2.4 * dpr, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-
-      rafId = requestAnimationFrame(draw);
     };
 
-    rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
-  }, [onReward]);
+    draw(performance.now());
+
+    let loopRunning = false;
+    const tick = (now: number) => {
+      draw(now);
+      if (isActive && stateRef.current.running) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        loopRunning = false;
+      }
+    };
+
+    if (isActive && phase === 'playing') {
+      loopRunning = true;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => {
+      sizeWatcher.disconnect();
+      if (loopRunning || rafId) cancelAnimationFrame(rafId);
+    };
+  }, [isActive, phase, onReward]);
 
   return (
     <div
@@ -1698,7 +1819,7 @@ export function CampusFlapGame({
         )}
 
         {phase === 'idle' && (
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px] flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center gap-4 p-6 text-center">
             <p className="text-xs font-bold text-emerald-300 uppercase tracking-wide">
               Arcade Classic
             </p>
@@ -1723,7 +1844,7 @@ export function CampusFlapGame({
         )}
 
         {phase === 'over' && (
-          <div className="absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-4 p-6 text-center">
             <Trophy className="w-10 h-10 text-amber-300" />
             <div>
               <p className="font-mono text-4xl font-black text-white tabular-nums">{score}</p>
@@ -1888,18 +2009,19 @@ export function NeonSnakeGame({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return undefined;
 
+    const sizeWatcher = observeCanvasSize(canvas, 240, 240);
     let rafId = 0;
     let last = performance.now();
 
     const draw = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       last = now;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const rect = canvas.getBoundingClientRect();
-      const target = Math.max(240, Math.floor(Math.min(rect.width, rect.height) * dpr));
+      const dpr = getOptimalGameDpr();
+      const { width: cssW, height: cssH } = sizeWatcher.getSize();
+      const target = Math.max(240, Math.floor(Math.min(cssW, cssH) * dpr));
       if (canvas.width !== target || canvas.height !== target) {
         canvas.width = target;
         canvas.height = target;
@@ -1909,7 +2031,7 @@ export function NeonSnakeGame({
       const cell = size / GRID;
       const s = stateRef.current;
 
-      if (s.running) {
+      if (s.running && isActive) {
         const stepInterval = Math.max(0.075, 0.145 - s.score * 0.0025);
         s.acc += dt;
         while (s.acc >= stepInterval && s.running) {
@@ -1950,18 +2072,17 @@ export function NeonSnakeGame({
       ctx.fillStyle = '#070B19';
       ctx.fillRect(0, 0, size, size);
 
+      // Single batched stroke for the entire cyber grid!
       ctx.strokeStyle = 'rgba(99,102,241,0.14)';
       ctx.lineWidth = Math.max(1, dpr * 0.75);
+      ctx.beginPath();
       for (let i = 0; i <= GRID; i += 1) {
-        ctx.beginPath();
         ctx.moveTo(i * cell, 0);
         ctx.lineTo(i * cell, size);
-        ctx.stroke();
-        ctx.beginPath();
         ctx.moveTo(0, i * cell);
         ctx.lineTo(size, i * cell);
-        ctx.stroke();
       }
+      ctx.stroke();
 
       const fx = (s.food.x + 0.5) * cell;
       const fy = (s.food.y + 0.5) * cell;
@@ -1971,20 +2092,41 @@ export function NeonSnakeGame({
       ctx.arc(fx, fy, cell * 0.36 * pulse, 0, Math.PI * 2);
       ctx.fill();
 
+      ctx.fillStyle = '#38BDF8';
       s.snake.forEach((seg, idx) => {
         const pct = 1 - idx / Math.max(1, s.snake.length);
-        ctx.fillStyle = idx === 0 ? '#67E8F9' : `rgba(56,189,248,${0.4 + pct * 0.55})`;
+        ctx.globalAlpha = idx === 0 ? 1 : 0.4 + pct * 0.55;
+        if (idx === 0) ctx.fillStyle = '#67E8F9';
+        else if (idx === 1) ctx.fillStyle = '#38BDF8';
         ctx.beginPath();
         ctx.roundRect(seg.x * cell + 2 * dpr, seg.y * cell + 2 * dpr, cell - 4 * dpr, cell - 4 * dpr, 5 * dpr);
         ctx.fill();
       });
-
-      rafId = requestAnimationFrame(draw);
+      ctx.globalAlpha = 1;
     };
 
-    rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
-  }, [onReward]);
+    draw(performance.now());
+
+    let loopRunning = false;
+    const tick = (now: number) => {
+      draw(now);
+      if (isActive && stateRef.current.running) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        loopRunning = false;
+      }
+    };
+
+    if (isActive && phase === 'playing') {
+      loopRunning = true;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => {
+      sizeWatcher.disconnect();
+      if (loopRunning || rafId) cancelAnimationFrame(rafId);
+    };
+  }, [isActive, phase, onReward]);
 
   return (
     <div
@@ -2052,7 +2194,7 @@ export function NeonSnakeGame({
         )}
 
         {phase === 'idle' && (
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] flex flex-col items-center justify-center gap-3 p-5 text-center">
+          <div className="absolute inset-0 bg-black/52 flex flex-col items-center justify-center gap-3 p-5 text-center">
             <h2 className="font-display text-3xl font-black text-white">Neon Snake</h2>
             <p className="text-xs text-white/80 max-w-[200px]">
               Swipe or use the pad. Gold orbs give +3.
@@ -2069,7 +2211,7 @@ export function NeonSnakeGame({
         )}
 
         {phase === 'over' && (
-          <div className="absolute inset-0 bg-black/68 backdrop-blur-xs flex flex-col items-center justify-center gap-3 p-5 text-center">
+          <div className="absolute inset-0 bg-black/72 flex flex-col items-center justify-center gap-3 p-5 text-center">
             <Trophy className="w-9 h-9 text-amber-300" />
             <p className="font-mono text-3xl font-black text-white tabular-nums">{score}</p>
             <p className="text-xs text-white/75">Best {best}</p>
