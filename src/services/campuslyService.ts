@@ -2,6 +2,7 @@ import { EMPTY_REACTIONS } from '../lib/constants';
 import { extractMentionUsernames, resolveMentionsFromText } from '../lib/mentions';
 import { formatSupabaseError, MEDIA_BUCKET, supabase } from '../lib/supabase';
 import type {
+  AdminAccountRecord,
   CallSession,
   CallStatus,
   CallType,
@@ -3768,5 +3769,69 @@ export async function invokeBackgroundTestPush(): Promise<BackgroundPushTestResu
     vapidPublicKeyPrefix: raw.vapidPublicKeyPrefix,
     message: raw.message,
     results: Array.isArray(raw.results) ? raw.results : [],
+  };
+}
+
+export interface FetchAdminAccountsResult {
+  accounts: AdminAccountRecord[];
+  totalCount: number;
+  migrationMissing: boolean;
+}
+
+export async function fetchAdminAccounts(params?: {
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<FetchAdminAccountsResult> {
+  const search = (params?.search || '').trim();
+  const limit = Math.min(Math.max(params?.limit ?? 250, 1), 500);
+  const offset = Math.max(params?.offset ?? 0, 0);
+
+  const { data, error } = await supabase.rpc('admin_list_accounts', {
+    p_search: search,
+    p_limit: limit,
+    p_offset: offset,
+  });
+
+  if (error) {
+    const code = (error as { code?: string }).code || '';
+    const msg = formatSupabaseError(error, 'Unable to load admin accounts directory.');
+    const lower = msg.toLowerCase();
+    if (
+      code === 'PGRST202' ||
+      lower.includes('could not find the function') ||
+      lower.includes('admin_list_accounts')
+    ) {
+      return { accounts: [], totalCount: 0, migrationMissing: true };
+    }
+    throw new Error(msg);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = Array.isArray(data) ? (data as any[]) : [];
+  const accounts: AdminAccountRecord[] = rows.map((row) => ({
+    userId: String(row.user_id || ''),
+    email: String(row.email || ''),
+    username: String(row.username || ''),
+    displayName: String(row.display_name || 'Student'),
+    avatarUrl: String(row.avatar_url || ''),
+    college: String(row.college || ''),
+    collegeVerified: Boolean(row.college_verified),
+    department: String(row.department || ''),
+    academicYear: String(row.academic_year || ''),
+    isAdmin: Boolean(row.is_admin),
+    isPrivate: Boolean(row.is_private),
+    onboardingCompleted: Boolean(row.onboarding_completed),
+    emailConfirmed: Boolean(row.email_confirmed),
+    authProvider: String(row.auth_provider || 'email'),
+    createdAt: row.created_at ?? null,
+    lastSignInAt: row.last_sign_in_at ?? null,
+    totalCount: Number(row.total_count || 0),
+  }));
+
+  return {
+    accounts,
+    totalCount: accounts[0]?.totalCount ?? accounts.length,
+    migrationMissing: false,
   };
 }

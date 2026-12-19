@@ -56,6 +56,26 @@ export interface UserPrivateSettings {
   updatedAt: TimestampValue;
 }
 
+export interface AdminAccountRecord {
+  userId: string;
+  email: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  college: string;
+  collegeVerified: boolean;
+  department: string;
+  academicYear: string;
+  isAdmin: boolean;
+  isPrivate: boolean;
+  onboardingCompleted: boolean;
+  emailConfirmed: boolean;
+  authProvider: string;
+  createdAt: TimestampValue;
+  lastSignInAt: TimestampValue;
+  totalCount: number;
+}
+
 export interface FollowEdge {
   id: string;
   followerId: string;

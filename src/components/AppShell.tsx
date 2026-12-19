@@ -1513,7 +1513,7 @@ export function AppShell() {
                   onStartChat={openChat}
                 />
               )}
-              {route === 'settings' && <SettingsView />}
+              {route === 'settings' && <SettingsView onOpenProfile={openProfile} />}
             </Suspense>
           </div>
         </main>

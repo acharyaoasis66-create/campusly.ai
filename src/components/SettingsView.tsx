@@ -39,9 +39,14 @@ import {
   invokeBackgroundTestPush,
   updatePushSubscriptionCategoryPrefs,
 } from '../services/campuslyService';
+import { AdminAccountsPanel } from './AdminAccountsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export function SettingsView() {
+interface SettingsViewProps {
+  onOpenProfile?: (uid: string) => void;
+}
+
+export function SettingsView({ onOpenProfile }: SettingsViewProps) {
   const {
     authUser,
     profile,
@@ -696,6 +701,13 @@ export function SettingsView() {
           </select>
         </div>
       </section>
+
+      {/* Admin-Only Accounts & Emails Directory */}
+      {profile.isAdmin && (
+        <section className="campus-card rounded-3xl p-5 sm:p-6">
+          <AdminAccountsPanel onOpenProfile={onOpenProfile} />
+        </section>
+      )}
 
       {/* Password Management */}
       {isPasswordProvider && (
