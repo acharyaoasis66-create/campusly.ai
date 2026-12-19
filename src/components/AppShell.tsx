@@ -232,14 +232,6 @@ export function AppShell() {
     startTime: 0,
   });
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const t = window.setTimeout(() => {
-      void loadFlipView();
-    }, 900);
-    return () => window.clearTimeout(t);
-  }, []);
-
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [upcomingEvents, setUpcomingEvents] = useState<CampusEvent[]>([]);

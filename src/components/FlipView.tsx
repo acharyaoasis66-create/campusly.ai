@@ -48,6 +48,7 @@ import {
   NeonSnakeGame,
   StackTowerGame,
 } from './flip/FlipArcadeGames';
+import { ApexDriftGame, NitroRushGame } from './flip/FlipRacingGames';
 import {
   BombDefuseCard,
   ChaosFortuneCard,
@@ -63,6 +64,20 @@ import {
   type ChaosCardCommonProps,
 } from './flip/FlipChaosCards';
 import { PostCommentsModal } from './PostCommentsModal';
+import campusDashBackdropUrl from '../assets/images/campus_dash_backdrop_1797685939187.jpg';
+import nitroBackdropUrl from '../assets/images/nitro_rush_backdrop_1797685940741.jpg';
+import asphaltTexUrl from '../assets/images/street_asphalt_texture_1797685940804.jpg';
+
+const SCARE_KIND_ASSET_INDEX: Record<string, number> = {
+  scare_hallway: 0,
+  scare_door: 1,
+  scare_mirror: 2,
+  scare_woods: 3,
+  scare_attic: 4,
+  scare_stairwell: 5,
+  scare_window: 6,
+  scare_elevator: 7,
+};
 
 interface FlipViewProps {
   onClose: () => void;
@@ -146,13 +161,30 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     buildFlipWave([], Date.now(), 0, loadRecentFlipKeys()),
   );
 
-  // Preload all 4 horror jumpscare images silently so Reels slam in at 0ms
+  // Preload only a couple of upcoming game/horror assets lazily instead of all 11 at once
+  const preloadedUrlsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    HORROR_REEL_ASSETS.forEach((src) => {
+    const queueAsset = (src: string | undefined) => {
+      if (!src || preloadedUrlsRef.current.has(src)) return;
+      preloadedUrlsRef.current.add(src);
       const img = new Image();
       img.src = src;
+    };
+    const nearby = deck.slice(activeIndex, activeIndex + 3);
+    nearby.forEach((card) => {
+      if (card.kind !== 'chaos') return;
+      if (card.chaosKind === 'dash') queueAsset(campusDashBackdropUrl);
+      if (card.chaosKind === 'nitro_rush') {
+        queueAsset(nitroBackdropUrl);
+        queueAsset(asphaltTexUrl);
+      }
+      if (card.chaosKind === 'apex_drift') queueAsset(asphaltTexUrl);
+      if (card.chaosKind.startsWith('scare_')) {
+        const assetIdx = SCARE_KIND_ASSET_INDEX[card.chaosKind];
+        if (assetIdx !== undefined) queueAsset(HORROR_REEL_ASSETS[assetIdx]);
+      }
     });
-  }, []);
+  }, [activeIndex, deck]);
 
   useEffect(() => {
     postsRef.current = posts;
@@ -516,6 +548,10 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     switch (card.chaosKind) {
       case 'dash':
         return <CampusDashGame {...common} />;
+      case 'nitro_rush':
+        return <NitroRushGame {...common} />;
+      case 'apex_drift':
+        return <ApexDriftGame {...common} />;
       case 'stack':
         return <StackTowerGame {...common} />;
       case 'flap':
@@ -530,6 +566,14 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
         return <HorrorReelScareCard variant="mirror" {...common} />;
       case 'scare_woods':
         return <HorrorReelScareCard variant="woods" {...common} />;
+      case 'scare_attic':
+        return <HorrorReelScareCard variant="attic" {...common} />;
+      case 'scare_stairwell':
+        return <HorrorReelScareCard variant="stairwell" {...common} />;
+      case 'scare_window':
+        return <HorrorReelScareCard variant="window" {...common} />;
+      case 'scare_elevator':
+        return <HorrorReelScareCard variant="elevator" {...common} />;
       case 'trivia':
         return <QuickTriviaCard {...common} />;
       case 'stop5':
@@ -802,6 +846,8 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
             const isArcade =
               isChaos &&
               (card.chaosKind === 'dash' ||
+                card.chaosKind === 'nitro_rush' ||
+                card.chaosKind === 'apex_drift' ||
                 card.chaosKind === 'stack' ||
                 card.chaosKind === 'flap' ||
                 card.chaosKind === 'snake');

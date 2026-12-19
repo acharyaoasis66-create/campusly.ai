@@ -140,8 +140,9 @@ export function initPwaAutoUpdater(): void {
   if (typeof window === 'undefined' || initialized) return;
   initialized = true;
 
-  // Recover gracefully if an open PWA tries to lazy-load a route chunk deleted in a new deploy
+  // Recover gracefully if an open production PWA tries to lazy-load a route chunk deleted in a new deploy
   window.addEventListener('vite:preloadError', (event) => {
+    if (getCurrentBuildId() === 'dev') return;
     event.preventDefault();
     void safeReloadForUpdate('chunk-preload');
   });

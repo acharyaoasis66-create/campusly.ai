@@ -7,6 +7,8 @@ export const FLIP_EMOJIS: FlipEmoji[] = ['❤️', '🔥', '😂', '💀', '👏
 
 export type FlipChaosKind =
   | 'dash'
+  | 'nitro_rush'
+  | 'apex_drift'
   | 'stack'
   | 'flap'
   | 'snake'
@@ -14,6 +16,10 @@ export type FlipChaosKind =
   | 'scare_door'
   | 'scare_mirror'
   | 'scare_woods'
+  | 'scare_attic'
+  | 'scare_stairwell'
+  | 'scare_window'
+  | 'scare_elevator'
   | 'trivia'
   | 'stop5'
   | 'reflex'
@@ -24,13 +30,24 @@ export type FlipChaosKind =
   | 'doors'
   | 'fortune';
 
-const ARCADE_KINDS: FlipChaosKind[] = ['dash', 'stack', 'flap', 'snake'];
+const ARCADE_KINDS: FlipChaosKind[] = [
+  'nitro_rush',
+  'dash',
+  'apex_drift',
+  'stack',
+  'flap',
+  'snake',
+];
 
 const SCARE_KINDS: FlipChaosKind[] = [
   'scare_hallway',
   'scare_door',
   'scare_mirror',
   'scare_woods',
+  'scare_attic',
+  'scare_stairwell',
+  'scare_window',
+  'scare_elevator',
 ];
 
 const QUICK_CHAOS_KINDS: FlipChaosKind[] = [
@@ -45,8 +62,8 @@ const QUICK_CHAOS_KINDS: FlipChaosKind[] = [
   'fortune',
 ];
 
-const RECENT_STORAGE_KEY = 'campusly_flip_seen_v2';
-const MAX_RECENT_KEYS = 42;
+const RECENT_STORAGE_KEY = 'campusly_flip_seen_v3';
+const MAX_RECENT_KEYS = 64;
 
 export interface FlipReactionBurstEvent {
   cardId: string;
@@ -181,7 +198,9 @@ export function recordSeenFlipKey(key: string): void {
 }
 
 const CHAOS_THEME_MAP: Record<FlipChaosKind, number> = {
-  dash: 0,
+  dash: 1,
+  nitro_rush: 0,
+  apex_drift: 2,
   stack: 4,
   flap: 2,
   snake: 3,
@@ -189,6 +208,10 @@ const CHAOS_THEME_MAP: Record<FlipChaosKind, number> = {
   scare_door: 3,
   scare_mirror: 3,
   scare_woods: 3,
+  scare_attic: 3,
+  scare_stairwell: 3,
+  scare_window: 3,
+  scare_elevator: 3,
   trivia: 0,
   stop5: 0,
   reflex: 2,
@@ -216,7 +239,7 @@ export function buildFlipWave(
   recentKeys: string[] = [],
   existingKindsTail: FlipChaosKind[] = [],
 ): FlipCardItem[] {
-  const recentSet = new Set(recentKeys.slice(-14));
+  const recentSet = new Set(recentKeys.slice(-22));
   const lastKind = existingKindsTail[existingKindsTail.length - 1];
 
   const prioritizeFresh = (pool: FlipChaosKind[]) => {
@@ -226,27 +249,46 @@ export function buildFlipWave(
   };
 
   const arcadeQueue = prioritizeFresh(ARCADE_KINDS);
-  const scareQueue = prioritizeFresh(SCARE_KINDS);
+  // Select only 3–4 fresh scares per wave and space them apart so you never predict them!
+  const scareQueue = prioritizeFresh(SCARE_KINDS).slice(0, waveIndex === 0 ? 4 : 3);
   const quickQueue = prioritizeFresh(QUICK_CHAOS_KINDS);
 
   const orderedKinds: FlipChaosKind[] = [];
   if (waveIndex === 0) {
-    // Open with an irresistible real arcade game or crisp micro-game so swipe 1 hooks instantly!
+    // Open with a real arcade game + quick micro-game + 1 unexpected scare + racer/arcade!
     orderedKinds.push(arcadeQueue.shift()!);
     orderedKinds.push(quickQueue.shift()!);
-    orderedKinds.push(scareQueue.shift()!);
+    if (scareQueue.length > 0) orderedKinds.push(scareQueue.shift()!);
     orderedKinds.push(arcadeQueue.shift()!);
   }
 
-  const remaining = shuffle([...arcadeQueue, ...scareQueue, ...quickQueue]);
-  for (const kind of remaining) {
+  const nonScarePool = shuffle([...arcadeQueue, ...quickQueue]);
+  const spacedScares = shuffle(scareQueue);
+
+  const isScare = (k: FlipChaosKind | undefined) => Boolean(k && k.startsWith('scare_'));
+  for (const kind of nonScarePool) {
     const prev = orderedKinds[orderedKinds.length - 1] || lastKind;
     if (prev === kind) {
       orderedKinds.unshift(kind);
     } else {
       orderedKinds.push(kind);
     }
+    // Occasionally ambush with a fresh scare only after at least 3 non-scare cards
+    if (
+      spacedScares.length > 0 &&
+      !isScare(orderedKinds[orderedKinds.length - 1]) &&
+      !isScare(orderedKinds[orderedKinds.length - 2]) &&
+      !isScare(orderedKinds[orderedKinds.length - 3]) &&
+      Math.random() > 0.58
+    ) {
+      orderedKinds.push(spacedScares.shift()!);
+    }
   }
+  // Safely weave in any leftover scare without placing two back-to-back
+  spacedScares.forEach((scareKind, i) => {
+    const insertAt = Math.min(orderedKinds.length, 3 + i * 4);
+    orderedKinds.splice(insertAt, 0, scareKind);
+  });
 
   const freshPosts = shuffle(posts.filter((p) => !recentSet.has(`post:${p.id}`)));
   const olderPosts = shuffle(posts.filter((p) => recentSet.has(`post:${p.id}`)));

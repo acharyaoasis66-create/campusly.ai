@@ -10,6 +10,8 @@ import {
   RotateCcw,
   Trophy,
 } from 'lucide-react';
+import campusDashBackdropUrl from '../../assets/images/campus_dash_backdrop_1797685939187.jpg';
+import asphaltTexUrl from '../../assets/images/street_asphalt_texture_1797685940804.jpg';
 import { playFlipSfx } from '../../lib/flipAudio';
 import { hapticTap } from '../../lib/haptics';
 import type { ChaosCardCommonProps } from './FlipChaosCards';
@@ -144,11 +146,22 @@ export function CampusDashGame({
 }: ChaosCardCommonProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const backdropRef = useRef<HTMLImageElement | null>(null);
+  const ballastRef = useRef<HTMLImageElement | null>(null);
   const [phase, setPhase] = useState<'idle' | 'playing' | 'paused' | 'over'>('idle');
   const [score, setScore] = useState(0);
   const [coins, setCoins] = useState(0);
   const [best, setBest] = useState(() => readBest(DASH_BEST_KEY));
   useNonPassiveTouchLock(containerRef, phase === 'playing' && isActive);
+
+  useEffect(() => {
+    const bg = new Image();
+    bg.src = campusDashBackdropUrl;
+    backdropRef.current = bg;
+    const gr = new Image();
+    gr.src = asphaltTexUrl;
+    ballastRef.current = gr;
+  }, []);
 
   const stateRef = useRef({
     lane: 1,
@@ -442,33 +455,35 @@ export function CampusDashGame({
         ctx.translate((Math.random() - 0.5) * s.shake * dpr, (Math.random() - 0.5) * s.shake * dpr);
       }
 
-      const sky = ctx.createLinearGradient(0, 0, 0, h * 0.42);
-      sky.addColorStop(0, '#090D24');
-      sky.addColorStop(0.58, '#1E1B4B');
-      sky.addColorStop(1, '#9A3412');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h * 0.42);
+      // 1. Real photorealistic golden-hour campus corridor skyline backdrop
+      const bgImg = backdropRef.current;
+      if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+        const panX = (1 - s.renderLane) * 16 * dpr;
+        const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
+        const drawH = h * 0.62;
+        const drawW = Math.max(w * 1.16, drawH * imgAspect);
+        ctx.drawImage(bgImg, (w - drawW) / 2 + panX, -h * 0.04, drawW, drawH);
+      } else {
+        const sky = ctx.createLinearGradient(0, 0, 0, h * 0.42);
+        sky.addColorStop(0, '#0F172A');
+        sky.addColorStop(0.6, '#7C2D12');
+        sky.addColorStop(1, '#F97316');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h * 0.42);
+      }
 
-      const sunGrad = ctx.createRadialGradient(w * 0.5, h * 0.34, w * 0.02, w * 0.5, h * 0.34, w * 0.24);
-      sunGrad.addColorStop(0, 'rgba(255, 224, 130, 0.95)');
-      sunGrad.addColorStop(0.45, 'rgba(255, 92, 53, 0.55)');
-      sunGrad.addColorStop(1, 'rgba(255, 92, 53, 0)');
-      ctx.fillStyle = sunGrad;
-      ctx.beginPath();
-      ctx.arc(w * 0.5, h * 0.34, w * 0.24, 0, Math.PI * 2);
-      ctx.fill();
+      // Warm golden atmospheric haze seam at horizon
+      const horizonHaze = ctx.createLinearGradient(0, h * 0.28, 0, h * 0.44);
+      horizonHaze.addColorStop(0, 'rgba(255,146,72,0)');
+      horizonHaze.addColorStop(0.55, 'rgba(255,160,92,0.28)');
+      horizonHaze.addColorStop(1, 'rgba(18,22,34,0.92)');
+      ctx.fillStyle = horizonHaze;
+      ctx.fillRect(0, h * 0.28, w, h * 0.16);
 
-      ctx.fillStyle = '#0B1022';
-      const towers = [0.06, 0.14, 0.22, 0.3, 0.68, 0.76, 0.85, 0.93];
-      towers.forEach((tx, idx) => {
-        const bw = w * 0.085;
-        const bh = h * (0.09 + (idx % 3) * 0.055);
-        ctx.fillRect(tx * w - bw / 2, h * 0.34 - bh, bw, bh + 4);
-      });
-
+      // Deep shaded track bed foundation
       const ground = ctx.createLinearGradient(0, h * 0.34, 0, h);
-      ground.addColorStop(0, '#161B33');
-      ground.addColorStop(1, '#070914');
+      ground.addColorStop(0, '#1B191E');
+      ground.addColorStop(1, '#090A10');
       ctx.fillStyle = ground;
       ctx.fillRect(0, h * 0.34, w, h * 0.66);
 
@@ -477,17 +492,62 @@ export function CampusDashGame({
       const botL = project(-0.62, 1.08, w, h);
       const botR = project(2.62, 1.08, w, h);
 
-      ctx.fillStyle = '#1E243B';
+      // Textured gravel ballast roadbed using real mineral aggregate texture
+      ctx.save();
       ctx.beginPath();
       ctx.moveTo(topL.x, topL.y);
       ctx.lineTo(topR.x, topR.y);
       ctx.lineTo(botR.x, botR.y);
       ctx.lineTo(botL.x, botL.y);
       ctx.closePath();
-      ctx.fill();
+      ctx.clip();
 
-      ctx.strokeStyle = 'rgba(255,92,53,0.55)';
-      ctx.lineWidth = 2.5 * dpr;
+      const bal = ballastRef.current;
+      if (bal && bal.complete && bal.naturalWidth > 0) {
+        const pat = ctx.createPattern(bal, 'repeat');
+        if (pat) {
+          ctx.fillStyle = pat;
+          ctx.fillRect(0, h * 0.34, w, h * 0.68);
+        }
+      } else {
+        ctx.fillStyle = '#252126';
+        ctx.fill();
+      }
+      const bedShade = ctx.createLinearGradient(0, h * 0.34, 0, h);
+      bedShade.addColorStop(0, 'rgba(30,22,20,0.78)');
+      bedShade.addColorStop(0.35, 'rgba(18,16,22,0.42)');
+      bedShade.addColorStop(1, 'rgba(8,8,14,0.52)');
+      ctx.fillStyle = bedShade;
+      ctx.fillRect(0, h * 0.34, w, h * 0.68);
+
+      // Wooden railroad ties across all 3 tracks
+      for (let i = 0; i < 16; i += 1) {
+        const z = (i + s.gridOffset) / 16;
+        const pL = project(-0.55, z, w, h);
+        const pR = project(2.55, z, w, h);
+        const tieH = Math.max(2, 6.5 * pL.scale * dpr);
+        ctx.fillStyle = `rgba(62,43,32,${0.32 + z * 0.58})`;
+        ctx.fillRect(pL.x, pL.y - tieH * 0.5, pR.x - pL.x, tieH);
+      }
+
+      // Twin shiny steel rails per lane (6 rails total!)
+      [0, 1, 2].forEach((lane) => {
+        [-0.31, 0.31].forEach((railOff) => {
+          const a = project(lane + railOff, 0.03, w, h);
+          const b = project(lane + railOff, 1.08, w, h);
+          ctx.strokeStyle = 'rgba(203,213,225,0.68)';
+          ctx.lineWidth = 2.6 * dpr;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        });
+      });
+      ctx.restore();
+
+      // Glowing golden concrete platform curbs on both outer edges
+      ctx.strokeStyle = 'rgba(251,146,60,0.78)';
+      ctx.lineWidth = 3.5 * dpr;
       ctx.beginPath();
       ctx.moveTo(topL.x, topL.y);
       ctx.lineTo(botL.x, botL.y);
@@ -495,27 +555,22 @@ export function CampusDashGame({
       ctx.lineTo(botR.x, botR.y);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(148,163,184,0.34)';
-      ctx.lineWidth = 2 * dpr;
-      [0.5, 1.5].forEach((laneLine) => {
-        const a = project(laneLine, 0.03, w, h);
-        const b = project(laneLine, 1.08, w, h);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      });
-
-      for (let i = 0; i < 10; i += 1) {
-        const z = ((i + s.gridOffset) / 10);
-        const l = project(-0.62, z, w, h);
-        const r = project(2.62, z, w, h);
-        ctx.strokeStyle = `rgba(99,102,241,${0.08 + z * 0.25})`;
-        ctx.lineWidth = (1 + z * 1.5) * dpr;
-        ctx.beginPath();
-        ctx.moveTo(l.x, l.y);
-        ctx.lineTo(r.x, r.y);
-        ctx.stroke();
+      // Warm golden receding campus streetlamps along the tracks
+      for (let i = 0; i < 6; i += 1) {
+        const z = (i + s.gridOffset) / 6;
+        [-0.78, 2.78].forEach((edge) => {
+          const p = project(edge, z, w, h);
+          const lampH = 120 * p.scale * dpr;
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(p.x - 2.5 * p.scale * dpr, p.y - lampH, 5 * p.scale * dpr, lampH);
+          const g = ctx.createRadialGradient(p.x, p.y - lampH, 1, p.x, p.y - lampH, 26 * p.scale * dpr);
+          g.addColorStop(0, 'rgba(255,224,140,0.95)');
+          g.addColorStop(1, 'rgba(255,130,40,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - lampH, 26 * p.scale * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        });
       }
 
       const drawables = [
@@ -527,78 +582,225 @@ export function CampusDashGame({
         if (item.kind === 'coin') {
           const p = project(item.c.lane, item.c.z, w, h);
           const r = 14 * p.scale * dpr;
-          const bob = Math.sin(now * 0.008 + item.c.z * 8) * 5 * p.scale * dpr;
-          ctx.fillStyle = '#FACC15';
+          const spin = 0.52 + Math.abs(Math.sin(now * 0.008 + item.c.z * 5)) * 0.48;
+          const bob = Math.sin(now * 0.009 + item.c.z * 8) * 5 * p.scale * dpr;
+          const cy = p.y - 25 * p.scale * dpr + bob;
+
+          const halo = ctx.createRadialGradient(p.x, cy, 1, p.x, cy, r * 1.9);
+          halo.addColorStop(0, 'rgba(250,204,21,0.55)');
+          halo.addColorStop(1, 'rgba(250,204,21,0)');
+          ctx.fillStyle = halo;
           ctx.beginPath();
-          ctx.ellipse(p.x, p.y - 24 * p.scale * dpr + bob, r * (0.75 + Math.abs(Math.sin(now * 0.007)) * 0.25), r, 0, 0, Math.PI * 2);
+          ctx.arc(p.x, cy, r * 1.9, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#FEF08A';
-          ctx.lineWidth = 2 * dpr;
+
+          const cg = ctx.createLinearGradient(p.x - r, cy - r, p.x + r, cy + r);
+          cg.addColorStop(0, '#FEF08A');
+          cg.addColorStop(0.5, '#F59E0B');
+          cg.addColorStop(1, '#B45309');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.ellipse(p.x, cy, r * spin, r, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#FFFBEB';
+          ctx.lineWidth = 1.8 * p.scale * dpr;
           ctx.stroke();
         } else {
           const o = item.o;
           const p = project(o.lane, o.z, w, h);
-          const ow = 56 * p.scale * dpr;
+          const ow = 60 * p.scale * dpr;
           if (o.kind === 'low') {
-            const oh = 36 * p.scale * dpr;
-            ctx.fillStyle = o.color;
-            ctx.fillRect(p.x - ow / 2, p.y - oh, ow, oh);
-            ctx.fillStyle = 'rgba(255,255,255,0.8)';
-            ctx.fillRect(p.x - ow / 2, p.y - oh, ow, oh * 0.22);
-          } else if (o.kind === 'train') {
-            const oh = 92 * p.scale * dpr;
-            ctx.fillStyle = '#0F172A';
-            ctx.fillRect(p.x - ow * 0.56, p.y - oh, ow * 1.12, oh);
-            ctx.strokeStyle = o.color;
-            ctx.lineWidth = 3 * p.scale * dpr;
-            ctx.strokeRect(p.x - ow * 0.56, p.y - oh, ow * 1.12, oh);
+            // Realistic construction sawhorse hazard barrier
+            const oh = 38 * p.scale * dpr;
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fillRect(p.x - ow * 0.5, p.y - 3 * dpr, ow, 7 * dpr);
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(p.x - ow * 0.42, p.y - oh, 7 * p.scale * dpr, oh);
+            ctx.fillRect(p.x + ow * 0.42 - 7 * p.scale * dpr, p.y - oh, 7 * p.scale * dpr, oh);
+            ctx.fillStyle = '#FF5C35';
+            ctx.fillRect(p.x - ow * 0.5, p.y - oh * 0.92, ow, oh * 0.44);
+            ctx.fillStyle = '#FFFFFF';
+            for (let sIdx = 0; sIdx < 4; sIdx += 1) {
+              ctx.fillRect(p.x - ow * 0.42 + sIdx * (ow * 0.24), p.y - oh * 0.92, ow * 0.1, oh * 0.44);
+            }
             ctx.fillStyle = '#FEF08A';
+            ctx.beginPath();
+            ctx.arc(p.x - ow * 0.36, p.y - oh - 2 * dpr, 4 * p.scale * dpr, 0, Math.PI * 2);
+            ctx.arc(p.x + ow * 0.36, p.y - oh - 2 * dpr, 4 * p.scale * dpr, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (o.kind === 'train') {
+            // Detailed stainless-steel commuter metro train with volumetric headlight beams
+            const oh = 104 * p.scale * dpr;
+            const tx = p.x - ow * 0.58;
+            const tw = ow * 1.16;
+            const ty = p.y - oh;
+
+            // Ground shadow & bright headlight pool on steel tracks
+            ctx.fillStyle = 'rgba(0,0,0,0.58)';
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y + 4 * dpr, tw * 0.58, 10 * p.scale * dpr, 0, 0, Math.PI * 2);
+            ctx.fill();
+            const beam = ctx.createRadialGradient(p.x, p.y + 20 * p.scale * dpr, 2, p.x, p.y + 20 * p.scale * dpr, tw * 0.95);
+            beam.addColorStop(0, 'rgba(254,249,195,0.48)');
+            beam.addColorStop(1, 'rgba(254,249,195,0)');
+            ctx.fillStyle = beam;
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y + 18 * p.scale * dpr, tw * 0.92, 32 * p.scale * dpr, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Brushed metallic body gradient
+            const metal = ctx.createLinearGradient(tx, ty, tx + tw, ty);
+            metal.addColorStop(0, '#334155');
+            metal.addColorStop(0.2, '#CBD5E1');
+            metal.addColorStop(0.5, '#94A3B8');
+            metal.addColorStop(0.85, '#E2E8F0');
+            metal.addColorStop(1, '#1E293B');
+            ctx.fillStyle = metal;
+            ctx.beginPath();
+            ctx.roundRect(tx, ty, tw, oh, [14 * p.scale * dpr, 14 * p.scale * dpr, 4 * p.scale * dpr, 4 * p.scale * dpr]);
+            ctx.fill();
+
+            // Colored metro livery band
+            ctx.fillStyle = o.color;
+            ctx.fillRect(tx, ty + oh * 0.54, tw, oh * 0.14);
+
+            // Glowing amber LED destination header
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(tx + tw * 0.14, ty + oh * 0.08, tw * 0.72, oh * 0.09);
+            ctx.fillStyle = '#F59E0B';
+            ctx.fillRect(tx + tw * 0.24, ty + oh * 0.11, tw * 0.52, oh * 0.035);
+
+            // Reflective tinted cab windshield
+            const glass = ctx.createLinearGradient(tx, ty + oh * 0.2, tx + tw, ty + oh * 0.48);
+            glass.addColorStop(0, '#0F172A');
+            glass.addColorStop(0.5, '#1E3A8A');
+            glass.addColorStop(1, '#020617');
+            ctx.fillStyle = glass;
+            ctx.beginPath();
+            ctx.roundRect(tx + tw * 0.1, ty + oh * 0.21, tw * 0.8, oh * 0.28, 6 * p.scale * dpr);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.beginPath();
+            ctx.moveTo(tx + tw * 0.18, ty + oh * 0.22);
+            ctx.lineTo(tx + tw * 0.36, ty + oh * 0.22);
+            ctx.lineTo(tx + tw * 0.22, ty + oh * 0.48);
+            ctx.lineTo(tx + tw * 0.12, ty + oh * 0.48);
+            ctx.closePath();
+            ctx.fill();
+
+            // Twin bright halogen headlights
+            ctx.fillStyle = '#FEF9C3';
             const lw = 11 * p.scale * dpr;
-            ctx.fillRect(p.x - ow * 0.34, p.y - oh * 0.36, lw, lw * 0.7);
-            ctx.fillRect(p.x + ow * 0.34 - lw, p.y - oh * 0.36, lw, lw * 0.7);
-            ctx.fillStyle = 'rgba(56,189,248,0.65)';
-            ctx.fillRect(p.x - ow * 0.38, p.y - oh * 0.84, ow * 0.76, oh * 0.28);
+            ctx.beginPath();
+            ctx.arc(tx + tw * 0.22, ty + oh * 0.78, lw * 0.55, 0, Math.PI * 2);
+            ctx.arc(tx + tw * 0.78, ty + oh * 0.78, lw * 0.55, 0, Math.PI * 2);
+            ctx.fill();
+            // Lower cowcatcher bumper
+            ctx.fillStyle = '#1E293B';
+            ctx.fillRect(tx, ty + oh * 0.9, tw, oh * 0.1);
           } else {
-            const legW = 8 * p.scale * dpr;
-            const totalH = 98 * p.scale * dpr;
+            // Overhead steel signal gantry you slide under
+            const legW = 8.5 * p.scale * dpr;
+            const totalH = 104 * p.scale * dpr;
             const barH = 42 * p.scale * dpr;
-            ctx.fillStyle = '#64748B';
-            ctx.fillRect(p.x - ow * 0.52, p.y - totalH, legW, totalH);
-            ctx.fillRect(p.x + ow * 0.52 - legW, p.y - totalH, legW, totalH);
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(p.x - ow * 0.56, p.y - totalH, legW, totalH);
+            ctx.fillRect(p.x + ow * 0.56 - legW, p.y - totalH, legW, totalH);
             ctx.fillStyle = '#FACC15';
-            ctx.fillRect(p.x - ow * 0.54, p.y - totalH, ow * 1.08, barH);
-            ctx.fillStyle = '#111827';
-            ctx.fillRect(p.x - ow * 0.54, p.y - totalH + barH * 0.65, ow * 1.08, barH * 0.35);
+            ctx.fillRect(p.x - ow * 0.58, p.y - totalH, ow * 1.16, barH);
+            ctx.fillStyle = '#0F172A';
+            for (let k = 0; k < 5; k += 1) {
+              ctx.fillRect(p.x - ow * 0.54 + k * ow * 0.22, p.y - totalH + barH * 0.58, ow * 0.12, barH * 0.42);
+            }
           }
         }
       }
 
+      // 4. Athletic animated varsity student runner (varsity jacket, backpack, pumping sneakers, lean!)
       const playerP = project(s.renderLane, 0.86, w, h);
-      const lift = s.jumpY * 120 * dpr;
+      const lift = s.jumpY * 124 * dpr;
       const ducked = s.duckTimer > 0;
-      const bodyW = 36 * dpr;
-      const bodyH = ducked ? 34 * dpr : 62 * dpr;
+      const lean = (s.lane - s.renderLane) * 0.28;
+      const bob = s.running && s.jumpY <= 0.02 && !ducked ? Math.abs(Math.sin(now * 0.024)) * 5 * dpr : 0;
+      const stride = s.running ? Math.sin(now * 0.024) : 0;
 
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillStyle = 'rgba(0,0,0,0.52)';
       ctx.beginPath();
-      ctx.ellipse(playerP.x, playerP.y + 4 * dpr, (ducked ? 22 : 18) * dpr * (1 - Math.min(0.4, s.jumpY * 0.6)), 6 * dpr, 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        playerP.x,
+        playerP.y + 4 * dpr,
+        (ducked ? 24 : 18) * dpr * (1 - Math.min(0.45, s.jumpY * 0.65)),
+        6.5 * dpr,
+        0,
+        0,
+        Math.PI * 2,
+      );
       ctx.fill();
 
-      const py = playerP.y - lift;
-      ctx.fillStyle = '#38BDF8';
-      ctx.beginPath();
-      ctx.roundRect(playerP.x - bodyW / 2, py - bodyH, bodyW, bodyH, 10 * dpr);
-      ctx.fill();
+      ctx.save();
+      ctx.translate(playerP.x, playerP.y - lift - bob);
+      ctx.rotate(lean);
 
-      ctx.fillStyle = '#FF5C35';
-      ctx.beginPath();
-      ctx.arc(playerP.x, py - bodyH - 12 * dpr * (ducked ? 0.6 : 1), 13 * dpr, 0, Math.PI * 2);
-      ctx.fill();
+      if (ducked) {
+        // Low crouch baseball slide
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.roundRect(-24 * dpr, -22 * dpr, 48 * dpr, 16 * dpr, 8 * dpr);
+        ctx.fill();
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.roundRect(-16 * dpr, -36 * dpr, 32 * dpr, 24 * dpr, 9 * dpr);
+        ctx.fill();
+        ctx.fillStyle = '#FDE68A';
+        ctx.beginPath();
+        ctx.arc(0, -44 * dpr, 11 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.arc(0, -46 * dpr, 11 * dpr, Math.PI, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Pumping legs & crisp white sneakers
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(-13 * dpr, -28 * dpr, 10 * dpr, 22 * dpr + stride * 4 * dpr);
+        ctx.fillRect(3 * dpr, -28 * dpr, 10 * dpr, 22 * dpr - stride * 4 * dpr);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.beginPath();
+        ctx.roundRect(-15 * dpr, -10 * dpr + stride * 5 * dpr, 13 * dpr, 9 * dpr, 4 * dpr);
+        ctx.roundRect(2 * dpr, -10 * dpr - stride * 5 * dpr, 13 * dpr, 9 * dpr, 4 * dpr);
+        ctx.fill();
+        ctx.fillStyle = '#FF5C35';
+        ctx.fillRect(-15 * dpr, -4 * dpr + stride * 5 * dpr, 13 * dpr, 3 * dpr);
+        ctx.fillRect(2 * dpr, -4 * dpr - stride * 5 * dpr, 13 * dpr, 3 * dpr);
 
-      const stride = s.running ? Math.sin(now * 0.022) * 8 * dpr : 0;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(playerP.x - 12 * dpr, py - 8 * dpr + stride * 0.3, 9 * dpr, 12 * dpr);
-      ctx.fillRect(playerP.x + 3 * dpr, py - 8 * dpr - stride * 0.3, 9 * dpr, 12 * dpr);
+        // Varsity jacket arms swinging
+        ctx.fillStyle = '#F1F5F9';
+        ctx.fillRect(-23 * dpr, -56 * dpr - stride * 5 * dpr, 9 * dpr, 22 * dpr);
+        ctx.fillRect(14 * dpr, -56 * dpr + stride * 5 * dpr, 9 * dpr, 22 * dpr);
+
+        // Crimson varsity torso + campus backpack
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.roundRect(-16 * dpr, -60 * dpr, 32 * dpr, 34 * dpr, 9 * dpr);
+        ctx.fill();
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(-12 * dpr, -55 * dpr, 24 * dpr, 22 * dpr, 6 * dpr);
+        ctx.fill();
+        ctx.fillStyle = '#F59E0B';
+        ctx.fillRect(-5 * dpr, -46 * dpr, 10 * dpr, 3.5 * dpr);
+
+        // Head + dark hoodie/cap
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.arc(0, -73 * dpr, 13.5 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.roundRect(-11 * dpr, -85 * dpr, 22 * dpr, 9 * dpr, 4 * dpr);
+        ctx.fill();
+      }
+      ctx.restore();
 
       for (const pt of s.particles) {
         ctx.fillStyle = pt.color;

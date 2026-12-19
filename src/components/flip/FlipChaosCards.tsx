@@ -13,11 +13,22 @@ import {
   Zap,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import atticFaceImg from '../../assets/images/attic_face_scare_1797686325077.jpg';
+import cctvWindowImg from '../../assets/images/cctv_window_scare_1797686326916.jpg';
 import darkWoodsImg from '../../assets/images/dark_woods_eyes_scare_1797684743620.jpg';
+import elevatorGlitchImg from '../../assets/images/elevator_glitch_scare_1797686328637.jpg';
 import ghostHallwayImg from '../../assets/images/ghost_hallway_scare_1797684744878.jpg';
 import hauntedDoorImg from '../../assets/images/haunted_door_scare_1797684744074.jpg';
 import shadowMirrorImg from '../../assets/images/shadow_mirror_scare_1797684746080.jpg';
-import { playFlipSfx } from '../../lib/flipAudio';
+import stairwellCrawlImg from '../../assets/images/stairwell_crawl_scare_1797686328104.jpg';
+import {
+  playFlipSfx,
+  playHorrorBuildup,
+  playHorrorScare,
+  stopHorrorAudio,
+  type HorrorBuildupProfile,
+  type HorrorScareProfile,
+} from '../../lib/flipAudio';
 import { hapticTap } from '../../lib/haptics';
 
 export const HORROR_REEL_ASSETS = [
@@ -25,9 +36,21 @@ export const HORROR_REEL_ASSETS = [
   hauntedDoorImg,
   shadowMirrorImg,
   darkWoodsImg,
+  atticFaceImg,
+  stairwellCrawlImg,
+  cctvWindowImg,
+  elevatorGlitchImg,
 ];
 
-export type HorrorScareVariant = 'hallway' | 'door' | 'mirror' | 'woods';
+export type HorrorScareVariant =
+  | 'hallway'
+  | 'door'
+  | 'mirror'
+  | 'woods'
+  | 'attic'
+  | 'stairwell'
+  | 'window'
+  | 'elevator';
 
 export interface ChaosCardCommonProps {
   isActive: boolean;
@@ -772,97 +795,262 @@ export function BombDefuseCard({ isActive, salt = 0, onReward, onNextCard }: Cha
 // ============================================================================
 // 6. HORROR REEL JUMPSCARE — Found-footage buildup -> full-screen real ghost!
 // ============================================================================
-const HORROR_SCENARIOS: Record<
-  HorrorScareVariant,
-  { img: string; cam: string; hook: string; timestamp: string; afterLine: string }
-> = {
+type ScarePacingMode = 'heartbeat' | 'false_calm' | 'glitch_burst' | 'zoom_lunge';
+type ScareFlashStyle = 'negative' | 'crimson' | 'lightning' | 'crt';
+
+interface HorrorScenarioConfig {
+  img: string;
+  cam: string;
+  hook: string;
+  timestamp: string;
+  afterLine: string;
+  buildup: HorrorBuildupProfile;
+  scream: HorrorScareProfile;
+  pacing: ScarePacingMode;
+  flash: ScareFlashStyle;
+  afterTitle: string;
+  scareText: string;
+}
+
+const HORROR_SCENARIOS: Record<HorrorScareVariant, HorrorScenarioConfig> = {
   hallway: {
     img: ghostHallwayImg,
     cam: 'CAM 04 · HOSTEL CORRIDOR B',
     hook: 'Look at the far end of the hallway before the light cuts out...',
     timestamp: '03:14:22 AM',
     afterLine: 'Nobody was supposed to be in Wing B at 3 AM.',
+    buildup: 'heartbeat',
+    scream: 'banshee',
+    pacing: 'heartbeat',
+    flash: 'negative',
+    afterTitle: 'Did your soul just leave?',
+    scareText: 'DON’T BLINK',
   },
   door: {
     img: hauntedDoorImg,
     cam: 'CAM 09 · ROOM 404 DOOR',
-    hook: 'The door clicked open by itself. Zoom in on the gap...',
+    hook: 'The door clicked open by itself. Watch the narrow gap...',
     timestamp: '02:47:09 AM',
     afterLine: 'Do not answer if someone knocks twice tonight.',
+    buildup: 'drone',
+    scream: 'demon',
+    pacing: 'zoom_lunge',
+    flash: 'crimson',
+    afterTitle: 'Check your door lock.',
+    scareText: 'IT’S OPEN',
   },
   mirror: {
     img: shadowMirrorImg,
     cam: 'RAW CLIP · WASHROOM MIRROR',
-    hook: 'Watch the fog on the glass closely for two seconds...',
+    hook: 'Wait for the steam on the glass to clear...',
     timestamp: '04:01:55 AM',
     afterLine: 'Your reflection shouldn’t move before you do.',
+    buildup: 'static',
+    scream: 'static_scream',
+    pacing: 'glitch_burst',
+    flash: 'crt',
+    afterTitle: 'Never look at 4 AM.',
+    scareText: 'BEHIND YOU',
   },
   woods: {
     img: darkWoodsImg,
     cam: 'FLASHLIGHT · LIBRARY SHORTCUT',
-    hook: 'Someone heard footsteps behind the trees. Wait for the beam...',
+    hook: 'Someone heard footsteps in the trees. Wait for the beam...',
     timestamp: '01:58:41 AM',
     afterLine: 'Always take the long lit path back to the dorm.',
+    buildup: 'waterphone',
+    scream: 'corridor_wail',
+    pacing: 'false_calm',
+    flash: 'lightning',
+    afterTitle: 'Okay that one was evil.',
+    scareText: 'RUN',
+  },
+  attic: {
+    img: atticFaceImg,
+    cam: 'PHONE FLASH · TOP FLOOR ATTIC',
+    hook: 'Heard scratching straight above the ceiling fan. Turn brightness up...',
+    timestamp: '03:33:07 AM',
+    afterLine: 'The trapdoor had a padlock on the OUTSIDE last week.',
+    buildup: 'waterphone',
+    scream: 'violin_shriek',
+    pacing: 'false_calm',
+    flash: 'negative',
+    afterTitle: 'Never look straight up.',
+    scareText: 'IT SEES YOU',
+  },
+  stairwell: {
+    img: stairwellCrawlImg,
+    cam: 'CCTV 12 · NORTH STAIRWELL',
+    hook: 'Motion alert triggered on Floor 3. Nobody logged into the building...',
+    timestamp: '02:19:48 AM',
+    afterLine: 'Take the elevator. Wait... maybe don’t take the elevator either.',
+    buildup: 'heartbeat',
+    scream: 'demon',
+    pacing: 'glitch_burst',
+    flash: 'crimson',
+    afterTitle: 'That came straight at us.',
+    scareText: 'IT’S CLIMBING',
+  },
+  window: {
+    img: cctvWindowImg,
+    cam: 'DORM CAM · 4TH FLOOR WINDOW',
+    hook: 'Loud storm outside. Wait for the next lightning flash...',
+    timestamp: '01:42:16 AM',
+    afterLine: 'There is no balcony outside the 4th floor window.',
+    buildup: 'drone',
+    scream: 'banshee',
+    pacing: 'zoom_lunge',
+    flash: 'lightning',
+    afterTitle: 'Close the curtains tonight.',
+    scareText: 'LET ME IN',
+  },
+  elevator: {
+    img: elevatorGlitchImg,
+    cam: 'ELEVATOR B · JAMMED DOORS',
+    hook: 'Elevator stopped between floors 6 and 7. Keep watching the crack...',
+    timestamp: '03:51:04 AM',
+    afterLine: 'Pressing Door Close does nothing once it notices the camera.',
+    buildup: 'static',
+    scream: 'corridor_wail',
+    pacing: 'heartbeat',
+    flash: 'crt',
+    afterTitle: 'Taking the stairs forever.',
+    scareText: 'FLOOR 0',
   },
 };
+
+const AFTER_REPLAY_PUNCHLINES = [
+  'Bet you turned your volume down after that.',
+  'Be honest — did you throw your phone?',
+  'Send this to your bravest friend with sound ON.',
+  'Okay swipe fast before the next one hits.',
+];
 
 export function HorrorReelScareCard({
   variant,
   isActive,
+  salt = 0,
   onReward,
   onSharePrank,
   onNextCard,
 }: ChaosCardCommonProps & { variant: HorrorScareVariant }) {
   const scene = HORROR_SCENARIOS[variant];
-  const [stage, setStage] = useState<'reel' | 'scare' | 'after'>('reel');
+  const [stage, setStage] = useState<'reel' | 'blackout' | 'scare' | 'after'>('reel');
   const [flicker, setFlicker] = useState(false);
+  const [flashBurst, setFlashBurst] = useState(false);
+  const [runNonce, setRunNonce] = useState(0);
   const rewardGivenRef = useRef(false);
 
   const reducedMotion =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+  const afterJoke = useMemo(
+    () => AFTER_REPLAY_PUNCHLINES[(Math.abs(salt) + runNonce) % AFTER_REPLAY_PUNCHLINES.length],
+    [salt, runNonce],
+  );
+
   useEffect(() => {
-    if (!isActive || stage !== 'reel') return undefined;
-    playFlipSfx('drone');
-    const delay = 1450 + Math.floor(Math.random() * 900);
-    const flickerT = window.setTimeout(() => setFlicker(true), delay - 420);
-    const scareT = window.setTimeout(() => {
+    if (!isActive) {
+      stopHorrorAudio();
+      return undefined;
+    }
+    if (stage !== 'reel') return undefined;
+
+    // First play uses the curated scenario sound; replays randomize so it stays unpredictable
+    playHorrorBuildup(runNonce === 0 ? scene.buildup : undefined);
+
+    const delay =
+      scene.pacing === 'false_calm'
+        ? 1750 + Math.floor(Math.random() * 750)
+        : scene.pacing === 'glitch_burst'
+          ? 1200 + Math.floor(Math.random() * 650)
+          : 1350 + Math.floor(Math.random() * 800);
+
+    const timers: number[] = [];
+
+    if (scene.pacing === 'glitch_burst') {
+      [delay - 560, delay - 420, delay - 260, delay - 140].forEach((at, i) => {
+        if (at > 180) {
+          timers.push(window.setTimeout(() => setFlicker(i % 2 === 0), at));
+        }
+      });
+    } else if (scene.pacing === 'heartbeat') {
+      [delay - 720, delay - 480, delay - 280, delay - 120].forEach((at, i) => {
+        if (at > 120) {
+          timers.push(window.setTimeout(() => setFlicker(i % 2 === 0), at));
+        }
+      });
+    } else {
+      timers.push(window.setTimeout(() => setFlicker(true), Math.max(250, delay - 420)));
+    }
+
+    const triggerScare = () => {
       setFlicker(false);
       setStage('scare');
-      playFlipSfx('boo');
+      setFlashBurst(true);
+      playHorrorScare(runNonce === 0 ? scene.scream : undefined);
       hapticTap('success');
+      timers.push(window.setTimeout(() => setFlashBurst(false), 160));
       if (!rewardGivenRef.current) {
         rewardGivenRef.current = true;
         onReward('Survived the Reel!', 35);
       }
-    }, delay);
+    };
+
+    if (scene.pacing === 'false_calm') {
+      // Drop to dead black briefly to lower their guard before slamming the scream!
+      timers.push(
+        window.setTimeout(() => {
+          stopHorrorAudio();
+          setStage('blackout');
+        }, Math.max(400, delay - 240)),
+      );
+      timers.push(window.setTimeout(triggerScare, delay));
+    } else {
+      timers.push(window.setTimeout(triggerScare, delay));
+    }
+
     return () => {
-      window.clearTimeout(flickerT);
-      window.clearTimeout(scareT);
+      timers.forEach((id) => window.clearTimeout(id));
+      stopHorrorAudio();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, stage]);
+  }, [isActive, stage, runNonce]);
 
   useEffect(() => {
     if (stage !== 'scare') return undefined;
-    const t = window.setTimeout(() => setStage('after'), 1450);
+    const t = window.setTimeout(() => setStage('after'), 1500);
     return () => window.clearTimeout(t);
   }, [stage]);
 
   const replay = () => {
     setFlicker(false);
+    setFlashBurst(false);
+    setRunNonce((n) => n + 1);
     setStage('reel');
   };
+
+  const flashOverlayClass =
+    scene.flash === 'crimson'
+      ? 'bg-rose-600/80'
+      : scene.flash === 'lightning'
+        ? 'bg-sky-100/90'
+        : scene.flash === 'crt'
+          ? 'bg-emerald-200/75'
+          : 'bg-white/95';
 
   return (
     <div
       className="absolute inset-0 z-10 overflow-hidden bg-black"
       onClick={(e) => {
         e.stopPropagation();
-        if (stage === 'reel') {
+        if (stage === 'reel' || stage === 'blackout') {
+          setFlicker(false);
           setStage('scare');
-          playFlipSfx('boo');
+          setFlashBurst(true);
+          window.setTimeout(() => setFlashBurst(false), 160);
+          playHorrorScare();
           hapticTap('success');
         }
       }}
@@ -872,32 +1060,61 @@ export function HorrorReelScareCard({
         alt={scene.cam}
         initial={false}
         animate={
-          stage === 'scare'
-            ? reducedMotion
-              ? { scale: 1.08, opacity: 1 }
-              : {
-                  scale: [1.06, 1.28, 1.18, 1.32, 1.16],
-                  x: [0, -14, 14, -9, 9, 0],
-                  y: [0, 6, -6, 4, 0],
-                  opacity: 1,
-                }
-            : stage === 'reel'
-              ? { scale: flicker ? 1.14 : 1.03, opacity: flicker ? 0.42 : 0.24 }
-              : { scale: 1.04, opacity: 0.46 }
+          stage === 'blackout'
+            ? { scale: 1.02, opacity: 0 }
+            : stage === 'scare'
+              ? reducedMotion
+                ? { scale: 1.08, opacity: 1 }
+                : {
+                    scale: [1.05, 1.38, 1.18, 1.44, 1.2],
+                    x: [0, -22, 22, -14, 14, -8, 0],
+                    y: [0, 10, -10, 7, -6, 0],
+                    rotate: [0, -1.8, 1.8, -1.2, 0],
+                    opacity: 1,
+                  }
+              : stage === 'reel'
+                ? scene.pacing === 'zoom_lunge'
+                  ? { scale: flicker ? 1.22 : 1.04, opacity: flicker ? 0.45 : 0.2 }
+                  : { scale: flicker ? 1.14 : 1.02, opacity: flicker ? 0.48 : 0.22 }
+                : { scale: 1.04, opacity: 0.46 }
         }
         transition={
           stage === 'scare'
-            ? { duration: 0.36, ease: [0.16, 1, 0.3, 1] }
-            : { duration: 1.2, ease: 'easeOut' }
+            ? { duration: 0.42, ease: [0.16, 1, 0.3, 1] }
+            : stage === 'blackout'
+              ? { duration: 0.06 }
+              : { duration: 1.15, ease: 'easeOut' }
         }
         className={`w-full h-full object-cover select-none ${
-          stage === 'reel' ? 'brightness-50 contrast-125 grayscale-[35%]' : 'contrast-125 brightness-110'
+          stage === 'scare'
+            ? flashBurst && scene.flash === 'negative'
+              ? 'invert contrast-200 brightness-125'
+              : 'contrast-135 brightness-110 saturate-125'
+            : stage === 'reel'
+              ? 'brightness-50 contrast-125 grayscale-[35%]'
+              : 'contrast-125 brightness-75'
         }`}
       />
 
+      {/* Visceral impact flash overlay */}
+      {flashBurst && (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 z-30 pointer-events-none ${flashOverlayClass}`}
+        />
+      )}
+
+      {/* Subtle heartbeat crimson vignette pulse during tension buildup */}
+      {stage === 'reel' && scene.pacing === 'heartbeat' && flicker && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_38%,rgba(190,18,60,0.42)_100%)] pointer-events-none"
+        />
+      )}
+
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_30%,rgba(0,0,0,0.88)_100%)] pointer-events-none"
+        className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_28%,rgba(0,0,0,0.9)_100%)] pointer-events-none"
       />
 
       <div className="absolute top-16 left-4 right-4 flex items-center justify-between font-mono text-[10px] tracking-widest text-white/75 pointer-events-none">
@@ -908,15 +1125,29 @@ export function HorrorReelScareCard({
         <span>{scene.timestamp}</span>
       </div>
 
+      {stage === 'scare' && (
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center pointer-events-none z-20">
+          <p className="font-mono text-4xl sm:text-5xl font-black text-rose-500 tracking-[0.18em] drop-shadow-[0_0_28px_rgba(244,63,94,0.95)]">
+            {scene.scareText}
+          </p>
+        </div>
+      )}
+
       {stage === 'reel' && (
         <div className="absolute inset-x-6 bottom-28 text-center space-y-3 pointer-events-none">
           <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-rose-400">
-            Found Footage Reel · Sound On
+            Found Footage · Sound On
           </p>
           <p className="font-display text-xl sm:text-2xl font-bold text-white leading-snug drop-shadow-lg">
             {scene.hook}
           </p>
-          <p className="text-[11px] text-white/55">Watch closely...</p>
+          <p className="text-[11px] text-white/55">
+            {scene.pacing === 'false_calm'
+              ? 'Nothing is moving... wait for it.'
+              : scene.pacing === 'heartbeat'
+                ? 'Listen closely...'
+                : 'Watch the shadows...'}
+          </p>
         </div>
       )}
 
@@ -924,10 +1155,13 @@ export function HorrorReelScareCard({
         <div className="absolute inset-x-6 bottom-24 text-center space-y-4">
           <div className="space-y-1">
             <p className="font-display text-3xl sm:text-4xl font-black text-white drop-shadow-xl">
-              Did that get you?
+              {scene.afterTitle}
             </p>
             <p className="text-xs sm:text-sm text-white/85 max-w-xs mx-auto">
               {scene.afterLine}
+            </p>
+            <p className="text-[11px] text-rose-300/85 font-semibold pt-0.5">
+              {afterJoke}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -937,13 +1171,15 @@ export function HorrorReelScareCard({
               className="min-h-[44px] px-4 rounded-full bg-white/18 border border-white/25 backdrop-blur-md text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Replay
+              New Scream
             </button>
             {onSharePrank && (
               <button
                 type="button"
                 onClick={() =>
-                  onSharePrank('Open Campusly Flip with sound ON and wait for the 3 AM hallway clip...')
+                  onSharePrank(
+                    `Open Campusly Flip with volume MAX and wait for the ${scene.cam.toLowerCase()} clip...`,
+                  )
                 }
                 className="min-h-[44px] px-4 rounded-full bg-[#FF5C35] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
               >
@@ -1127,10 +1363,12 @@ export function FakeGlitchCard({
   onNextCard,
 }: ChaosCardCommonProps) {
   const [stage, setStage] = useState<'bait' | 'scare' | 'after'>('bait');
+  const [flashBurst, setFlashBurst] = useState(false);
+  const [scareNonce, setScareNonce] = useState(0);
   const rewardGivenRef = useRef(false);
   const scareImg = useMemo(
-    () => HORROR_REEL_ASSETS[Math.abs(salt + 1) % HORROR_REEL_ASSETS.length],
-    [salt],
+    () => HORROR_REEL_ASSETS[Math.abs(salt + 1 + scareNonce * 3) % HORROR_REEL_ASSETS.length],
+    [salt, scareNonce],
   );
   const reducedMotion =
     typeof window !== 'undefined' &&
@@ -1140,18 +1378,26 @@ export function FakeGlitchCard({
     if (isActive && stage === 'bait') {
       playFlipSfx('glitch');
     }
+    return () => {
+      if (!isActive) stopHorrorAudio();
+    };
   }, [isActive, stage]);
 
   useEffect(() => {
     if (stage !== 'scare') return undefined;
-    const t = window.setTimeout(() => setStage('after'), 1450);
-    return () => window.clearTimeout(t);
+    const f = window.setTimeout(() => setFlashBurst(false), 160);
+    const t = window.setTimeout(() => setStage('after'), 1480);
+    return () => {
+      window.clearTimeout(f);
+      window.clearTimeout(t);
+    };
   }, [stage]);
 
   const tapToFix = () => {
     if (stage !== 'bait') return;
+    setFlashBurst(true);
     setStage('scare');
-    playFlipSfx('boo');
+    playHorrorScare();
     hapticTap('success');
     if (!rewardGivenRef.current) {
       rewardGivenRef.current = true;
@@ -1174,22 +1420,31 @@ export function FakeGlitchCard({
               ? reducedMotion
                 ? { scale: 1.08, opacity: 1 }
                 : {
-                    scale: [1.06, 1.32, 1.18, 1.36, 1.18],
-                    x: [0, -16, 16, -10, 10, 0],
-                    y: [0, 8, -8, 5, 0],
+                    scale: [1.05, 1.38, 1.18, 1.44, 1.2],
+                    x: [0, -22, 22, -14, 14, -8, 0],
+                    y: [0, 10, -10, 7, -6, 0],
+                    rotate: [0, -1.8, 1.8, -1.2, 0],
                     opacity: 1,
                   }
               : { scale: 1.04, opacity: 0.48 }
           }
           transition={
             stage === 'scare'
-              ? { duration: 0.36, ease: [0.16, 1, 0.3, 1] }
+              ? { duration: 0.42, ease: [0.16, 1, 0.3, 1] }
               : { duration: 0.8, ease: 'easeOut' }
           }
           className={`w-full h-full object-cover select-none ${
-            stage === 'scare' ? 'contrast-125 brightness-110' : 'contrast-110 brightness-75'
+            stage === 'scare'
+              ? flashBurst
+                ? 'invert contrast-200 brightness-125'
+                : 'contrast-135 brightness-110 saturate-125'
+              : 'contrast-110 brightness-75'
           }`}
         />
+
+        {flashBurst && (
+          <div aria-hidden="true" className="absolute inset-0 z-30 bg-rose-600/75 pointer-events-none" />
+        )}
 
         <div
           aria-hidden="true"
@@ -1217,7 +1472,11 @@ export function FakeGlitchCard({
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={() => setStage('bait')}
+                onClick={() => {
+                  setScareNonce((n) => n + 1);
+                  setFlashBurst(false);
+                  setStage('bait');
+                }}
                 className="min-h-[44px] px-4 rounded-full bg-white/18 border border-white/25 backdrop-blur-md text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1305,10 +1564,12 @@ export function MysteryDoorsCard({
   }, []);
   const [pickedIdx, setPickedIdx] = useState<number | null>(null);
   const [scareStage, setScareStage] = useState<'none' | 'scare' | 'after'>('none');
+  const [flashBurst, setFlashBurst] = useState(false);
+  const [scareNonce, setScareNonce] = useState(0);
   const dare = useMemo(() => DARES[Math.abs(salt) % DARES.length], [salt]);
   const scareImg = useMemo(
-    () => HORROR_REEL_ASSETS[Math.abs(salt + 2) % HORROR_REEL_ASSETS.length],
-    [salt],
+    () => HORROR_REEL_ASSETS[Math.abs(salt + 2 + scareNonce * 3) % HORROR_REEL_ASSETS.length],
+    [salt, scareNonce],
   );
   const reducedMotion =
     typeof window !== 'undefined' &&
@@ -1316,8 +1577,12 @@ export function MysteryDoorsCard({
 
   useEffect(() => {
     if (scareStage !== 'scare') return undefined;
-    const t = window.setTimeout(() => setScareStage('after'), 1450);
-    return () => window.clearTimeout(t);
+    const f = window.setTimeout(() => setFlashBurst(false), 160);
+    const t = window.setTimeout(() => setScareStage('after'), 1480);
+    return () => {
+      window.clearTimeout(f);
+      window.clearTimeout(t);
+    };
   }, [scareStage]);
 
   const choose = (idx: number) => {
@@ -1329,8 +1594,9 @@ export function MysteryDoorsCard({
       hapticTap('success');
       onReward('DOOR JACKPOT!', 65);
     } else if (kind === 'scare') {
+      setFlashBurst(true);
       setScareStage('scare');
-      playFlipSfx('boo');
+      playHorrorScare();
       hapticTap('success');
       onReward('Cursed Door!', 35);
     } else {
@@ -1342,6 +1608,8 @@ export function MysteryDoorsCard({
 
   const resetDoors = () => {
     setPickedIdx(null);
+    setFlashBurst(false);
+    setScareNonce((n) => n + 1);
     setScareStage('none');
   };
 
@@ -1362,22 +1630,31 @@ export function MysteryDoorsCard({
               ? reducedMotion
                 ? { scale: 1.08, opacity: 1 }
                 : {
-                    scale: [1.06, 1.32, 1.18, 1.36, 1.18],
-                    x: [0, -16, 16, -10, 10, 0],
-                    y: [0, 8, -8, 5, 0],
+                    scale: [1.05, 1.38, 1.18, 1.44, 1.2],
+                    x: [0, -22, 22, -14, 14, -8, 0],
+                    y: [0, 10, -10, 7, -6, 0],
+                    rotate: [0, -1.8, 1.8, -1.2, 0],
                     opacity: 1,
                   }
               : { scale: 1.04, opacity: 0.48 }
           }
           transition={
             scareStage === 'scare'
-              ? { duration: 0.36, ease: [0.16, 1, 0.3, 1] }
+              ? { duration: 0.42, ease: [0.16, 1, 0.3, 1] }
               : { duration: 0.8, ease: 'easeOut' }
           }
           className={`w-full h-full object-cover select-none ${
-            scareStage === 'scare' ? 'contrast-125 brightness-110' : 'contrast-110 brightness-75'
+            scareStage === 'scare'
+              ? flashBurst
+                ? 'invert contrast-200 brightness-125'
+                : 'contrast-135 brightness-110 saturate-125'
+              : 'contrast-110 brightness-75'
           }`}
         />
+
+        {flashBurst && (
+          <div aria-hidden="true" className="absolute inset-0 z-30 bg-white/90 pointer-events-none" />
+        )}
 
         <div
           aria-hidden="true"
