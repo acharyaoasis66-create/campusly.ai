@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BarChart3, Image as ImageIcon, Link2, Plus, Send, Upload, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMentionInput } from '../hooks/useMentionInput';
 import { isSafeUrl } from '../lib/constants';
+import { recordLoopAction } from '../lib/retentionLoop';
 import { cleanupDiscardedMediaUrl, createPost, uploadMediaFile } from '../services/campuslyService';
 import type { FeedScope, Post, PostType } from '../types/campusly';
 import { Avatar } from './Avatar';
@@ -12,6 +13,7 @@ interface PostComposerProps {
   defaultScope?: FeedScope;
   communityId?: string | null;
   communityName?: string | null;
+  prefill?: { text: string; nonce: number } | null;
   onPostCreated?: (post: Post) => void;
 }
 
@@ -19,6 +21,7 @@ export function PostComposer({
   defaultScope = 'public',
   communityId = null,
   communityName = null,
+  prefill = null,
   onPostCreated,
 }: PostComposerProps) {
   const { profile, privateSettings } = useAuth();
@@ -34,6 +37,16 @@ export function PostComposer({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mention = useMentionInput({ value: content, onChange: setContent });
+
+  useEffect(() => {
+    if (!prefill?.text) return;
+    setContent(prefill.text);
+    setMode('text');
+    window.setTimeout(() => {
+      mention.inputRef.current?.focus();
+    }, 120);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill?.nonce]);
 
   if (!profile) return null;
 
@@ -110,6 +123,7 @@ export function PostComposer({
       setLinkUrl('');
       setLinkTitle('');
       setPollOptions(['', '']);
+      recordLoopAction(profile.uid, 'post');
       onPostCreated?.(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to publish post.');

@@ -19,6 +19,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { isArenaMuted, setArenaMuted } from '../lib/arenaAudio';
 import { hapticTap } from '../lib/haptics';
+import { recordLoopAction } from '../lib/retentionLoop';
 import {
   type ArenaMode,
   type ArenaStats,
@@ -200,7 +201,8 @@ export function ArenaView({
     if (res.syncedToServer) {
       setLeaderboardRefresh((c) => c + 1);
     }
-  }, []);
+    recordLoopAction(uid, 'arena');
+  }, [uid]);
 
   useEffect(() => {
     if (!celebrationBanner) return undefined;
@@ -232,6 +234,7 @@ export function ArenaView({
       }),
     );
     pulseRef.current?.broadcastTakeVote(takeId, choice);
+    recordLoopAction(uid, 'vote', { customLabel: choice === 'agree' ? 'Agreed!' : 'Called cap!' });
   };
 
   return (

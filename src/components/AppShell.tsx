@@ -9,6 +9,7 @@ import {
   Flame,
   Gamepad2,
   Home,
+  Layers,
   Menu,
   MessageSquare,
   Moon,
@@ -58,6 +59,7 @@ import { NotificationOptInModal } from './NotificationOptInModal';
 import { PipMascot } from './PipMascot';
 import { PostComposer } from './PostComposer';
 import { PWAInstallButton } from './PWAInstallButton';
+import { RetentionToastLayer } from './RetentionToastLayer';
 
 // Code-split secondary views & modals to keep initial mobile/laptop startup fast
 const loadArenaView = () => import('./ArenaView').then((m) => ({ default: m.ArenaView }));
@@ -82,12 +84,14 @@ const loadQuestsView = () => import('./QuestsView').then((m) => ({ default: m.Qu
 const loadSettingsView = () =>
   import('./SettingsView').then((m) => ({ default: m.SettingsView }));
 const loadStudyView = () => import('./StudyView').then((m) => ({ default: m.StudyView }));
+const loadFlipView = () => import('./FlipView').then((m) => ({ default: m.FlipView }));
 
 const ArenaView = lazy(loadArenaView);
 const CommandPalette = lazy(loadCommandPalette);
 const CommunitiesView = lazy(loadCommunitiesView);
 const EventsView = lazy(loadEventsView);
 const ExploreView = lazy(loadExploreView);
+const FlipView = lazy(loadFlipView);
 const GroupInviteAcceptModal = lazy(loadGroupInviteAcceptModal);
 const LostFoundView = lazy(loadLostFoundView);
 const MessagesView = lazy(loadMessagesView);
@@ -99,6 +103,7 @@ const SettingsView = lazy(loadSettingsView);
 const StudyView = lazy(loadStudyView);
 
 const ROUTE_PREFETCHERS: Partial<Record<AppRoute, () => Promise<unknown>>> = {
+  flip: loadFlipView,
   arena: loadArenaView,
   lost_found: loadLostFoundView,
   explore: loadExploreView,
@@ -665,6 +670,7 @@ export function AppShell() {
             'notifications',
             'profile',
             'settings',
+            'flip',
           ].includes(r)
         ) {
           commitNavigation({ route: r as AppRoute }, { silentHaptic: true, immediate: true });
@@ -1023,6 +1029,7 @@ export function AppShell() {
       label: 'Discover',
       items: [
         { id: 'feed', label: 'Feed', Icon: Home, accentTone: 'indigo' },
+        { id: 'flip', label: 'Flip', Icon: Layers, accentTone: 'coral' },
         { id: 'arena', label: 'Campus Arena', Icon: Gamepad2, accentTone: 'coral' },
         { id: 'explore', label: 'Explore', Icon: Compass, accentTone: 'violet' },
         { id: 'messages', label: 'Messages', Icon: MessageSquare, badge: unreadMessagesCount, accentTone: 'indigo' },
@@ -1051,9 +1058,9 @@ export function AppShell() {
 
   const isMessagesRoute = route === 'messages';
   const isMobileChatOpen = isMessagesRoute && Boolean(activeConversationId);
-  const activeMobileTab: 'feed' | 'explore' | 'arena' | 'messages' | 'more' = mobileMoreOpen
+  const activeMobileTab: 'feed' | 'flip' | 'arena' | 'messages' | 'more' = mobileMoreOpen
     ? 'more'
-    : route === 'feed' || route === 'explore' || route === 'arena' || route === 'messages'
+    : route === 'feed' || route === 'flip' || route === 'arena' || route === 'messages'
       ? route
       : 'more';
 
@@ -1313,6 +1320,7 @@ export function AppShell() {
                   onOpenProfile={openProfile}
                   onOpenCommunity={openCommunity}
                   onOpenConversation={openChat}
+                  onOpenArena={openArena}
                   initialStoryId={activeStoryId}
                   onInitialStoryHandled={() => setActiveStoryId(null)}
                   highlightedPostId={highlightedPostId}
@@ -1655,23 +1663,23 @@ export function AppShell() {
           <motion.button
             type="button"
             whileTap={{ scale: 0.91 }}
-            onTouchStart={() => prefetchRoute('explore')}
-            onClick={() => navigateTo('explore')}
+            onTouchStart={() => prefetchRoute('flip')}
+            onClick={() => navigateTo('flip')}
             className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[20px] text-[10px] transition-colors cursor-pointer ${
-              activeMobileTab === 'explore'
+              activeMobileTab === 'flip'
                 ? 'text-indigo-700 dark:text-white font-bold'
                 : 'text-slate-600 dark:text-slate-300 font-medium'
             }`}
           >
-            {activeMobileTab === 'explore' && (
+            {activeMobileTab === 'flip' && (
               <motion.span
                 layoutId="mobile-liquid-lens"
                 transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
                 className="absolute inset-0.5 rounded-[20px] campus-liquid-pill pointer-events-none"
               />
             )}
-            <Compass className="relative z-10 w-[20px] h-[20px]" />
-            <span className="relative z-10">Explore</span>
+            <Layers className="relative z-10 w-[20px] h-[20px]" />
+            <span className="relative z-10">Flip</span>
           </motion.button>
 
           {/* Center Elevated Refractive Liquid Glass Arena & Pulse Orb */}
@@ -1810,6 +1818,7 @@ export function AppShell() {
                 </button>
                 {(
                   [
+                    { id: 'explore', label: 'Explore', Icon: Compass, bg: 'bg-gradient-to-br from-violet-600 to-indigo-600 text-white' },
                     { id: 'lost_found', label: 'Lost & Found', Icon: PackageSearch, bg: 'bg-indigo-600 text-white' },
                     { id: 'quests', label: 'Quests', Icon: Flame, bg: 'bg-[#FF5C35] text-white' },
                     { id: 'communities', label: 'Communities', Icon: Users, bg: 'bg-violet-600 text-white' },
@@ -2006,6 +2015,20 @@ export function AppShell() {
         >
           {toastMessage}
         </div>
+      )}
+
+      {/* Non-blocking Daily Loop XP & Combo Burst Toasts */}
+      <RetentionToastLayer />
+
+      {/* Full-Screen Immersive Campusly Flip Deck */}
+      {route === 'flip' && (
+        <Suspense fallback={null}>
+          <FlipView
+            onClose={() => navigateTo('feed')}
+            onOpenProfile={(targetUid) => openProfile(targetUid)}
+            onShowToast={showToast}
+          />
+        </Suspense>
       )}
 
       {/* Context-Aware Interactive Pip Mascot (kept off mobile chats to avoid overlapping messages/inbox rows) */}

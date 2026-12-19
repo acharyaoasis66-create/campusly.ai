@@ -750,5 +750,6 @@ export type AppRoute =
   | 'events'
   | 'notifications'
   | 'profile'
-  | 'settings';
+  | 'settings'
+  | 'flip';
 

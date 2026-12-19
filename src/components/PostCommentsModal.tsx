@@ -6,6 +6,7 @@ import { useMentionInput } from '../hooks/useMentionInput';
 import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import { hapticTap } from '../lib/haptics';
+import { recordLoopAction } from '../lib/retentionLoop';
 import {
   addComment,
   deleteComment,
@@ -247,6 +248,7 @@ export function PostCommentsModal({
         depth: targetParent ? Math.min(2, targetParent.depth + 1) : 0,
         mentions: pickedMentions,
       });
+      recordLoopAction(profile.uid, 'comment');
       window.setTimeout(() => {
         if (!targetParent && listRef.current) {
           listRef.current.scrollTo({

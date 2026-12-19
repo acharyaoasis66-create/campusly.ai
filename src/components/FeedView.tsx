@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { ArrowUp, Gamepad2, RefreshCw, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { hapticTap } from '../lib/haptics';
+import type { ArenaMode } from '../services/arenaService';
 import { fetchFeedPosts, fetchPostById, subscribeRecentPosts } from '../services/campuslyService';
 import type { Post } from '../types/campusly';
+import { DailyLoopCard } from './DailyLoopCard';
 import { PostCard } from './PostCard';
 import { PostComposer } from './PostComposer';
 import { StoriesBar } from './StoriesBar';
@@ -16,6 +18,7 @@ interface FeedViewProps {
   onOpenProfile: (uid: string) => void;
   onOpenCommunity: (communityId: string) => void;
   onOpenConversation?: (conversationId: string) => void;
+  onOpenArena?: (mode?: ArenaMode | 'leaderboard') => void;
   initialStoryId?: string | null;
   onInitialStoryHandled?: () => void;
   highlightedPostId?: string | null;
@@ -35,6 +38,7 @@ export function FeedView({
   onOpenProfile,
   onOpenCommunity,
   onOpenConversation,
+  onOpenArena,
   initialStoryId,
   onInitialStoryHandled,
   highlightedPostId = null,
@@ -45,6 +49,7 @@ export function FeedView({
   const [tab, setTab] = useState<FeedTab>('for_you');
   const [posts, setPosts] = useState<Post[]>([]);
   const [pinnedTargetPost, setPinnedTargetPost] = useState<Post | null>(null);
+  const [composerPrefill, setComposerPrefill] = useState<{ text: string; nonce: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
@@ -310,6 +315,19 @@ export function FeedView({
         onInitialStoryHandled={onInitialStoryHandled}
       />
 
+      {/* Daily Loop Streak, 3-Ritual Progress Ring, Daily Spark & Mystery Crate */}
+      <DailyLoopCard
+        onOpenArena={onOpenArena}
+        onStartPostWithPrompt={(prompt) => {
+          setTab('for_you');
+          setComposerPrefill({ text: prompt, nonce: Date.now() });
+          window.setTimeout(() => {
+            const el = document.getElementById('feed-post-composer');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 80);
+        }}
+      />
+
       {/* Liquid Glass Segmented Feed Switcher */}
       <div className="flex items-center gap-1 p-1.5 campus-liquid-bar rounded-[20px] border overflow-x-auto no-scrollbar">
         {(
@@ -356,12 +374,16 @@ export function FeedView({
       </div>
 
       {tab !== 'saved' && (
-        <PostComposer
-          defaultScope={tab === 'campus' ? 'campus' : 'public'}
-          onPostCreated={(newPost) => {
-            setPosts((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
-          }}
-        />
+        <div id="feed-post-composer">
+          <PostComposer
+            defaultScope={tab === 'campus' ? 'campus' : 'public'}
+            prefill={composerPrefill}
+            onPostCreated={(newPost) => {
+              setComposerPrefill(null);
+              setPosts((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
+            }}
+          />
+        </div>
       )}
 
       {loading ? (
@@ -426,6 +448,39 @@ export function FeedView({
               />
             </div>
           ))}
+
+          {/* End-of-feed momentum bridge — never leave a dead end */}
+          <div className="campus-card rounded-[26px] p-5 sm:p-6 text-center space-y-3">
+            <p className="font-display text-base sm:text-lg font-bold text-[#0F172A] dark:text-white">
+              You&apos;re caught up — keep the streak rolling
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+              Jump straight into a live Arena match or drop a hot take while your combo multiplier is warm.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {onOpenArena && (
+                <button
+                  type="button"
+                  onClick={() => onOpenArena('pulse')}
+                  className="min-h-[40px] px-4 rounded-xl campus-btn-primary text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Gamepad2 className="w-3.5 h-3.5" />
+                  Play Campus Arena
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap('light');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0F172A] dark:text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+                Back to Top
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

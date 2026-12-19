@@ -17,6 +17,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useMentionInput } from '../hooks/useMentionInput';
 import { EMPTY_REACTIONS, formatRelativeTime, isSafeUrl, REACTIONS } from '../lib/constants';
 import { emitPipEvent } from '../lib/pipEvents';
+import { recordLoopAction } from '../lib/retentionLoop';
 import {
   castPollVote,
   deletePost,
@@ -164,6 +165,7 @@ export const PostCard = memo(function PostCard({
     if (nextReaction) {
       setReactPopTick((t) => t + 1);
       emitPipEvent({ type: 'reaction_sent' });
+      recordLoopAction(profile.uid, 'react');
     }
 
     try {
@@ -194,6 +196,7 @@ export const PostCard = memo(function PostCard({
 
     try {
       await castPollVote(post.id, profile.uid, optionId);
+      recordLoopAction(profile.uid, 'vote');
     } catch {
       setVotedOptionId(null);
       setPollOptions(prevOpts);
@@ -207,6 +210,9 @@ export const PostCard = memo(function PostCard({
     optimisticToggleBookmark(post.id);
     try {
       await toggleBookmark(profile.uid, post.id, wasBookmarked);
+      if (!wasBookmarked) {
+        recordLoopAction(profile.uid, 'save');
+      }
     } catch {
       optimisticToggleBookmark(post.id);
     }
