@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme, type ThemePreference } from '../contexts/ThemeContext';
+import { useToast } from '../contexts/ToastContext';
 import {
   getBlockedNotificationGuidance,
   getBrowserNotificationPermission,
@@ -58,6 +59,7 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
     logout,
   } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { showToast } = useToast();
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -281,8 +283,11 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
   const authProvider = String(authUser.app_metadata?.provider || 'email');
   const isPasswordProvider = authProvider === 'email';
 
-  const handleThemeChange = async (next: ThemePreference) => {
-    setTheme(next);
+  const handleThemeChange = async (
+    next: ThemePreference,
+    e?: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    setTheme(next, e);
     try {
       await updatePrivateSettings({ theme: next });
     } catch {
@@ -306,6 +311,7 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
       setNewPassword('');
       setConfirmPassword('');
       setPwMsg({ type: 'ok', text: 'Password updated successfully.' });
+      showToast({ title: 'Password updated', tone: 'success' });
     } catch (err) {
       setPwMsg({
         type: 'err',
@@ -342,7 +348,7 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
             <button
               key={id}
               type="button"
-              onClick={() => handleThemeChange(id)}
+              onClick={(e) => handleThemeChange(id, e)}
               className={`min-h-[44px] px-3 py-2.5 rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                 theme === id
                   ? 'border-[#2553FF] bg-[#EEF2FF] dark:bg-[#1A2542] text-[#2553FF] dark:text-[#6E92FF] shadow-xs'

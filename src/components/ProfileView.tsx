@@ -12,7 +12,9 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import {
   ACADEMIC_DEPARTMENTS,
   ACADEMIC_YEARS,
@@ -32,6 +34,7 @@ import {
 import { fetchUserQuestStats } from '../services/questsService';
 import type { FollowEdge, Post, UserProfile, UserQuestStats } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { CollapsibleListItem } from './CollapsibleListItem';
 import { PostCard } from './PostCard';
 
 interface ProfileViewProps {
@@ -55,6 +58,7 @@ export function ProfileView({
     updateOwnProfile,
     optimisticSetFollowState,
   } = useAuth();
+  const { showToast } = useToast();
 
   const isOwn = currentUser?.uid === targetUid;
   const [viewedProfile, setViewedProfile] = useState<UserProfile | null>(
@@ -314,6 +318,7 @@ export function ProfileView({
                     );
                     setCopiedShare(true);
                     setTimeout(() => setCopiedShare(false), 1800);
+                    showToast({ id: 'profile-copy', title: 'Profile link copied', tone: 'success' });
                   } catch {
                     // Ignore
                   }
@@ -462,14 +467,21 @@ export function ProfileView({
           </div>
         ) : (
           <div className="space-y-4">
-            {bookmarkedPosts.map((p) => (
-              <PostCard
-                key={p.id}
-                post={p}
-                onOpenProfile={onOpenProfile}
-                onOpenCommunity={onOpenCommunity}
-              />
-            ))}
+            <AnimatePresence initial={false}>
+              {bookmarkedPosts.map((p) => (
+                <CollapsibleListItem key={p.id}>
+                  <PostCard
+                    post={p}
+                    onOpenProfile={onOpenProfile}
+                    onOpenCommunity={onOpenCommunity}
+                    onDeleted={(id) => {
+                      setBookmarkedPosts((prev) => prev.filter((item) => item.id !== id));
+                      setPosts((prev) => prev.filter((item) => item.id !== id));
+                    }}
+                  />
+                </CollapsibleListItem>
+              ))}
+            </AnimatePresence>
           </div>
         )
       ) : posts.length === 0 ? (
@@ -478,15 +490,18 @@ export function ProfileView({
         </div>
       ) : (
         <div className="space-y-4">
-          {posts.map((p) => (
-            <PostCard
-              key={p.id}
-              post={p}
-              onOpenProfile={onOpenProfile}
-              onOpenCommunity={onOpenCommunity}
-              onDeleted={(id) => setPosts((prev) => prev.filter((item) => item.id !== id))}
-            />
-          ))}
+          <AnimatePresence initial={false}>
+            {posts.map((p) => (
+              <CollapsibleListItem key={p.id}>
+                <PostCard
+                  post={p}
+                  onOpenProfile={onOpenProfile}
+                  onOpenCommunity={onOpenCommunity}
+                  onDeleted={(id) => setPosts((prev) => prev.filter((item) => item.id !== id))}
+                />
+              </CollapsibleListItem>
+            ))}
+          </AnimatePresence>
         </div>
       )}
 

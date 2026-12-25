@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { ArrowUp, Gamepad2, RefreshCw, X } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { hapticTap } from '../lib/haptics';
 import type { ArenaMode } from '../services/arenaService';
 import { fetchFeedPosts, fetchPostById, subscribeRecentPosts } from '../services/campuslyService';
 import type { Post } from '../types/campusly';
+import { CollapsibleListItem } from './CollapsibleListItem';
 import { DailyLoopCard } from './DailyLoopCard';
 import { PostCard } from './PostCard';
 import { PostComposer } from './PostComposer';
@@ -431,23 +432,27 @@ export function FeedView({
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredPosts.map((post) => (
-            <div key={post.id} id={`post-${post.id}`}>
-              <PostCard
-                post={post}
-                onOpenProfile={onOpenProfile}
-                onOpenCommunity={onOpenCommunity}
-                isHighlighted={post.id === highlightedPostId}
-                highlightedCommentId={
-                  post.id === highlightedPostId ? highlightedCommentId : null
-                }
-                onDeleted={(id) => {
-                  setPosts((prev) => prev.filter((p) => p.id !== id));
-                  if (pinnedTargetPost?.id === id) setPinnedTargetPost(null);
-                }}
-              />
-            </div>
-          ))}
+          <AnimatePresence initial={false}>
+            {filteredPosts.map((post) => (
+              <CollapsibleListItem key={post.id}>
+                <div id={`post-${post.id}`}>
+                  <PostCard
+                    post={post}
+                    onOpenProfile={onOpenProfile}
+                    onOpenCommunity={onOpenCommunity}
+                    isHighlighted={post.id === highlightedPostId}
+                    highlightedCommentId={
+                      post.id === highlightedPostId ? highlightedCommentId : null
+                    }
+                    onDeleted={(id) => {
+                      setPosts((prev) => prev.filter((p) => p.id !== id));
+                      if (pinnedTargetPost?.id === id) setPinnedTargetPost(null);
+                    }}
+                  />
+                </div>
+              </CollapsibleListItem>
+            ))}
+          </AnimatePresence>
 
           {/* End-of-feed momentum bridge — never leave a dead end */}
           <div className="campus-card rounded-[26px] p-5 sm:p-6 text-center space-y-3">

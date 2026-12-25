@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { useAudioCall } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { useMentionInput } from '../hooks/useMentionInput';
 import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
@@ -87,6 +88,7 @@ import {
 } from './MessageReactionUI';
 import { NotesStrip } from './NotesStrip';
 import { ShareGroupInviteModal } from './ShareGroupInviteModal';
+import { SwipeActionRow } from './SwipeActionRow';
 
 interface MessagesViewProps {
   conversations: Conversation[];
@@ -225,6 +227,7 @@ export function MessagesView({
   onJoinArenaRoom,
 }: MessagesViewProps) {
   const { profile, privateSettings } = useAuth();
+  const { showToast } = useToast();
   const { startCall, activeCall, elapsedSeconds, setMinimized } = useAudioCall();
   const [searchQuery, setSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups'>('all');
@@ -812,6 +815,17 @@ export function MessagesView({
     }));
     try {
       await updateConversationPref(conversationId, profile.uid, { [field]: nextVal });
+      showToast({
+        id: `conv-pref-${conversationId}`,
+        title:
+          field === 'isPinned'
+            ? nextVal
+              ? 'Conversation pinned'
+              : 'Conversation unpinned'
+            : nextVal
+              ? 'Chat muted'
+              : 'Chat unmuted',
+      });
     } catch {
       // Revert silently if migration hasn't run yet
       setConvPrefs((prev) => ({
@@ -1074,6 +1088,7 @@ export function MessagesView({
     setOlderMessages(patch);
     try {
       await deleteDirectMessage(msgId);
+      showToast({ title: 'Message unsent' });
     } catch (err) {
       setMediaError(err instanceof Error ? err.message : 'Unable to delete message.');
     }
@@ -1334,14 +1349,37 @@ export function MessagesView({
                     : '';
 
               return (
-                <div
+                <SwipeActionRow
                   key={conv.id}
-                  className={`group relative flex items-center rounded-2xl transition-all ${
-                    isSelected
-                      ? 'bg-[#1A63F5]/[0.09] dark:bg-blue-500/[0.16]'
-                      : 'hover:bg-slate-100/80 dark:hover:bg-white/[0.045]'
-                  }`}
+                  className="rounded-2xl"
+                  leftAction={{
+                    label: isPinned ? 'Unpin' : 'Pin',
+                    icon: isPinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />,
+                    toneClass: isPinned
+                      ? 'bg-slate-700 text-white'
+                      : 'bg-[#FF5A36] text-white',
+                    onTrigger: () => void handleTogglePref(conv.id, 'isPinned'),
+                  }}
+                  rightAction={{
+                    label: isMuted ? 'Unmute' : 'Mute',
+                    icon: isMuted ? (
+                      <BellRing className="w-4 h-4" />
+                    ) : (
+                      <BellOff className="w-4 h-4" />
+                    ),
+                    toneClass: isMuted
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-700 dark:bg-slate-600 text-white',
+                    onTrigger: () => void handleTogglePref(conv.id, 'isMuted'),
+                  }}
                 >
+                  <div
+                    className={`group relative flex items-center rounded-2xl transition-all ${
+                      isSelected
+                        ? 'bg-[#EEF3FE] dark:bg-[#16223C]'
+                        : 'bg-white dark:bg-[#0E1422] hover:bg-[#F3F5F9] dark:hover:bg-[#141B2D]'
+                    }`}
+                  >
                   <button
                     type="button"
                     onClick={() => {
@@ -1469,7 +1507,8 @@ export function MessagesView({
                       )}
                     </button>
                   </div>
-                </div>
+                  </div>
+                </SwipeActionRow>
               );
             })
           )}

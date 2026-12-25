@@ -3,8 +3,10 @@ import { AppShell } from './components/AppShell';
 import { BrandMark } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { ToastStack } from './components/ToastStack';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { ToastProvider } from './contexts/ToastContext';
 
 const AuthScreen = lazy(() =>
   import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen })),
@@ -57,10 +59,13 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <AuthProvider>
-          <CampuslyRoot />
-          <OfflineIndicator />
-        </AuthProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <CampuslyRoot />
+            <ToastStack />
+            <OfflineIndicator />
+          </AuthProvider>
+        </ToastProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

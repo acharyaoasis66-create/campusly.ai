@@ -34,7 +34,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import { emitPipEvent } from '../lib/pipEvents';
 import {
@@ -86,6 +88,7 @@ import type {
   UserQuestStats,
 } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { CollapsibleListItem } from './CollapsibleListItem';
 
 interface QuestsViewProps {
   initialQuestId?: string | null;
@@ -224,7 +227,7 @@ export function QuestsView({
   const [loading, setLoading] = useState(true);
   const [migrationMissing, setMigrationMissing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const { showToast: pushGlobalToast } = useToast();
 
   // Discovery filters
   const [categoryFilter, setCategoryFilter] = useState<QuestCategory | 'all'>('all');
@@ -305,18 +308,15 @@ export function QuestsView({
   const [qStages, setQStages] = useState<DraftStage[]>([]);
   const [savingQuest, setSavingQuest] = useState(false);
 
-  const toastTimerRef = useRef<number | null>(null);
-  const showToast = useCallback((kind: 'ok' | 'err', text: string) => {
-    setToast({ kind, text });
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    };
-  }, []);
+  const showToast = useCallback(
+    (kind: 'ok' | 'err', text: string) => {
+      pushGlobalToast({
+        title: text,
+        tone: kind === 'ok' ? 'success' : 'error',
+      });
+    },
+    [pushGlobalToast],
+  );
 
   useEffect(() => {
     if (initialQuestId) {
@@ -984,22 +984,6 @@ export function QuestsView({
 
     return (
       <div className="space-y-5">
-        {toast && (
-          <div
-            role="status"
-            className={`px-4 py-3 rounded-2xl text-sm font-medium border flex items-center justify-between gap-3 ${
-              toast.kind === 'ok'
-                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-            }`}
-          >
-            <span>{toast.text}</span>
-            <button type="button" onClick={() => setToast(null)} aria-label="Dismiss notice">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
@@ -1834,22 +1818,6 @@ export function QuestsView({
 
   return (
     <div className="space-y-5">
-      {toast && (
-        <div
-          role="status"
-          className={`px-4 py-3 rounded-2xl text-sm font-medium border flex items-center justify-between gap-3 ${
-            toast.kind === 'ok'
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-          }`}
-        >
-          <span>{toast.text}</span>
-          <button type="button" onClick={() => setToast(null)} aria-label="Dismiss notice">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {/* Editorial Header + Personal XP Progress */}
       <section className="campus-card rounded-[26px] p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -2996,66 +2964,67 @@ export function QuestsView({
           {/* Manage Existing Quests */}
           {adminSubTab === 'manage' && (
             <div className="divide-y divide-slate-900/6 dark:divide-white/8">
-              {quests.map((q) => (
-                <div
-                  key={q.id}
-                  className="py-3 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                      {q.title}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {CATEGORY_META[q.category].label} · +{q.xpReward} XP · {q.participantsCount}{' '}
-                      joined · {q.completionsCount} completed
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await adminToggleQuestFeatured(q.id, !q.isFeatured);
-                          await loadAllQuestData();
-                        } catch (err) {
-                          showToast('err', err instanceof Error ? err.message : 'Update failed.');
-                        }
-                      }}
-                      className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
-                        q.isFeatured
-                          ? 'border-[#F9632B]/40 bg-[#F9632B]/10 text-[#F9632B]'
-                          : 'border-slate-900/10 dark:border-white/10 text-slate-500'
-                      }`}
-                    >
-                      <Star className="w-3.5 h-3.5" />
-                      <span>{q.isFeatured ? 'Featured' : 'Feature'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => loadQuestIntoStudio(q)}
-                      className="min-h-[34px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await adminDeleteQuest(q.id);
-                          await loadAllQuestData();
-                          showToast('ok', `Deleted "${q.title}".`);
-                        } catch (err) {
-                          showToast('err', err instanceof Error ? err.message : 'Delete failed.');
-                        }
-                      }}
-                      aria-label={`Delete ${q.title}`}
-                      className="min-h-[34px] px-2.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+              <AnimatePresence initial={false}>
+                {quests.map((q) => (
+                  <CollapsibleListItem key={q.id}>
+                    <div className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {q.title}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {CATEGORY_META[q.category].label} · +{q.xpReward} XP ·{' '}
+                          {q.participantsCount} joined · {q.completionsCount} completed
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await adminToggleQuestFeatured(q.id, !q.isFeatured);
+                              await loadAllQuestData();
+                            } catch (err) {
+                              showToast('err', err instanceof Error ? err.message : 'Update failed.');
+                            }
+                          }}
+                          className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
+                            q.isFeatured
+                              ? 'border-[#F9632B]/40 bg-[#F9632B]/10 text-[#F9632B]'
+                              : 'border-slate-900/10 dark:border-white/10 text-slate-500'
+                          }`}
+                        >
+                          <Star className="w-3.5 h-3.5" />
+                          <span>{q.isFeatured ? 'Featured' : 'Feature'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => loadQuestIntoStudio(q)}
+                          className="min-h-[34px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await adminDeleteQuest(q.id);
+                              setQuests((prev) => prev.filter((item) => item.id !== q.id));
+                              showToast('ok', `Deleted "${q.title}".`);
+                            } catch (err) {
+                              showToast('err', err instanceof Error ? err.message : 'Delete failed.');
+                            }
+                          }}
+                          aria-label={`Delete ${q.title}`}
+                          className="min-h-[34px] px-2.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </CollapsibleListItem>
+                ))}
+              </AnimatePresence>
             </div>
           )}
         </section>

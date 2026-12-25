@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { fetchAdminAccounts } from '../services/campuslyService';
 import type { AdminAccountRecord, TimestampValue } from '../types/campusly';
 import { Avatar } from './Avatar';
@@ -152,6 +153,7 @@ export function AdminAccountsPanel({
   compactHeader = false,
 }: AdminAccountsPanelProps) {
   const { profile } = useAuth();
+  const { showToast } = useToast();
   const isAdmin = Boolean(profile?.isAdmin);
 
   const [accounts, setAccounts] = useState<AdminAccountRecord[]>([]);
@@ -214,11 +216,12 @@ export function AdminAccountsPanel({
     try {
       await navigator.clipboard.writeText(email);
       setCopiedId(userId);
+      showToast({ id: `copy-email-${userId}`, title: `Copied ${email}`, tone: 'success' });
       window.setTimeout(() => {
         setCopiedId((cur) => (cur === userId ? null : cur));
       }, 1600);
     } catch {
-      // Clipboard blocked
+      showToast({ title: 'Unable to copy email', tone: 'error' });
     }
   };
 
@@ -226,9 +229,10 @@ export function AdminAccountsPanel({
     try {
       await navigator.clipboard.writeText(ADMIN_MIGRATION_SQL);
       setCopiedSql(true);
+      showToast({ id: 'copy-admin-sql', title: 'SQL migration copied', tone: 'success' });
       window.setTimeout(() => setCopiedSql(false), 2000);
     } catch {
-      // Clipboard blocked
+      showToast({ title: 'Unable to copy SQL', tone: 'error' });
     }
   };
 
@@ -266,6 +270,11 @@ export function AdminAccountsPanel({
     link.download = `campusly-accounts-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
+    showToast({
+      id: 'export-csv',
+      title: `Exported ${filteredAccounts.length} accounts to CSV`,
+      tone: 'success',
+    });
   };
 
   return (

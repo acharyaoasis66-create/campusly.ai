@@ -11,7 +11,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import {
   fetchAllProfiles,
   subscribeCommunities,
@@ -23,6 +25,7 @@ import {
 import type { Community, Opportunity, Post, StudySpace, UserProfile } from '../types/campusly';
 import { AdminAccountsPanel } from './AdminAccountsPanel';
 import { Avatar } from './Avatar';
+import { CollapsibleListItem } from './CollapsibleListItem';
 import { PostCard } from './PostCard';
 
 interface ExploreViewProps {
@@ -95,6 +98,7 @@ export function ExploreView({
   onNavigateTab,
 }: ExploreViewProps) {
   const { profile, followingIds, pendingFollowIds, optimisticSetFollowState } = useAuth();
+  const { showToast } = useToast();
   const [searchText, setSearchText] = useState(initialQuery);
   const [filter, setFilter] = useState<'all' | 'students' | 'posts' | 'communities' | 'colleges'>('all');
 
@@ -223,11 +227,25 @@ export function ExploreView({
     }
   };
 
-  const handleDismissSuggestion = (uid: string) => {
+  const handleDismissSuggestion = (student: UserProfile) => {
     setDismissedIds((prev) => {
       const next = new Set(prev);
-      next.add(uid);
+      next.add(student.uid);
       return next;
+    });
+    showToast({
+      id: `dismiss-suggestion-${student.uid}`,
+      title: `Hid ${student.displayName.split(' ')[0]}`,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          setDismissedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(student.uid);
+            return next;
+          });
+        },
+      },
     });
   };
 
@@ -256,7 +274,7 @@ export function ExploreView({
         {!q && (
           <button
             type="button"
-            onClick={() => handleDismissSuggestion(student.uid)}
+            onClick={() => handleDismissSuggestion(student)}
             aria-label={`Dismiss ${student.displayName}`}
             className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
           >
@@ -463,11 +481,23 @@ export function ExploreView({
               data-no-flip-swipe
               className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-2"
             >
-              {matchingStudents.slice(0, 18).map((item) => renderSuggestionCard(item, 'carousel'))}
+              <AnimatePresence initial={false}>
+                {matchingStudents.slice(0, 18).map((item) => (
+                  <CollapsibleListItem key={item.student.uid} axis="x" className="shrink-0">
+                    {renderSuggestionCard(item, 'carousel')}
+                  </CollapsibleListItem>
+                ))}
+              </AnimatePresence>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {matchingStudents.slice(0, 36).map((item) => renderSuggestionCard(item, 'grid'))}
+              <AnimatePresence initial={false}>
+                {matchingStudents.slice(0, 36).map((item) => (
+                  <CollapsibleListItem key={item.student.uid}>
+                    {renderSuggestionCard(item, 'grid')}
+                  </CollapsibleListItem>
+                ))}
+              </AnimatePresence>
             </div>
           )}
         </section>
@@ -591,14 +621,18 @@ export function ExploreView({
             </div>
           ) : (
             <div className="space-y-4">
-              {matchingPosts.map((p) => (
-                <PostCard
-                  key={p.id}
-                  post={p}
-                  onOpenProfile={onOpenProfile}
-                  onOpenCommunity={onOpenCommunity}
-                />
-              ))}
+              <AnimatePresence initial={false}>
+                {matchingPosts.map((p) => (
+                  <CollapsibleListItem key={p.id}>
+                    <PostCard
+                      post={p}
+                      onOpenProfile={onOpenProfile}
+                      onOpenCommunity={onOpenCommunity}
+                      onDeleted={(id) => setPosts((prev) => prev.filter((item) => item.id !== id))}
+                    />
+                  </CollapsibleListItem>
+                ))}
+              </AnimatePresence>
             </div>
           )}
         </section>

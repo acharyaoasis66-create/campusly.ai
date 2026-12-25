@@ -13,7 +13,9 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { formatRelativeTime } from '../lib/constants';
 import { hapticTap } from '../lib/haptics';
 import {
@@ -24,6 +26,7 @@ import {
 } from '../services/lostFoundService';
 import type { LostFoundCategory, LostFoundListing } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { CollapsibleListItem } from './CollapsibleListItem';
 import { LostFoundDetailModal, LostFoundFormModal } from './LostFoundModal';
 
 interface LostFoundViewProps {
@@ -42,6 +45,7 @@ export function LostFoundView({
   onOpenChat,
 }: LostFoundViewProps) {
   const { profile } = useAuth();
+  const { showToast } = useToast();
   const uid = profile?.uid || '';
   const userCollege = (profile?.college || '').trim();
 
@@ -226,6 +230,10 @@ export function LostFoundView({
     if (selectedListing?.id === saved.id) {
       setSelectedListing(saved);
     }
+    showToast({
+      title: isEdit ? 'Listing updated' : 'Listing published to Lost & Found',
+      tone: 'success',
+    });
   };
 
   return (
@@ -519,24 +527,23 @@ export function LostFoundView({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredListings.map((item) => {
-            const cover = item.media?.[0]?.imageUrl || '';
-            const isFound = item.listingType === 'found';
-            const isOwner = item.userId === uid;
-            const resolvedLabel =
-              item.status === 'resolved'
-                ? isFound
-                  ? 'Returned'
-                  : 'Found'
-                : item.status === 'closed'
-                  ? 'Closed'
-                  : null;
+          <AnimatePresence initial={false}>
+            {filteredListings.map((item) => {
+              const cover = item.media?.[0]?.imageUrl || '';
+              const isFound = item.listingType === 'found';
+              const isOwner = item.userId === uid;
+              const resolvedLabel =
+                item.status === 'resolved'
+                  ? isFound
+                    ? 'Returned'
+                    : 'Found'
+                  : item.status === 'closed'
+                    ? 'Closed'
+                    : null;
 
-            return (
-              <article
-                key={item.id}
-                className="campus-card campus-card-interactive rounded-[24px] overflow-hidden flex flex-col min-w-0"
-              >
+              return (
+                <CollapsibleListItem key={item.id}>
+                  <article className="campus-card campus-card-interactive rounded-[24px] overflow-hidden flex flex-col min-w-0 h-full">
                 {/* Clickable Card Body */}
                 <button
                   type="button"
@@ -654,9 +661,11 @@ export function LostFoundView({
                     )}
                   </button>
                 </div>
-              </article>
-            );
-          })}
+                  </article>
+                </CollapsibleListItem>
+              );
+            })}
+          </AnimatePresence>
         </div>
       )}
 
@@ -685,6 +694,7 @@ export function LostFoundView({
         onDeleted={(deletedId) => {
           setListings((prev) => prev.filter((item) => item.id !== deletedId));
           setSelectedListing(null);
+          showToast({ title: 'Listing deleted' });
         }}
       />
     </div>

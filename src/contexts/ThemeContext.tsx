@@ -1,12 +1,19 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
+
+export interface ThemeWipeOrigin {
+  clientX?: number;
+  clientY?: number;
+  currentTarget?: EventTarget | null;
+}
 
 interface ThemeContextValue {
   theme: ThemePreference;
   resolvedTheme: 'light' | 'dark';
-  setTheme: (next: ThemePreference) => void;
-  toggleTheme: () => 'light' | 'dark';
+  setTheme: (next: ThemePreference, origin?: ThemeWipeOrigin) => void;
+  toggleTheme: (origin?: ThemeWipeOrigin) => 'light' | 'dark';
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
@@ -32,6 +39,32 @@ function applyThemeToDocument(resolved: 'light' | 'dark') {
   }
 }
 
+function extractWipePoint(origin?: ThemeWipeOrigin): { x: number; y: number } {
+  if (typeof window === 'undefined') return { x: 0, y: 0 };
+  if (
+    origin &&
+    typeof origin.clientX === 'number' &&
+    typeof origin.clientY === 'number' &&
+    (origin.clientX !== 0 || origin.clientY !== 0)
+  ) {
+    return { x: origin.clientX, y: origin.clientY };
+  }
+  const el = origin?.currentTarget as HTMLElement | null | undefined;
+  if (el && typeof el.getBoundingClientRect === 'function') {
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      return {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+      };
+    }
+  }
+  return {
+    x: Math.round(window.innerWidth * 0.5),
+    y: Math.round(window.innerHeight * 0.14),
+  };
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemePreference>(() => {
     if (typeof window === 'undefined') return 'light';
@@ -40,6 +73,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => resolveTheme(theme));
+  const resolvedRef = useRef<'light' | 'dark'>(resolvedTheme);
+  resolvedRef.current = resolvedTheme;
 
   useEffect(() => {
     const apply = (pref: ThemePreference) => {
@@ -58,23 +93,76 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [theme]);
 
-  const setTheme = useCallback((next: ThemePreference) => {
-    setThemeState(next);
-    const resolved = resolveTheme(next);
-    setResolvedTheme(resolved);
-    applyThemeToDocument(resolved);
+  const setTheme = useCallback((next: ThemePreference, origin?: ThemeWipeOrigin) => {
+    const nextResolved = resolveTheme(next);
+    const shouldWipe =
+      Boolean(origin) &&
+      nextResolved !== resolvedRef.current &&
+      typeof document !== 'undefined' &&
+      typeof window !== 'undefined' &&
+      !document.hidden &&
+      !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
+      typeof (document as Document & { startViewTransition?: unknown }).startViewTransition ===
+        'function';
+
+    const commit = () => {
+      setThemeState(next);
+      setResolvedTheme(nextResolved);
+      applyThemeToDocument(nextResolved);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    if (!shouldWipe) {
+      commit();
+      return;
+    }
+
+    const root = document.documentElement;
+    const { x, y } = extractWipePoint(origin);
+    const maxRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    root.style.setProperty('--theme-wipe-x', `${x}px`);
+    root.style.setProperty('--theme-wipe-y', `${y}px`);
+    root.style.setProperty('--theme-wipe-r', `${Math.ceil(maxRadius)}px`);
+    root.classList.add('theme-wiping');
+
     try {
-      window.localStorage.setItem(STORAGE_KEY, next);
+      const docWithVt = document as Document & {
+        startViewTransition: (cb: () => void) => {
+          ready: Promise<void>;
+          finished: Promise<void>;
+        };
+      };
+      const transition = docWithVt.startViewTransition(() => {
+        flushSync(() => {
+          commit();
+        });
+      });
+
+      void transition.finished.finally(() => {
+        root.classList.remove('theme-wiping');
+      });
     } catch {
-      // Ignore storage errors
+      root.classList.remove('theme-wiping');
+      commit();
     }
   }, []);
 
-  const toggleTheme = useCallback((): 'light' | 'dark' => {
-    const next: 'light' | 'dark' = resolvedTheme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    return next;
-  }, [resolvedTheme, setTheme]);
+  const toggleTheme = useCallback(
+    (origin?: ThemeWipeOrigin): 'light' | 'dark' => {
+      const next: 'light' | 'dark' = resolvedRef.current === 'dark' ? 'light' : 'dark';
+      setTheme(next, origin);
+      return next;
+    },
+    [setTheme],
+  );
 
   return (
     <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme, toggleTheme }}>

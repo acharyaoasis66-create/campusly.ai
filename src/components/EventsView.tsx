@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, Check, MapPin, Plus, Users, Video, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import {
   createCampusEvent,
   getUserEventRsvp,
@@ -11,6 +12,7 @@ import type { CampusEvent } from '../types/campusly';
 
 export function EventsView() {
   const { profile } = useAuth();
+  const { showToast } = useToast();
   const [events, setEvents] = useState<CampusEvent[]>([]);
   const [rsvpMap, setRsvpMap] = useState<Record<string, boolean>>({});
   const [createOpen, setCreateOpen] = useState(false);
@@ -67,6 +69,11 @@ export function EventsView() {
     );
     try {
       await toggleEventRsvp(evt.id, profile, currently);
+      showToast({
+        id: `event-rsvp-${evt.id}`,
+        title: currently ? `Cancelled RSVP for ${evt.title}` : `Going to ${evt.title}`,
+        tone: currently ? 'default' : 'success',
+      });
     } catch (err) {
       setRsvpMap((prev) => ({ ...prev, [evt.id]: currently }));
       setEvents((prev) =>
@@ -87,6 +94,7 @@ export function EventsView() {
     try {
       await createCampusEvent({ organizer: profile, ...form });
       setCreateOpen(false);
+      showToast({ title: 'Event scheduled', tone: 'success' });
       setForm({
         title: '',
         description: '',

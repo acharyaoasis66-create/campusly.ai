@@ -783,6 +783,31 @@
   animation: arena-confetti-drop 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Circular Dark / Light Mode Wipe via View Transitions API */
+@keyframes campus-theme-wipe-in {
+  from {
+    clip-path: circle(0px at var(--theme-wipe-x, 50%) var(--theme-wipe-y, 12%));
+  }
+  to {
+    clip-path: circle(var(--theme-wipe-r, 150vmax) at var(--theme-wipe-x, 50%) var(--theme-wipe-y, 12%));
+  }
+}
+
+html.theme-wiping::view-transition-old(root),
+html.theme-wiping::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html.theme-wiping::view-transition-old(root) {
+  z-index: 1;
+}
+
+html.theme-wiping::view-transition-new(root) {
+  z-index: 9999;
+  animation: campus-theme-wipe-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

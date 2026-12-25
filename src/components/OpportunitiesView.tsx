@@ -11,9 +11,12 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { isSafeUrl, OPPORTUNITY_CATEGORIES } from '../lib/constants';
 import {
   createOpportunity,
@@ -33,6 +36,8 @@ import type {
   SavedOpportunityRecord,
   TimestampValue,
 } from '../types/campusly';
+import { CollapsibleListItem } from './CollapsibleListItem';
+import { SwipeActionRow } from './SwipeActionRow';
 
 function formatShortDate(value: TimestampValue | undefined): string {
   if (!value) return '';
@@ -78,6 +83,7 @@ function formatParticipation(type: Opportunity['participationType']): string {
 
 export function OpportunitiesView() {
   const { profile } = useAuth();
+  const { showToast } = useToast();
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [savedMap, setSavedMap] = useState<Record<string, SavedOpportunityRecord>>({});
   const [search, setSearch] = useState('');
@@ -223,6 +229,7 @@ export function OpportunitiesView() {
     try {
       await createOpportunity({ creator: profile, ...form });
       setCreateOpen(false);
+      showToast({ title: 'Opportunity published', tone: 'success' });
       setForm({
         title: '',
         organization: '',
@@ -533,231 +540,289 @@ export function OpportunitiesView() {
         </div>
       ) : (
         <div className="space-y-3.5 sm:space-y-4">
-          {filtered.map((opp) => {
-            const saved = savedMap[opp.id];
-            const expired = isOpportunityExpired(opp);
-            const workModeLabel = formatWorkMode(opp);
-            const participationLabel = formatParticipation(opp.participationType);
-            const startLabel = formatShortDate(opp.startsAt);
-            const endLabel = formatShortDate(opp.endsAt);
-            const deadlineLabel = opp.deadline || formatShortDate(opp.deadlineAt);
-            const isExpanded = Boolean(expandedIds[opp.id]);
-            const hasLongDesc = opp.description.length > 260;
-            const visibleDescription =
-              hasLongDesc && !isExpanded
-                ? `${opp.description.slice(0, 260).trimEnd()}…`
-                : opp.description;
-            const safeLogoUrl = opp.logoUrl && isSafeUrl(opp.logoUrl) ? opp.logoUrl : '';
+          <AnimatePresence initial={false}>
+            {filtered.map((opp) => {
+              const saved = savedMap[opp.id];
+              const expired = isOpportunityExpired(opp);
+              const workModeLabel = formatWorkMode(opp);
+              const participationLabel = formatParticipation(opp.participationType);
+              const startLabel = formatShortDate(opp.startsAt);
+              const endLabel = formatShortDate(opp.endsAt);
+              const deadlineLabel = opp.deadline || formatShortDate(opp.deadlineAt);
+              const isExpanded = Boolean(expandedIds[opp.id]);
+              const hasLongDesc = opp.description.length > 260;
+              const visibleDescription =
+                hasLongDesc && !isExpanded
+                  ? `${opp.description.slice(0, 260).trimEnd()}…`
+                  : opp.description;
+              const safeLogoUrl = opp.logoUrl && isSafeUrl(opp.logoUrl) ? opp.logoUrl : '';
 
-            return (
-              <div
-                key={opp.id}
-                className="campus-card campus-card-interactive rounded-[22px] sm:rounded-[26px] p-4 sm:p-6 space-y-3 min-w-0 overflow-hidden"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3 min-w-0">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    {safeLogoUrl && (
-                      <img
-                        src={safeLogoUrl}
-                        alt={opp.organization ? `${opp.organization} logo` : opp.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-900/[0.07] p-1 shrink-0 mt-0.5"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-slate-500 dark:text-slate-400 break-words leading-relaxed">
-                        <span className="capitalize font-semibold text-indigo-600 dark:text-indigo-400">
-                          {opp.category.replace('_', ' ')}
-                        </span>
-                        {opp.organization ? ` · ${opp.organization}` : ''}
-                        {opp.location ? ` · ${opp.location}` : ''}
-                        {workModeLabel &&
-                        opp.location.toLowerCase() !== workModeLabel.toLowerCase()
-                          ? ` (${workModeLabel})`
-                          : ''}
-                        {' · '}
-                        {opp.source === 'unstop' ? (
-                          <span className="text-slate-600 dark:text-slate-300 font-medium">
-                            Source: Unstop
-                          </span>
-                        ) : (
-                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                            Student Posted
+              const handleToggleSaved = async () => {
+                setActionError(null);
+                try {
+                  if (saved) {
+                    const prevStatus = saved.status;
+                    const prevNotes = saved.notes;
+                    await removeSavedOpportunity(profile.uid, opp.id);
+                    showToast({
+                      id: `opp-unsave-${opp.id}`,
+                      title: 'Removed from tracker',
+                      action: {
+                        label: 'Undo',
+                        onClick: () => {
+                          void upsertSavedOpportunity(profile.uid, opp.id, prevStatus, prevNotes);
+                        },
+                      },
+                    });
+                  } else {
+                    await upsertSavedOpportunity(profile.uid, opp.id, 'saved');
+                    showToast({
+                      id: `opp-save-${opp.id}`,
+                      title: 'Saved to My Tracker',
+                      tone: 'success',
+                    });
+                  }
+                } catch (err) {
+                  setActionError(
+                    err instanceof Error ? err.message : 'Unable to update saved status.',
+                  );
+                }
+              };
+
+              const handleMarkApplied = async () => {
+                setActionError(null);
+                try {
+                  await upsertSavedOpportunity(profile.uid, opp.id, 'applied');
+                  showToast({
+                    id: `opp-applied-${opp.id}`,
+                    title: 'Marked as applied',
+                    tone: 'success',
+                  });
+                } catch (err) {
+                  setActionError(
+                    err instanceof Error ? err.message : 'Unable to mark as applied.',
+                  );
+                }
+              };
+
+              return (
+                <CollapsibleListItem key={opp.id}>
+                  <SwipeActionRow
+                    className="rounded-[22px] sm:rounded-[26px]"
+                    leftAction={{
+                      label: saved ? 'Remove' : 'Save',
+                      icon: <Bookmark className={`w-4 h-4 ${saved ? '' : 'fill-current'}`} />,
+                      toneClass: saved
+                        ? 'bg-slate-700 text-white'
+                        : 'bg-indigo-600 text-white',
+                      onTrigger: handleToggleSaved,
+                    }}
+                    rightAction={
+                      trackerTab === 'tracker' && saved
+                        ? {
+                            label: 'Remove',
+                            icon: <Trash2 className="w-4 h-4" />,
+                            toneClass: 'bg-rose-600 text-white',
+                            onTrigger: handleToggleSaved,
+                          }
+                        : saved?.status !== 'applied' &&
+                            saved?.status !== 'interviewing' &&
+                            saved?.status !== 'accepted'
+                          ? {
+                              label: 'Applied',
+                              icon: <CheckCircle2 className="w-4 h-4" />,
+                              toneClass: 'bg-emerald-600 text-white',
+                              onTrigger: handleMarkApplied,
+                            }
+                          : undefined
+                    }
+                  >
+                    <div className="campus-card campus-card-interactive rounded-[22px] sm:rounded-[26px] p-4 sm:p-6 space-y-3 min-w-0 overflow-hidden">
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3 min-w-0">
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          {safeLogoUrl && (
+                            <img
+                              src={safeLogoUrl}
+                              alt={opp.organization ? `${opp.organization} logo` : opp.title}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-900/[0.07] p-1 shrink-0 mt-0.5"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 break-words leading-relaxed">
+                              <span className="capitalize font-semibold text-indigo-600 dark:text-indigo-400">
+                                {opp.category.replace('_', ' ')}
+                              </span>
+                              {opp.organization ? ` · ${opp.organization}` : ''}
+                              {opp.location ? ` · ${opp.location}` : ''}
+                              {workModeLabel &&
+                              opp.location.toLowerCase() !== workModeLabel.toLowerCase()
+                                ? ` (${workModeLabel})`
+                                : ''}
+                              {' · '}
+                              {opp.source === 'unstop' ? (
+                                <span className="text-slate-600 dark:text-slate-300 font-medium">
+                                  Source: Unstop
+                                </span>
+                              ) : (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                  Student Posted
+                                </span>
+                              )}
+                              {expired && (
+                                <span className="ml-1.5 text-rose-600 dark:text-rose-400 font-semibold">
+                                  · {opp.status === 'unavailable' ? 'Unavailable' : 'Expired'}
+                                </span>
+                              )}
+                            </p>
+                            <h3 className="font-display text-base sm:text-lg font-bold text-[#0F172A] dark:text-white mt-0.5 break-words leading-snug">
+                              {opp.title}
+                            </h3>
+                          </div>
+                        </div>
+
+                        {deadlineLabel && (
+                          <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 shrink-0">
+                            Deadline: {deadlineLabel}
                           </span>
                         )}
-                        {expired && (
-                          <span className="ml-1.5 text-rose-600 dark:text-rose-400 font-semibold">
-                            · {opp.status === 'unavailable' ? 'Unavailable' : 'Expired'}
-                          </span>
+                      </div>
+
+                      {(opp.rewardText || participationLabel || startLabel || endLabel) && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1 break-words">
+                          {opp.rewardText && (
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                              {opp.rewardText}
+                            </span>
+                          )}
+                          {participationLabel && <span>Participation: {participationLabel}</span>}
+                          {startLabel && endLabel && startLabel !== endLabel ? (
+                            <span>
+                              Dates: {startLabel} – {endLabel}
+                            </span>
+                          ) : startLabel ? (
+                            <span>Starts: {startLabel}</span>
+                          ) : null}
+                        </p>
+                      )}
+
+                      {visibleDescription && (
+                        <div className="space-y-1 min-w-0">
+                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line break-words">
+                            {visibleDescription}
+                          </p>
+                          {hasLongDesc && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedIds((prev) => ({ ...prev, [opp.id]: !prev[opp.id] }))
+                              }
+                              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                            >
+                              {isExpanded ? 'Show less' : 'Read more'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {opp.eligibility && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                          Eligibility: {opp.eligibility}
+                        </p>
+                      )}
+
+                      {opp.skills && opp.skills.length > 0 && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                          Skills: {opp.skills.slice(0, 6).join(', ')}
+                        </p>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleSaved()}
+                            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                              saved
+                                ? 'border-indigo-500/60 text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15'
+                                : 'border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5'
+                            }`}
+                          >
+                            <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-current' : ''}`} />
+                            <span>{saved ? 'Saved' : 'Save'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkApplied()}
+                            className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                              saved?.status === 'applied' ||
+                              saved?.status === 'interviewing' ||
+                              saved?.status === 'accepted'
+                                ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40'
+                                : 'border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>
+                              {saved?.status === 'applied'
+                                ? 'Applied'
+                                : saved?.status === 'interviewing'
+                                  ? 'Interviewing'
+                                  : saved?.status === 'accepted'
+                                    ? 'Accepted'
+                                    : 'Mark applied'}
+                            </span>
+                          </button>
+
+                          {saved && (
+                            <select
+                              value={saved.status}
+                              onChange={async (e) => {
+                                setActionError(null);
+                                try {
+                                  await upsertSavedOpportunity(
+                                    profile.uid,
+                                    opp.id,
+                                    e.target.value as SavedOpportunityRecord['status'],
+                                    saved.notes,
+                                  );
+                                } catch (err) {
+                                  setActionError(
+                                    err instanceof Error ? err.message : 'Unable to update status.',
+                                  );
+                                }
+                              }}
+                              aria-label="Application status"
+                              className="min-h-[44px] sm:min-h-[36px] px-2.5 py-1 text-[16px] sm:text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#0B0F1A]"
+                            >
+                              <option value="saved">Saved</option>
+                              <option value="applied">Applied</option>
+                              <option value="interviewing">Interviewing</option>
+                              <option value="accepted">Accepted</option>
+                            </select>
+                          )}
+                        </div>
+
+                        {isSafeUrl(opp.applyUrl) && (
+                          <a
+                            href={opp.applyUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+                          >
+                            <span>{opp.source === 'unstop' ? 'Apply on Unstop' : 'Apply link'}</span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
                         )}
-                      </p>
-                      <h3 className="font-display text-base sm:text-lg font-bold text-[#0F172A] dark:text-white mt-0.5 break-words leading-snug">
-                        {opp.title}
-                      </h3>
+                      </div>
                     </div>
-                  </div>
-
-                  {deadlineLabel && (
-                    <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 shrink-0">
-                      Deadline: {deadlineLabel}
-                    </span>
-                  )}
-                </div>
-
-                {(opp.rewardText || participationLabel || startLabel || endLabel) && (
-                  <p className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1 break-words">
-                    {opp.rewardText && (
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                        {opp.rewardText}
-                      </span>
-                    )}
-                    {participationLabel && <span>Participation: {participationLabel}</span>}
-                    {startLabel && endLabel && startLabel !== endLabel ? (
-                      <span>
-                        Dates: {startLabel} – {endLabel}
-                      </span>
-                    ) : startLabel ? (
-                      <span>Starts: {startLabel}</span>
-                    ) : null}
-                  </p>
-                )}
-
-                {visibleDescription && (
-                  <div className="space-y-1 min-w-0">
-                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line break-words">
-                      {visibleDescription}
-                    </p>
-                    {hasLongDesc && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedIds((prev) => ({ ...prev, [opp.id]: !prev[opp.id] }))
-                        }
-                        className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                      >
-                        {isExpanded ? 'Show less' : 'Read more'}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {opp.eligibility && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
-                    Eligibility: {opp.eligibility}
-                  </p>
-                )}
-
-                {opp.skills && opp.skills.length > 0 && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
-                    Skills: {opp.skills.slice(0, 6).join(', ')}
-                  </p>
-                )}
-
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.07]">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setActionError(null);
-                        try {
-                          if (saved) {
-                            await removeSavedOpportunity(profile.uid, opp.id);
-                          } else {
-                            await upsertSavedOpportunity(profile.uid, opp.id, 'saved');
-                          }
-                        } catch (err) {
-                          setActionError(
-                            err instanceof Error ? err.message : 'Unable to update saved status.',
-                          );
-                        }
-                      }}
-                      className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
-                        saved
-                          ? 'border-indigo-500/60 text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15'
-                          : 'border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5'
-                      }`}
-                    >
-                      <Bookmark className={`w-3.5 h-3.5 ${saved ? 'fill-current' : ''}`} />
-                      <span>{saved ? 'Saved' : 'Save'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setActionError(null);
-                        try {
-                          await upsertSavedOpportunity(profile.uid, opp.id, 'applied');
-                        } catch (err) {
-                          setActionError(
-                            err instanceof Error ? err.message : 'Unable to mark as applied.',
-                          );
-                        }
-                      }}
-                      className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
-                        saved?.status === 'applied' ||
-                        saved?.status === 'interviewing' ||
-                        saved?.status === 'accepted'
-                          ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40'
-                          : 'border-slate-900/10 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>
-                        {saved?.status === 'applied'
-                          ? 'Applied'
-                          : saved?.status === 'interviewing'
-                            ? 'Interviewing'
-                            : saved?.status === 'accepted'
-                              ? 'Accepted'
-                              : 'Mark applied'}
-                      </span>
-                    </button>
-
-                    {saved && (
-                      <select
-                        value={saved.status}
-                        onChange={async (e) => {
-                          setActionError(null);
-                          try {
-                            await upsertSavedOpportunity(
-                              profile.uid,
-                              opp.id,
-                              e.target.value as SavedOpportunityRecord['status'],
-                              saved.notes,
-                            );
-                          } catch (err) {
-                            setActionError(
-                              err instanceof Error ? err.message : 'Unable to update status.',
-                            );
-                          }
-                        }}
-                        aria-label="Application status"
-                        className="min-h-[44px] sm:min-h-[36px] px-2.5 py-1 text-[16px] sm:text-xs rounded-xl border border-slate-900/10 dark:border-white/10 bg-[#F5F7FB] dark:bg-[#0B0F1A]"
-                      >
-                        <option value="saved">Saved</option>
-                        <option value="applied">Applied</option>
-                        <option value="interviewing">Interviewing</option>
-                        <option value="accepted">Accepted</option>
-                      </select>
-                    )}
-                  </div>
-
-                  {isSafeUrl(opp.applyUrl) && (
-                    <a
-                      href={opp.applyUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full sm:w-auto min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
-                    >
-                      <span>{opp.source === 'unstop' ? 'Apply on Unstop' : 'Apply link'}</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    </a>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                  </SwipeActionRow>
+                </CollapsibleListItem>
+              );
+            })}
+          </AnimatePresence>
         </div>
       )}
 

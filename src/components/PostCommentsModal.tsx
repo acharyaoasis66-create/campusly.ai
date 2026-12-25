@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpDown, ChevronLeft, ChevronRight, Heart, Send, X } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { useMentionInput } from '../hooks/useMentionInput';
 import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
@@ -17,6 +19,7 @@ import {
 } from '../services/campuslyService';
 import type { CommentItem, Post } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { CollapsibleListItem } from './CollapsibleListItem';
 import { MentionAutocomplete } from './MentionAutocomplete';
 import { MentionText } from './MentionText';
 
@@ -40,6 +43,7 @@ export function PostCommentsModal({
   onOpenProfile,
 }: PostCommentsModalProps) {
   const { profile, privateSettings } = useAuth();
+  const { showToast } = useToast();
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [sortMode, setSortMode] = useState<SortMode>('top');
@@ -447,78 +451,93 @@ export function PostCommentsModal({
               </div>
             ) : (
               <div className="space-y-4 pb-2">
-                {topComments.map((c) => {
-                  const nested = repliesByRoot[c.id] || [];
-                  return (
-                    <div key={c.id} className="space-y-2.5">
-                      <ModalCommentRow
-                        comment={c}
-                        postId={post.id}
-                        currentUid={profile?.uid}
-                        isHighlighted={highlightedCommentId === c.id}
-                        isLiked={likedCommentIds.has(c.id)}
-                        onToggleLike={() => handleToggleCommentLike(c)}
-                        editingId={editingCommentId}
-                        editingText={editingCommentText}
-                        onStartEdit={(item) => {
-                          setEditingCommentId(item.id);
-                          setEditingCommentText(item.content);
-                        }}
-                        onChangeEditText={setEditingCommentText}
-                        onSaveEdit={async (id) => {
-                          await editComment(post.id, id, editingCommentText);
-                          setEditingCommentId(null);
-                        }}
-                        onCancelEdit={() => setEditingCommentId(null)}
-                        onReply={() => {
-                          setReplyTo(c);
-                          window.setTimeout(() => commentMention.inputRef.current?.focus(), 30);
-                        }}
-                        onOpenProfile={(uid) => {
-                          onClose();
-                          onOpenProfile(uid);
-                        }}
-                      />
+                <AnimatePresence initial={false}>
+                  {topComments.map((c) => {
+                    const nested = repliesByRoot[c.id] || [];
+                    return (
+                      <CollapsibleListItem key={c.id} className="space-y-2.5">
+                        <ModalCommentRow
+                          comment={c}
+                          postId={post.id}
+                          currentUid={profile?.uid}
+                          isHighlighted={highlightedCommentId === c.id}
+                          isLiked={likedCommentIds.has(c.id)}
+                          onToggleLike={() => handleToggleCommentLike(c)}
+                          editingId={editingCommentId}
+                          editingText={editingCommentText}
+                          onStartEdit={(item) => {
+                            setEditingCommentId(item.id);
+                            setEditingCommentText(item.content);
+                          }}
+                          onChangeEditText={setEditingCommentText}
+                          onSaveEdit={async (id) => {
+                            await editComment(post.id, id, editingCommentText);
+                            setEditingCommentId(null);
+                            showToast({ title: 'Comment updated', tone: 'success' });
+                          }}
+                          onCancelEdit={() => setEditingCommentId(null)}
+                          onDeleteComment={async (id) => {
+                            await deleteComment(post.id, id);
+                            showToast({ title: 'Comment deleted' });
+                          }}
+                          onReply={() => {
+                            setReplyTo(c);
+                            window.setTimeout(() => commentMention.inputRef.current?.focus(), 30);
+                          }}
+                          onOpenProfile={(uid) => {
+                            onClose();
+                            onOpenProfile(uid);
+                          }}
+                        />
 
-                      {nested.length > 0 && (
-                        <div className="pl-9 sm:pl-10 space-y-2.5 border-l border-slate-200 dark:border-white/10 ml-3.5">
-                          {nested.map(({ item: r, replyingToUsername }) => (
-                            <ModalCommentRow
-                              key={r.id}
-                              comment={r}
-                              replyingToUsername={replyingToUsername}
-                              postId={post.id}
-                              currentUid={profile?.uid}
-                              isHighlighted={highlightedCommentId === r.id}
-                              isLiked={likedCommentIds.has(r.id)}
-                              onToggleLike={() => handleToggleCommentLike(r)}
-                              editingId={editingCommentId}
-                              editingText={editingCommentText}
-                              onStartEdit={(item) => {
-                                setEditingCommentId(item.id);
-                                setEditingCommentText(item.content);
-                              }}
-                              onChangeEditText={setEditingCommentText}
-                              onSaveEdit={async (id) => {
-                                await editComment(post.id, id, editingCommentText);
-                                setEditingCommentId(null);
-                              }}
-                              onCancelEdit={() => setEditingCommentId(null)}
-                              onReply={() => {
-                                setReplyTo(r);
-                                window.setTimeout(() => commentMention.inputRef.current?.focus(), 30);
-                              }}
-                              onOpenProfile={(uid) => {
-                                onClose();
-                                onOpenProfile(uid);
-                              }}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                        {nested.length > 0 && (
+                          <div className="pl-9 sm:pl-10 space-y-2.5 border-l border-slate-200 dark:border-white/10 ml-3.5">
+                            <AnimatePresence initial={false}>
+                              {nested.map(({ item: r, replyingToUsername }) => (
+                                <CollapsibleListItem key={r.id}>
+                                  <ModalCommentRow
+                                    comment={r}
+                                    replyingToUsername={replyingToUsername}
+                                    postId={post.id}
+                                    currentUid={profile?.uid}
+                                    isHighlighted={highlightedCommentId === r.id}
+                                    isLiked={likedCommentIds.has(r.id)}
+                                    onToggleLike={() => handleToggleCommentLike(r)}
+                                    editingId={editingCommentId}
+                                    editingText={editingCommentText}
+                                    onStartEdit={(item) => {
+                                      setEditingCommentId(item.id);
+                                      setEditingCommentText(item.content);
+                                    }}
+                                    onChangeEditText={setEditingCommentText}
+                                    onSaveEdit={async (id) => {
+                                      await editComment(post.id, id, editingCommentText);
+                                      setEditingCommentId(null);
+                                      showToast({ title: 'Comment updated', tone: 'success' });
+                                    }}
+                                    onCancelEdit={() => setEditingCommentId(null)}
+                                    onDeleteComment={async (id) => {
+                                      await deleteComment(post.id, id);
+                                      showToast({ title: 'Comment deleted' });
+                                    }}
+                                    onReply={() => {
+                                      setReplyTo(r);
+                                      window.setTimeout(() => commentMention.inputRef.current?.focus(), 30);
+                                    }}
+                                    onOpenProfile={(uid) => {
+                                      onClose();
+                                      onOpenProfile(uid);
+                                    }}
+                                  />
+                                </CollapsibleListItem>
+                              ))}
+                            </AnimatePresence>
+                          </div>
+                        )}
+                      </CollapsibleListItem>
+                    );
+                  })}
+                </AnimatePresence>
               </div>
             )}
           </div>
@@ -612,7 +631,6 @@ export function PostCommentsModal({
 function ModalCommentRow({
   comment,
   replyingToUsername,
-  postId,
   currentUid,
   isHighlighted,
   isLiked,
@@ -623,6 +641,7 @@ function ModalCommentRow({
   onChangeEditText,
   onSaveEdit,
   onCancelEdit,
+  onDeleteComment,
   onReply,
   onOpenProfile,
 }: {
@@ -639,6 +658,7 @@ function ModalCommentRow({
   onChangeEditText: (t: string) => void;
   onSaveEdit: (id: string) => Promise<void>;
   onCancelEdit: () => void;
+  onDeleteComment: (id: string) => Promise<void>;
   onReply: () => void;
   onOpenProfile: (uid: string) => void;
 }) {
@@ -724,7 +744,7 @@ function ModalCommentRow({
               </button>
               <button
                 type="button"
-                onClick={() => deleteComment(postId, comment.id)}
+                onClick={() => void onDeleteComment(comment.id)}
                 className="min-h-[36px] sm:min-h-0 px-1.5 sm:px-0 inline-flex items-center hover:text-rose-600 cursor-pointer"
               >
                 Delete

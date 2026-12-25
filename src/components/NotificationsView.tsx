@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { AtSign, Bell, BellRing, CheckCheck, ExternalLink, Flame, Gamepad2, PackageSearch, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { AtSign, Bell, BellRing, Check, CheckCheck, EyeOff, ExternalLink, Flame, Gamepad2, PackageSearch, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { formatRelativeTime } from '../lib/constants';
 import {
   getBlockedNotificationGuidance,
@@ -22,6 +24,8 @@ import {
 } from '../services/campuslyService';
 import type { NotificationItem } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { CollapsibleListItem } from './CollapsibleListItem';
+import { SwipeActionRow } from './SwipeActionRow';
 
 interface NotificationsViewProps {
   notifications: NotificationItem[];
@@ -30,7 +34,9 @@ interface NotificationsViewProps {
 
 export function NotificationsView({ notifications, onNavigateTarget }: NotificationsViewProps) {
   const { profile } = useAuth();
+  const { showToast } = useToast();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [permission, setPermission] = useState(getBrowserNotificationPermission());
   const [pushDiag, setPushDiag] = useState<PushDiagnostics | null>(null);
   const [busyPush, setBusyPush] = useState(false);
@@ -191,9 +197,29 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
     }
   };
 
-  const unreadIds = notifications.filter((n) => !n.isRead).map((n) => n.id);
+  const activeNotifications = notifications.filter((n) => !dismissedIds.includes(n.id));
+  const unreadIds = activeNotifications.filter((n) => !n.isRead).map((n) => n.id);
   const visible =
-    filter === 'unread' ? notifications.filter((n) => !n.isRead) : notifications;
+    filter === 'unread'
+      ? activeNotifications.filter((n) => !n.isRead)
+      : activeNotifications;
+
+  const dismissNotification = (item: NotificationItem) => {
+    setDismissedIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+    if (!item.isRead) {
+      void markNotificationRead(item.id).catch(() => {});
+    }
+    showToast({
+      id: `dismiss-notif-${item.id}`,
+      title: 'Notification dismissed',
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          setDismissedIds((prev) => prev.filter((id) => id !== item.id));
+        },
+      },
+    });
+  };
 
   const isFullySynced = Boolean(
     permission === 'granted' &&
@@ -245,7 +271,14 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
           {unreadIds.length > 0 && (
             <button
               type="button"
-              onClick={() => markAllNotificationsRead(unreadIds)}
+              onClick={() => {
+                void markAllNotificationsRead(unreadIds);
+                showToast({
+                  id: 'notif-all-read',
+                  title: 'All notifications marked as read',
+                  tone: 'success',
+                });
+              }}
               className="min-h-[44px] sm:min-h-[40px] px-3.5 py-1.5 rounded-2xl border border-slate-900/[0.08] dark:border-white/[0.09] bg-white/90 dark:bg-[#101522] hover:bg-slate-50 dark:hover:bg-white/5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <CheckCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
@@ -389,74 +422,103 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
         </div>
       ) : (
         <div className="campus-card rounded-[26px] divide-y divide-slate-900/[0.05] dark:divide-white/[0.06] overflow-hidden">
-          {visible.map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              onClick={() => {
-                if (!n.isRead) void markNotificationRead(n.id);
-                onNavigateTarget(n);
-              }}
-              className={`w-full px-4 py-3.5 sm:px-5 sm:py-4 text-left flex items-start gap-3 sm:gap-3.5 transition-colors hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E] cursor-pointer ${
-                !n.isRead ? 'bg-[#1A63F5]/[0.06] dark:bg-blue-500/[0.11]' : ''
-              }`}
-            >
-              <div className="relative shrink-0">
-                <Avatar src={n.actorAvatarUrl} name={n.actorName} size="md" />
-                {n.type === 'mention' && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-br from-[#2575FC] to-[#124FD1] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
+          <AnimatePresence initial={false}>
+            {visible.map((n) => (
+              <CollapsibleListItem key={n.id}>
+                <SwipeActionRow
+                  leftAction={
+                    !n.isRead
+                      ? {
+                          label: 'Mark read',
+                          icon: <Check className="w-4 h-4" />,
+                          toneClass: 'bg-indigo-600 text-white',
+                          onTrigger: () => {
+                            void markNotificationRead(n.id);
+                            showToast({
+                              id: 'notif-mark-read',
+                              title: 'Marked as read',
+                              tone: 'success',
+                            });
+                          },
+                        }
+                      : undefined
+                  }
+                  rightAction={{
+                    label: 'Dismiss',
+                    icon: <EyeOff className="w-4 h-4" />,
+                    toneClass: 'bg-slate-800 dark:bg-slate-700 text-white',
+                    onTrigger: () => dismissNotification(n),
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!n.isRead) void markNotificationRead(n.id);
+                      onNavigateTarget(n);
+                    }}
+                    className={`w-full px-4 py-3.5 sm:px-5 sm:py-4 text-left flex items-start gap-3 sm:gap-3.5 transition-colors bg-white dark:bg-[#101522] hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E] cursor-pointer ${
+                      !n.isRead ? 'bg-[#F3F6FE] dark:bg-[#131C30]' : ''
+                    }`}
                   >
-                    <AtSign className="w-3 h-3" />
-                  </span>
-                )}
-                {n.type === 'lost_found' && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
-                  >
-                    <PackageSearch className="w-3 h-3" />
-                  </span>
-                )}
-                {n.type === 'arena' && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#FF5C35] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
-                  >
-                    {n.targetId.startsWith('hot_takes') ? (
-                      <Flame className="w-3 h-3" />
-                    ) : (
-                      <Gamepad2 className="w-3 h-3" />
+                    <div className="relative shrink-0">
+                      <Avatar src={n.actorAvatarUrl} name={n.actorName} size="md" />
+                      {n.type === 'mention' && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-br from-[#2575FC] to-[#124FD1] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
+                        >
+                          <AtSign className="w-3 h-3" />
+                        </span>
+                      )}
+                      {n.type === 'lost_found' && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
+                        >
+                          <PackageSearch className="w-3 h-3" />
+                        </span>
+                      )}
+                      {n.type === 'arena' && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#FF5C35] text-white flex items-center justify-center ring-2 ring-white dark:ring-[#101522]"
+                        >
+                          {n.targetId.startsWith('hot_takes') ? (
+                            <Flame className="w-3 h-3" />
+                          ) : (
+                            <Gamepad2 className="w-3 h-3" />
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-[#0F172A] dark:text-slate-100 truncate">
+                          {n.title}
+                        </p>
+                        <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                          {formatRelativeTime(n.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
+                        {n.body}
+                      </p>
+                      {n.type === 'arena' && n.targetId.startsWith('hot_takes') && (
+                        <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FF5C35]">
+                          <span>Vote Facts or Cap →</span>
+                        </span>
+                      )}
+                    </div>
+                    {!n.isRead && (
+                      <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5">
+                        New
+                      </span>
                     )}
-                  </span>
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-[#0F172A] dark:text-slate-100 truncate">
-                    {n.title}
-                  </p>
-                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                    {formatRelativeTime(n.createdAt)}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2 leading-relaxed">
-                  {n.body}
-                </p>
-                {n.type === 'arena' && n.targetId.startsWith('hot_takes') && (
-                  <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FF5C35]">
-                    <span>Vote Facts or Cap →</span>
-                  </span>
-                )}
-              </div>
-              {!n.isRead && (
-                <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5">
-                  New
-                </span>
-              )}
-            </button>
-          ))}
+                  </button>
+                </SwipeActionRow>
+              </CollapsibleListItem>
+            ))}
+          </AnimatePresence>
         </div>
       )}
     </div>

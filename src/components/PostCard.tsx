@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { useMentionInput } from '../hooks/useMentionInput';
 import { EMPTY_REACTIONS, formatRelativeTime, isSafeUrl, REACTIONS } from '../lib/constants';
 import { emitPipEvent } from '../lib/pipEvents';
@@ -53,6 +54,7 @@ export const PostCard = memo(function PostCard({
   highlightedCommentId = null,
 }: PostCardProps) {
   const { profile, privateSettings, bookmarkedPostIds, optimisticToggleBookmark } = useAuth();
+  const { showToast } = useToast();
   const cardRef = useRef<HTMLElement | null>(null);
   const [hasEnteredViewport, setHasEnteredViewport] = useState(isHighlighted);
   const [counts, setCounts] = useState<ReactionCounts>(post.reactionCounts || EMPTY_REACTIONS);
@@ -213,8 +215,14 @@ export const PostCard = memo(function PostCard({
       if (!wasBookmarked) {
         recordLoopAction(profile.uid, 'save');
       }
+      showToast({
+        id: `bookmark-${post.id}`,
+        title: wasBookmarked ? 'Removed from saved' : 'Saved post',
+        tone: wasBookmarked ? 'default' : 'success',
+      });
     } catch {
       optimisticToggleBookmark(post.id);
+      showToast({ title: 'Could not update saved state', tone: 'error' });
     }
   };
 
@@ -227,6 +235,7 @@ export const PostCard = memo(function PostCard({
         mentions: editPostMention.mentions,
       });
       setIsEditingPost(false);
+      showToast({ title: 'Post updated', tone: 'success' });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to save post edits.');
     }
@@ -238,6 +247,7 @@ export const PostCard = memo(function PostCard({
     try {
       await deletePost(post.id);
       onDeleted?.(post.id);
+      showToast({ title: 'Post deleted' });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to delete post.');
     }
@@ -258,6 +268,7 @@ export const PostCard = memo(function PostCard({
       await navigator.clipboard.writeText(`${shareUrl}\n${shareText}`);
       setCopiedShare(true);
       setTimeout(() => setCopiedShare(false), 1800);
+      showToast({ id: 'share-copy', title: 'Link copied to clipboard', tone: 'success' });
     } catch {
       // Ignore canceled share or clipboard failures
     }

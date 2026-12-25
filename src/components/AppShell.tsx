@@ -28,6 +28,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AudioCallProvider } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { useToast } from '../contexts/ToastContext';
 import { consumeTopBackCloseHandler, useBackButtonClose } from '../lib/backNavigation';
 import { captureInviteTokenFromUrl, getPendingInviteToken } from '../lib/groupInvites';
 import { hapticTap } from '../lib/haptics';
@@ -182,9 +183,10 @@ function isSameSnapshot(a: CampusHistorySnapshot, b: CampusHistorySnapshot): boo
 export function AppShell() {
   const { profile, updatePrivateSettings } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { showToast: pushToast } = useToast();
 
-  const handleToggleTheme = () => {
-    const next = toggleTheme();
+  const handleToggleTheme = (origin?: React.MouseEvent) => {
+    const next = toggleTheme(origin);
     updatePrivateSettings({ theme: next }).catch(() => {
       // Non-blocking persistence error; local theme is already updated
     });
@@ -214,7 +216,6 @@ export function AppShell() {
   const [quickComposeOpen, setQuickComposeOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [notifPromptOpen, setNotifPromptOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [feedSwipeOffset, setFeedSwipeOffset] = useState(0);
   const feedSwipeRef = useRef<{
     tracking: boolean;
@@ -263,12 +264,12 @@ export function AppShell() {
     activeConversationIdRef.current = activeConversationId;
   }, [route, activeConversationId]);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    window.setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 2600);
-  }, []);
+  const showToast = useCallback(
+    (msg: string) => {
+      pushToast(msg);
+    },
+    [pushToast],
+  );
 
   // Register shell-level overlays so hardware/gesture Back closes them instead of leaving the page
   useBackButtonClose(mobileMoreOpen, () => setMobileMoreOpen(false));
@@ -1275,7 +1276,7 @@ export function AppShell() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleToggleTheme}
+                  onClick={(e) => handleToggleTheme(e)}
                   aria-label="Toggle light or dark theme"
                   className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white bg-white/55 dark:bg-white/[0.08] border border-white/60 dark:border-white/[0.12] hover:scale-105 active:scale-95 transition-all cursor-pointer shadow-xs"
                 >
@@ -1974,7 +1975,7 @@ export function AppShell() {
                 <PWAInstallButton variant="rail" />
                 <button
                   type="button"
-                  onClick={handleToggleTheme}
+                  onClick={(e) => handleToggleTheme(e)}
                   className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform cursor-pointer"
                 >
                   {resolvedTheme === 'dark' ? (
@@ -2115,16 +2116,6 @@ export function AppShell() {
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-        </div>
-      )}
-
-      {/* Brief Tactile Toast Notification */}
-      {toastMessage && (
-        <div
-          role="status"
-          className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] lg:bottom-6 left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] z-50 px-4 py-2.5 rounded-2xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold shadow-xl animate-campus-fade truncate"
-        >
-          {toastMessage}
         </div>
       )}
 

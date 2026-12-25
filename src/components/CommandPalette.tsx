@@ -28,7 +28,7 @@ interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   resolvedTheme: 'light' | 'dark';
-  onToggleTheme: () => void;
+  onToggleTheme: (origin?: React.MouseEvent) => void;
   onNavigate: (route: AppRoute) => void;
   onOpenProfile: (uid: string) => void;
   onOpenCommunity: (communityId: string) => void;
@@ -40,7 +40,7 @@ interface ActionEntry {
   label: string;
   hint: string;
   Icon: React.ComponentType<{ className?: string }>;
-  run: () => void;
+  run: (e?: React.MouseEvent) => void;
 }
 
 export function CommandPalette({
@@ -99,8 +99,8 @@ export function CommandPalette({
         label: resolvedTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
         hint: 'Appearance',
         Icon: resolvedTheme === 'dark' ? Sun : Moon,
-        run: () => {
-          onToggleTheme();
+        run: (e?: React.MouseEvent) => {
+          onToggleTheme(e);
           onClose();
         },
       },
@@ -360,7 +360,7 @@ export function CommandPalette({
                       key={item.id}
                       type="button"
                       onMouseEnter={() => setSelectedIndex(idx)}
-                      onClick={item.run}
+                      onClick={(e) => item.run(e)}
                       className={`w-full min-h-[46px] px-3 py-2 rounded-2xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#EEF2FF] dark:bg-[#1A2542] text-[#121417] dark:text-white'
