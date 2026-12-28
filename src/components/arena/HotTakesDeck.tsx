@@ -66,8 +66,10 @@ export function HotTakesDeck({
   // Pointer drag physics state
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const dragXRef = useRef(0);
   const dragStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const advanceTimerRef = useRef<number | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
 
   // Drop-a-take drawer state
   const [composerOpen, setComposerOpen] = useState(false);
@@ -98,6 +100,9 @@ export function HotTakesDeck({
     return () => {
       if (advanceTimerRef.current !== null) {
         window.clearTimeout(advanceTimerRef.current);
+      }
+      if (shareTimerRef.current !== null) {
+        window.clearTimeout(shareTimerRef.current);
       }
     };
   }, []);
@@ -163,7 +168,8 @@ export function HotTakesDeck({
         playArenaPop(choice);
       }
 
-      setDragX(choice === 'agree' ? 140 : -140);
+      dragXRef.current = choice === 'agree' ? 140 : -140;
+      setDragX(dragXRef.current);
       setDragging(false);
       setRevealedResult({
         take: activeTake,
@@ -219,6 +225,7 @@ export function HotTakesDeck({
       }
       advanceTimerRef.current = window.setTimeout(() => {
         setRevealedResult(null);
+        dragXRef.current = 0;
         setDragX(0);
         setCursor((c) => c + 1);
       }, 1550);
@@ -235,9 +242,14 @@ export function HotTakesDeck({
     ],
   );
 
-  // Keyboard support: Left Arrow = Cap, Right Arrow = Facts
+  // Keyboard support: Escape closes composer; Left Arrow = Cap, Right Arrow = Facts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && composerOpen) {
+        e.preventDefault();
+        setComposerOpen(false);
+        return;
+      }
       if (composerOpen) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -255,7 +267,11 @@ export function HotTakesDeck({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (revealedResult || composerOpen) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if ((e.target as HTMLElement).closest('button, a, input, textarea, label')) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+    dragXRef.current = 0;
     dragStartRef.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
     setDragging(true);
   };
@@ -263,18 +279,21 @@ export function HotTakesDeck({
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging || !dragStartRef.current) return;
     const dx = e.clientX - dragStartRef.current.x;
+    dragXRef.current = dx;
     setDragX(dx);
   };
 
   const handlePointerEnd = () => {
     if (!dragging) return;
+    const finalDx = dragXRef.current;
     setDragging(false);
     dragStartRef.current = null;
-    if (dragX > 76) {
+    if (finalDx > 76) {
       void commitVote('agree');
-    } else if (dragX < -76) {
+    } else if (finalDx < -76) {
       void commitVote('cap');
     } else {
+      dragXRef.current = 0;
       setDragX(0);
     }
   };
@@ -341,10 +360,12 @@ export function HotTakesDeck({
         content: `Hit a ${stats.bestMindReaderStreak}x Mind-Reader streak in Campus Arena Hot Takes (${stats.takesVoted} campus takes rated)! Think you read the quad better?`,
       });
       setShareStatus('Shared to Feed');
-      window.setTimeout(() => setShareStatus(null), 2600);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareStatus(null), 2600);
     } catch {
       setShareStatus('Could not post right now');
-      window.setTimeout(() => setShareStatus(null), 2600);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareStatus(null), 2600);
     }
   };
 

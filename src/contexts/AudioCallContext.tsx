@@ -408,6 +408,11 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   const isRemoteScreenSharingRef = useRef(false);
   const facingModeRef = useRef<CameraFacingMode>('user');
   const isSwitchingCameraRef = useRef(false);
+  const startingCallRef = useRef(false);
+  const acceptingCallRef = useRef(false);
+  const endingCallRef = useRef(false);
+  const isTogglingCameraRef = useRef(false);
+  const isUpgradingVideoRef = useRef(false);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const updateActiveCall = useCallback((next: ActiveCallView | null) => {
@@ -599,6 +604,8 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
         const ctx = canvas.getContext('2d');
         if (!ctx) {
+          srcVideo.pause();
+          srcVideo.srcObject = null;
           await replaceLocalVideoTrack(rawTrack);
           return;
         }
@@ -817,6 +824,11 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     offerSentRef.current = false;
     iceRestartAttemptedRef.current = false;
     isSwitchingCameraRef.current = false;
+    startingCallRef.current = false;
+    acceptingCallRef.current = false;
+    endingCallRef.current = false;
+    isTogglingCameraRef.current = false;
+    isUpgradingVideoRef.current = false;
 
     if (wakeLockRef.current) {
       try {
@@ -1572,7 +1584,8 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
             ...prev.slice(-14),
             { id: burstId, emoji, senderId, senderName, isSelf: false, xPercent },
           ]);
-          const tid = window.setTimeout(() => {
+          const tid: number = window.setTimeout(() => {
+            reactionTimeoutsRef.current = reactionTimeoutsRef.current.filter((id) => id !== tid);
             setCallReactions((prev) => prev.filter((item) => item.id !== burstId));
           }, 2600);
           reactionTimeoutsRef.current.push(tid);
@@ -1644,6 +1657,8 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         cleanupCallResources();
       }
 
+      if (startingCallRef.current) return;
+
       if (activeCallRef.current) {
         showNotice({
           kind: 'info',
@@ -1653,18 +1668,32 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      startingCallRef.current = true;
       dismissNotice();
 
-      // 1. Request media first so permission errors are caught before ringing the peer
-      let stream: MediaStream;
       try {
-        stream = await acquireUserMedia(callType === 'video', 'user');
-      } catch (err) {
-        showNotice(describeMediaError(err, callType === 'video'));
-        return;
-      }
+        // 1. Request media first so permission errors are caught before ringing the peer
+        let stream: MediaStream;
+        try {
+          stream = await acquireUserMedia(callType === 'video', 'user');
+        } catch (err) {
+          showNotice(describeMediaError(err, callType === 'video'));
+          return;
+        }
 
-      localStreamRef.current = stream;
+        // Guard in case an incoming call arrived or another call started while awaiting media
+        if (activeCallRef.current) {
+          for (const track of stream.getTracks()) {
+            try {
+              track.stop();
+            } catch {
+              // ignore
+            }
+          }
+          return;
+        }
+
+        localStreamRef.current = stream;
       rawVideoTrackRef.current = stream.getVideoTracks()[0] ?? null;
       setLocalStream(stream);
       setLocalMediaVersion((v) => v + 1);
@@ -1820,13 +1849,16 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
             });
           }
         }, RING_TIMEOUT_MS);
-      } catch (err) {
-        cleanupCallResources();
-        showNotice({
-          kind: 'error',
-          title: 'Unable to start call',
-          detail: err instanceof Error ? err.message : 'Unexpected calling error.',
-        });
+        } catch (err) {
+          cleanupCallResources();
+          showNotice({
+            kind: 'error',
+            title: 'Unable to start call',
+            detail: err instanceof Error ? err.message : 'Unexpected calling error.',
+          });
+        }
+      } finally {
+        startingCallRef.current = false;
       }
     },
     [
@@ -1849,26 +1881,29 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     async (acceptMode?: CallType) => {
       const current = activeCallRef.current;
       if (!current || current.phase !== 'incoming' || !profile) return;
+      if (acceptingCallRef.current) return;
+      acceptingCallRef.current = true;
 
-      const desiredMode: CallType =
-        current.callType === 'video' ? (acceptMode ?? 'video') : 'audio';
+      try {
+        const desiredMode: CallType =
+          current.callType === 'video' ? (acceptMode ?? 'video') : 'audio';
 
-      if (!isSupported) {
-        await respondCallRpc(current.callId, 'decline', 'unsupported_browser');
-        cleanupCallResources();
-        showNotice({
-          kind: 'error',
-          title: `${desiredMode === 'video' ? 'Video' : 'Audio'} calling unavailable in this browser`,
-          detail: 'Switch to Chrome, Safari, Firefox, or Edge over HTTPS to answer calls.',
-        });
-        return;
-      }
+        if (!isSupported) {
+          await respondCallRpc(current.callId, 'decline', 'unsupported_browser');
+          cleanupCallResources();
+          showNotice({
+            kind: 'error',
+            title: `${desiredMode === 'video' ? 'Video' : 'Audio'} calling unavailable in this browser`,
+            detail: 'Switch to Chrome, Safari, Firefox, or Edge over HTTPS to answer calls.',
+          });
+          return;
+        }
 
-      stopTones();
-      if (ringTimerRef.current) {
-        window.clearTimeout(ringTimerRef.current);
-        ringTimerRef.current = null;
-      }
+        stopTones();
+        if (ringTimerRef.current) {
+          window.clearTimeout(ringTimerRef.current);
+          ringTimerRef.current = null;
+        }
 
       let stream: MediaStream;
       try {
@@ -1947,13 +1982,16 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
             handleIceFailure(current.callId, current.peerName, 'ice_connect_timeout');
           }
         }, CONNECT_TIMEOUT_MS);
-      } catch (err) {
-        cleanupCallResources();
-        showNotice({
-          kind: 'error',
-          title: 'Unable to answer call',
-          detail: err instanceof Error ? err.message : 'Connection failed.',
-        });
+        } catch (err) {
+          cleanupCallResources();
+          showNotice({
+            kind: 'error',
+            title: 'Unable to answer call',
+            detail: err instanceof Error ? err.message : 'Connection failed.',
+          });
+        }
+      } finally {
+        acceptingCallRef.current = false;
       }
     },
     [
@@ -1989,30 +2027,35 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
 
   const endActiveCall = useCallback(async () => {
     const current = activeCallRef.current;
-    if (!current) return;
-    const wasConnected = current.phase === 'connected' || current.phase === 'reconnecting';
-    const durSecs =
-      wasConnected && connectedAtMsRef.current
-        ? Math.max(1, Math.round((Date.now() - connectedAtMsRef.current) / 1000))
-        : 0;
-    if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
-      await sendSignal(current.callId, current.peerId, 'hangup', { reason: 'user_hangup' });
-      await respondCallRpc(current.callId, 'end', 'user_hangup');
-    }
-    if (profile && current.callId !== 'pending') {
-      const label = current.mode === 'video' || current.callType === 'video' ? 'Video chat' : 'Audio call';
-      const summary = wasConnected
-        ? `${label} · ${formatCallDurationCompact(durSecs)}`
-        : current.direction === 'outgoing'
-          ? `Missed ${label.toLowerCase()}`
-          : `${label} ended`;
-      void syncConversationCallPreview(current.conversationId, profile.uid, summary);
-    }
-    emitCallSessionUpdated(current.conversationId);
-    if (wasConnected) {
-      transitionToEnded('Call ended.');
-    } else {
-      cleanupCallResources();
+    if (!current || endingCallRef.current) return;
+    endingCallRef.current = true;
+    try {
+      const wasConnected = current.phase === 'connected' || current.phase === 'reconnecting';
+      const durSecs =
+        wasConnected && connectedAtMsRef.current
+          ? Math.max(1, Math.round((Date.now() - connectedAtMsRef.current) / 1000))
+          : 0;
+      if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
+        await sendSignal(current.callId, current.peerId, 'hangup', { reason: 'user_hangup' });
+        await respondCallRpc(current.callId, 'end', 'user_hangup');
+      }
+      if (profile && current.callId !== 'pending') {
+        const label = current.mode === 'video' || current.callType === 'video' ? 'Video chat' : 'Audio call';
+        const summary = wasConnected
+          ? `${label} · ${formatCallDurationCompact(durSecs)}`
+          : current.direction === 'outgoing'
+            ? `Missed ${label.toLowerCase()}`
+            : `${label} ended`;
+        void syncConversationCallPreview(current.conversationId, profile.uid, summary);
+      }
+      emitCallSessionUpdated(current.conversationId);
+      if (wasConnected) {
+        transitionToEnded('Call ended.');
+      } else {
+        cleanupCallResources();
+      }
+    } finally {
+      endingCallRef.current = false;
     }
   }, [cleanupCallResources, emitCallSessionUpdated, profile, respondCallRpc, sendSignal, transitionToEnded]);
 
@@ -2095,73 +2138,79 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Turning camera back ON
-    let freshVideoStream: MediaStream;
+    if (isTogglingCameraRef.current) return;
+    isTogglingCameraRef.current = true;
     try {
-      freshVideoStream = await navigator.mediaDevices.getUserMedia({
-        video: buildVideoConstraints(facingModeRef.current, false),
-        audio: false,
-      });
-    } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
-        try {
-          freshVideoStream = await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: false,
-          });
-        } catch (fallbackErr) {
-          showNotice(describeMediaError(fallbackErr, true));
+      let freshVideoStream: MediaStream;
+      try {
+        freshVideoStream = await navigator.mediaDevices.getUserMedia({
+          video: buildVideoConstraints(facingModeRef.current, false),
+          audio: false,
+        });
+      } catch (err) {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
+          try {
+            freshVideoStream = await navigator.mediaDevices.getUserMedia({
+              video: true,
+              audio: false,
+            });
+          } catch (fallbackErr) {
+            showNotice(describeMediaError(fallbackErr, true));
+            return;
+          }
+        } else {
+          showNotice(describeMediaError(err, true));
           return;
         }
-      } else {
-        showNotice(describeMediaError(err, true));
+      }
+
+      const newTrack = freshVideoStream.getVideoTracks()[0];
+      if (!newTrack) return;
+
+      // Ensure call didn't end or switch to audio-only while awaiting getUserMedia
+      if (
+        !activeCallRef.current ||
+        activeCallRef.current.callId !== current.callId ||
+        activeCallRef.current.mode !== 'video' ||
+        !localStreamRef.current
+      ) {
+        newTrack.stop();
         return;
       }
-    }
 
-    const newTrack = freshVideoStream.getVideoTracks()[0];
-    if (!newTrack) return;
+      rawVideoTrackRef.current = newTrack;
+      localStreamRef.current.addTrack(newTrack);
 
-    // Ensure call didn't end or switch to audio-only while awaiting getUserMedia
-    if (
-      !activeCallRef.current ||
-      activeCallRef.current.callId !== current.callId ||
-      activeCallRef.current.mode !== 'video' ||
-      !localStreamRef.current
-    ) {
-      newTrack.stop();
-      return;
-    }
-
-    rawVideoTrackRef.current = newTrack;
-    localStreamRef.current.addTrack(newTrack);
-
-    const sender = videoSenderRef.current;
-    if (sender) {
-      try {
-        await sender.replaceTrack(newTrack);
-      } catch (err) {
-        console.warn('replaceTrack(newTrack) error:', err);
+      const sender = videoSenderRef.current;
+      if (sender) {
+        try {
+          await sender.replaceTrack(newTrack);
+        } catch (err) {
+          console.warn('replaceTrack(newTrack) error:', err);
+        }
+      } else if (pcRef.current) {
+        videoSenderRef.current = pcRef.current.addTrack(newTrack, localStreamRef.current);
       }
-    } else if (pcRef.current) {
-      videoSenderRef.current = pcRef.current.addTrack(newTrack, localStreamRef.current);
-    }
 
-    isCameraOffRef.current = false;
-    setIsCameraOff(false);
-    setLocalMediaVersion((v) => v + 1);
-    void refreshCameraCapabilities();
+      isCameraOffRef.current = false;
+      setIsCameraOff(false);
+      setLocalMediaVersion((v) => v + 1);
+      void refreshCameraCapabilities();
 
-    if (activeCameraFilterRef.current !== 'none') {
-      await applyCameraFilterToTrack(activeCameraFilterRef.current, newTrack);
-    }
+      if (activeCameraFilterRef.current !== 'none') {
+        await applyCameraFilterToTrack(activeCameraFilterRef.current, newTrack);
+      }
 
-    if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
-      void sendSignal(current.callId, current.peerId, 'media_state', {
-        cameraOff: false,
-        audioOnly: false,
-        muted: isMutedRef.current,
-      });
+      if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
+        void sendSignal(current.callId, current.peerId, 'media_state', {
+          cameraOff: false,
+          audioOnly: false,
+          muted: isMutedRef.current,
+        });
+      }
+    } finally {
+      isTogglingCameraRef.current = false;
     }
   }, [applyCameraFilterToTrack, refreshCameraCapabilities, sendSignal, showNotice, stopFilterPipeline]);
 
@@ -2306,7 +2355,8 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         },
       ]);
 
-      const tid = window.setTimeout(() => {
+      const tid: number = window.setTimeout(() => {
+        reactionTimeoutsRef.current = reactionTimeoutsRef.current.filter((id) => id !== tid);
         setCallReactions((prev) => prev.filter((item) => item.id !== burstId));
       }, 2600);
       reactionTimeoutsRef.current.push(tid);
@@ -2334,109 +2384,120 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
     const pc = pcRef.current;
     if (!current || !stream || !pc || current.mode === 'video') return false;
     if (current.phase !== 'connected' && current.phase !== 'connecting') return false;
+    if (isUpgradingVideoRef.current) return false;
+    isUpgradingVideoRef.current = true;
 
-    let videoStream: MediaStream;
     try {
-      videoStream = await navigator.mediaDevices.getUserMedia({
-        video: buildVideoConstraints(facingModeRef.current, false),
-        audio: false,
-      });
-    } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
-        try {
-          videoStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        } catch (fallbackErr) {
-          showNotice(describeMediaError(fallbackErr, true));
-          return false;
-        }
-      } else {
-        showNotice(describeMediaError(err, true));
-        return false;
-      }
-    }
-
-    const newTrack = videoStream.getVideoTracks()[0];
-    if (!newTrack) return false;
-
-    if (!activeCallRef.current || activeCallRef.current.callId !== current.callId || !localStreamRef.current) {
-      newTrack.stop();
-      return false;
-    }
-
-    rawVideoTrackRef.current = newTrack;
-    localStreamRef.current.addTrack(newTrack);
-
-    let needsRenegotiation = false;
-    const existingSender =
-      videoSenderRef.current ??
-      pc.getSenders().find((s) => s !== screenSenderRef.current && s.track?.kind === 'video') ??
-      null;
-    const existingVideoTx = pc
-      .getTransceivers()
-      .find(
-        (tx) =>
-          tx !== screenTransceiverRef.current &&
-          (tx.sender === existingSender ||
-            tx.receiver?.track?.kind === 'video' ||
-            tx.sender?.track?.kind === 'video'),
-      );
-
-    if (existingVideoTx) {
-      videoSenderRef.current = existingVideoTx.sender;
-      if (existingVideoTx.direction !== 'sendrecv') {
-        existingVideoTx.direction = 'sendrecv';
-        needsRenegotiation = true;
-      }
-      await existingVideoTx.sender.replaceTrack(newTrack);
-    } else if (existingSender) {
-      videoSenderRef.current = existingSender;
-      await existingSender.replaceTrack(newTrack);
-    } else {
-      videoSenderRef.current = pc.addTrack(newTrack, localStreamRef.current);
-      needsRenegotiation = true;
-    }
-
-    isCameraOffRef.current = false;
-    setIsCameraOff(false);
-    setLocalMediaVersion((v) => v + 1);
-    updateActiveCall({
-      ...current,
-      callType: 'video',
-      mode: 'video',
-    });
-    void refreshCameraCapabilities();
-
-    if (activeCameraFilterRef.current !== 'none') {
-      await applyCameraFilterToTrack(activeCameraFilterRef.current, newTrack);
-    }
-
-    if (needsRenegotiation && pc.signalingState === 'stable') {
+      let videoStream: MediaStream;
       try {
-        const offer = await pc.createOffer({
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: true,
-        });
-        await pc.setLocalDescription(offer);
-        await sendSignal(current.callId, current.peerId, 'offer', {
-          sdp: { type: offer.type, sdp: offer.sdp },
-          renegotiation: true,
-          videoUpgrade: true,
+        videoStream = await navigator.mediaDevices.getUserMedia({
+          video: buildVideoConstraints(facingModeRef.current, false),
+          audio: false,
         });
       } catch (err) {
-        console.warn('Video upgrade renegotiation error:', err);
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
+          try {
+            videoStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          } catch (fallbackErr) {
+            showNotice(describeMediaError(fallbackErr, true));
+            return false;
+          }
+        } else {
+          showNotice(describeMediaError(err, true));
+          return false;
+        }
       }
-    }
 
-    if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
-      void sendSignal(current.callId, current.peerId, 'media_state', {
-        audioOnly: false,
-        cameraOff: false,
-        muted: isMutedRef.current,
+      const newTrack = videoStream.getVideoTracks()[0];
+      if (!newTrack) return false;
+
+      if (
+        !activeCallRef.current ||
+        activeCallRef.current.callId !== current.callId ||
+        activeCallRef.current.mode === 'video' ||
+        !localStreamRef.current
+      ) {
+        newTrack.stop();
+        return false;
+      }
+
+      rawVideoTrackRef.current = newTrack;
+      localStreamRef.current.addTrack(newTrack);
+
+      let needsRenegotiation = false;
+      const existingSender =
+        videoSenderRef.current ??
+        pc.getSenders().find((s) => s !== screenSenderRef.current && s.track?.kind === 'video') ??
+        null;
+      const existingVideoTx = pc
+        .getTransceivers()
+        .find(
+          (tx) =>
+            tx !== screenTransceiverRef.current &&
+            (tx.sender === existingSender ||
+              tx.receiver?.track?.kind === 'video' ||
+              tx.sender?.track?.kind === 'video'),
+        );
+
+      if (existingVideoTx) {
+        videoSenderRef.current = existingVideoTx.sender;
+        if (existingVideoTx.direction !== 'sendrecv') {
+          existingVideoTx.direction = 'sendrecv';
+          needsRenegotiation = true;
+        }
+        await existingVideoTx.sender.replaceTrack(newTrack);
+      } else if (existingSender) {
+        videoSenderRef.current = existingSender;
+        await existingSender.replaceTrack(newTrack);
+      } else {
+        videoSenderRef.current = pc.addTrack(newTrack, localStreamRef.current);
+        needsRenegotiation = true;
+      }
+
+      isCameraOffRef.current = false;
+      setIsCameraOff(false);
+      setLocalMediaVersion((v) => v + 1);
+      updateActiveCall({
+        ...current,
+        callType: 'video',
+        mode: 'video',
       });
-    }
+      void refreshCameraCapabilities();
 
-    return true;
+      if (activeCameraFilterRef.current !== 'none') {
+        await applyCameraFilterToTrack(activeCameraFilterRef.current, newTrack);
+      }
+
+      if (needsRenegotiation && pc.signalingState === 'stable') {
+        try {
+          const offer = await pc.createOffer({
+            offerToReceiveAudio: true,
+            offerToReceiveVideo: true,
+          });
+          await pc.setLocalDescription(offer);
+          await sendSignal(current.callId, current.peerId, 'offer', {
+            sdp: { type: offer.type, sdp: offer.sdp },
+            renegotiation: true,
+            videoUpgrade: true,
+          });
+        } catch (err) {
+          console.warn('Video upgrade renegotiation error:', err);
+        }
+      }
+
+      if (current.callId !== 'pending' && isLiveCallPhase(current.phase)) {
+        void sendSignal(current.callId, current.peerId, 'media_state', {
+          audioOnly: false,
+          cameraOff: false,
+          muted: isMutedRef.current,
+        });
+      }
+
+      return true;
+    } finally {
+      isUpgradingVideoRef.current = false;
+    }
   }, [applyCameraFilterToTrack, refreshCameraCapabilities, sendSignal, showNotice, updateActiveCall]);
 
   const stopScreenShare = useCallback(async () => {
@@ -2908,6 +2969,9 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
         )
         .subscribe();
 
+      for (const ch of activeChannelsRef.current) {
+        void supabase.removeChannel(ch);
+      }
       activeChannelsRef.current = [preAnswerChannel];
 
       // Local safety timeout matching expires_at
@@ -3322,6 +3386,10 @@ export function AudioCallProvider({ children }: { children: React.ReactNode }) {
   cleanupOnUnmountRef.current = cleanupCallResources;
   useEffect(() => {
     return () => {
+      if (noticeTimerRef.current) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
       cleanupOnUnmountRef.current();
     };
   }, []);

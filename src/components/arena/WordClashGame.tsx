@@ -109,8 +109,20 @@ export function WordClashGame({
   const quickUnsubRef = useRef<(() => void) | null>(null);
   const tickRef = useRef<number | null>(null);
   const botRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const submittedRef = useRef(false);
   const consumedNonceRef = useRef<number | null>(null);
+
+  const scoreRef = useRef(score);
+  scoreRef.current = score;
+  const chainCountRef = useRef(chainCount);
+  chainCountRef.current = chainCount;
+  const myLivesRef = useRef(myLives);
+  myLivesRef.current = myLives;
+  const isMyTurnRef = useRef(isMyTurn);
+  isMyTurnRef.current = isMyTurn;
+  const vsBotRef = useRef(vsBot);
+  vsBotRef.current = vsBot;
 
   const currentTurnCap = getTurnDurationSeconds(usedWords.length);
 
@@ -122,6 +134,10 @@ export function WordClashGame({
     if (botRef.current !== null) {
       window.clearTimeout(botRef.current);
       botRef.current = null;
+    }
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
     }
   }, []);
 
@@ -168,36 +184,11 @@ export function WordClashGame({
     [clearTimers, onRunSubmitted, onStatsUpdated, uid],
   );
 
-  // Turn countdown timer
+  // Turn countdown timer (pure decrement avoids interval recreation on score/turn updates)
   useEffect(() => {
     if (mode !== 'playing') return undefined;
     tickRef.current = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          const nextCap = getTurnDurationSeconds(usedWordsCountRef.current);
-          if (isMyTurn) {
-            playWrongBuzz();
-            const nextLives = myLives - 1;
-            setMyLives(nextLives);
-            setWordInput('');
-            setFeedback('Time expired! Lost 1 heart.');
-            if (!vsBot && channelRef.current) {
-              void channelRef.current.send({
-                type: 'broadcast',
-                event: 'turn_timeout',
-                payload: { uid, nextLives },
-              });
-            }
-            if (nextLives <= 0) {
-              finishMatch(false, score, chainCount);
-            } else {
-              setIsMyTurn(false);
-            }
-          }
-          return nextCap;
-        }
-        return prev - 1;
-      });
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => {
       if (tickRef.current !== null) {
@@ -205,7 +196,33 @@ export function WordClashGame({
         tickRef.current = null;
       }
     };
-  }, [chainCount, finishMatch, isMyTurn, mode, myLives, score, uid, vsBot]);
+  }, [mode]);
+
+  // Handle turn timeout cleanly outside state updater
+  useEffect(() => {
+    if (mode !== 'playing' || timeLeft > 0) return;
+    const nextCap = getTurnDurationSeconds(usedWordsCountRef.current);
+    if (isMyTurnRef.current) {
+      playWrongBuzz();
+      const nextLives = myLivesRef.current - 1;
+      setMyLives(nextLives);
+      setWordInput('');
+      setFeedback('Time expired! Lost 1 heart.');
+      if (!vsBotRef.current && channelRef.current) {
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'turn_timeout',
+          payload: { uid, nextLives },
+        });
+      }
+      if (nextLives <= 0) {
+        finishMatch(false, scoreRef.current, chainCountRef.current);
+        return;
+      }
+      setIsMyTurn(false);
+    }
+    setTimeLeft(nextCap);
+  }, [finishMatch, mode, timeLeft, uid]);
 
   // Smart Vocabulary Bot response — scales speed to always fit escalating fuse
   useEffect(() => {
@@ -224,7 +241,7 @@ export function WordClashGame({
         setOppLives(nextOpp);
         setFeedback(`${opponentName} got stumped! -1 heart.`);
         if (nextOpp <= 0) {
-          finishMatch(true, score + 60, chainCount);
+          finishMatch(true, scoreRef.current + 60, chainCountRef.current);
           return;
         }
         setIsMyTurn(true);
@@ -247,7 +264,7 @@ export function WordClashGame({
         botRef.current = null;
       }
     };
-  }, [chainCount, currentWord, finishMatch, isMyTurn, mode, oppLives, opponentName, score, usedWords, vsBot]);
+  }, [currentWord, finishMatch, isMyTurn, mode, oppLives, opponentName, usedWords, vsBot]);
 
   const startBotGame = () => {
     leaveAll();
@@ -332,7 +349,7 @@ export function WordClashGame({
             setOppLives(p.nextLives);
             setFeedback('Opponent ran out of time! -1 heart.');
             if (p.nextLives <= 0) {
-              finishMatch(true, score + 60, chainCount);
+              finishMatch(true, scoreRef.current + 60, chainCountRef.current);
             } else {
               setIsMyTurn(true);
               setTimeLeft(getTurnDurationSeconds(usedWordsCountRef.current));
@@ -345,7 +362,7 @@ export function WordClashGame({
           }
         });
     },
-    [chainCount, finishMatch, leaveAll, myName, score, uid],
+    [finishMatch, leaveAll, myName, uid],
   );
 
   // Auto-join from friend invite DM / notification
@@ -588,7 +605,8 @@ export function WordClashGame({
                       try {
                         await navigator.clipboard.writeText(roomCode);
                         setCopiedCode(true);
-                        window.setTimeout(() => setCopiedCode(false), 1600);
+                        if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+                        copiedTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1600);
                       } catch {}
                     }}
                     className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"

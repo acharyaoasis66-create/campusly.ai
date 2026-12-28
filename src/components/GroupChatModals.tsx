@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Camera,
@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { isSafeUrl } from '../lib/constants';
 import {
   createGroupConversation,
@@ -135,6 +136,17 @@ export function CreateGroupModal({
         (u.college || '').toLowerCase().includes(q),
     );
   }, [directory, filter]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !creating && !uploadingPhoto) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, creating, uploadingPhoto, onClose]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -403,6 +415,32 @@ export function GroupInfoModal({
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+
+  useBackButtonClose(inviteOpen, () => setInviteOpen(false));
+
+  useEffect(() => {
+    if (!open) {
+      setInviteOpen(false);
+      return;
+    }
+    setEditingName(false);
+    setDraftName(conversation.groupName || 'Group Chat');
+    setAddingOpen(false);
+    setAddFilter('');
+    setError(null);
+    setInviteOpen(false);
+  }, [open, conversation.id, conversation.groupName]);
+
+  useEffect(() => {
+    if (!open || inviteOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving && !leaving) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, inviteOpen, saving, leaving, onClose]);
 
   if (!open || typeof document === 'undefined') return null;
 

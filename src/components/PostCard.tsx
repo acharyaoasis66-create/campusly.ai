@@ -75,12 +75,47 @@ export const PostCard = memo(function PostCard({
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('Spam or misleading');
   const [reportDone, setReportDone] = useState(false);
+  const [submittingReport, setSubmittingReport] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
   const [heartBurstIdx, setHeartBurstIdx] = useState<number | null>(null);
   const [reactPopTick, setReactPopTick] = useState(0);
   const lastImageTapRef = useRef<{ idx: number; time: number }>({ idx: -1, time: 0 });
   const longPressTimerRef = useRef<number | null>(null);
+  const tapTimerRef = useRef<number | null>(null);
+  const burstTimerRef = useRef<number | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (tapTimerRef.current !== null) window.clearTimeout(tapTimerRef.current);
+      if (burstTimerRef.current !== null) window.clearTimeout(burstTimerRef.current);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen && !pickerOpen) return undefined;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!cardRef.current?.contains(e.target as Node)) {
+        setMenuOpen(false);
+        setPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setPickerOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen, pickerOpen]);
 
   const editPostMention = useMentionInput({
     value: editContent,
@@ -267,7 +302,8 @@ export const PostCard = memo(function PostCard({
       }
       await navigator.clipboard.writeText(`${shareUrl}\n${shareText}`);
       setCopiedShare(true);
-      setTimeout(() => setCopiedShare(false), 1800);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setCopiedShare(false), 1800);
       showToast({ id: 'share-copy', title: 'Link copied to clipboard', tone: 'success' });
     } catch {
       // Ignore canceled share or clipboard failures
@@ -284,15 +320,21 @@ export const PostCard = memo(function PostCard({
     if (lastImageTapRef.current.idx === idx && now - lastImageTapRef.current.time < 300) {
       // Double-tap to love photo!
       lastImageTapRef.current = { idx: -1, time: 0 };
+      if (tapTimerRef.current !== null) {
+        window.clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
       setHeartBurstIdx(idx);
-      window.setTimeout(() => setHeartBurstIdx(null), 750);
+      if (burstTimerRef.current !== null) window.clearTimeout(burstTimerRef.current);
+      burstTimerRef.current = window.setTimeout(() => setHeartBurstIdx(null), 750);
       if (userReaction !== 'love') {
         void handleReact('love');
       }
       return;
     }
     lastImageTapRef.current = { idx, time: now };
-    window.setTimeout(() => {
+    if (tapTimerRef.current !== null) window.clearTimeout(tapTimerRef.current);
+    tapTimerRef.current = window.setTimeout(() => {
       if (lastImageTapRef.current.idx === idx && lastImageTapRef.current.time === now) {
         setLightboxIndex(idx);
       }
@@ -635,18 +677,25 @@ export const PostCard = memo(function PostCard({
             type="button"
             onClick={() => handleReact(userReaction || 'like')}
             onTouchStart={() => {
+              if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
               longPressTimerRef.current = window.setTimeout(() => {
                 setPickerOpen(true);
               }, 320);
             }}
+            onTouchMove={() => {
+              if (longPressTimerRef.current !== null) {
+                window.clearTimeout(longPressTimerRef.current);
+                longPressTimerRef.current = null;
+              }
+            }}
             onTouchEnd={() => {
-              if (longPressTimerRef.current) {
+              if (longPressTimerRef.current !== null) {
                 window.clearTimeout(longPressTimerRef.current);
                 longPressTimerRef.current = null;
               }
             }}
             onTouchCancel={() => {
-              if (longPressTimerRef.current) {
+              if (longPressTimerRef.current !== null) {
                 window.clearTimeout(longPressTimerRef.current);
                 longPressTimerRef.current = null;
               }
@@ -785,19 +834,28 @@ export const PostCard = memo(function PostCard({
                 </button>
                 <button
                   type="button"
+                  disabled={submittingReport}
                   onClick={async () => {
-                    if (!profile) return;
-                    await submitReport({
-                      reporterId: profile.uid,
-                      targetType: 'post',
-                      targetId: post.id,
-                      reason: reportReason,
-                    });
-                    setReportDone(true);
+                    if (!profile || submittingReport) return;
+                    setSubmittingReport(true);
+                    setActionError(null);
+                    try {
+                      await submitReport({
+                        reporterId: profile.uid,
+                        targetType: 'post',
+                        targetId: post.id,
+                        reason: reportReason,
+                      });
+                      setReportDone(true);
+                    } catch (err) {
+                      setActionError(err instanceof Error ? err.message : 'Unable to submit report.');
+                    } finally {
+                      setSubmittingReport(false);
+                    }
                   }}
-                  className="min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-rose-600 text-white cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-rose-600 text-white disabled:opacity-50 cursor-pointer"
                 >
-                  Submit report
+                  {submittingReport ? 'Submitting...' : 'Submit report'}
                 </button>
               </div>
             </>

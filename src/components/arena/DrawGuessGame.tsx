@@ -335,6 +335,7 @@ export function DrawGuessGame({
   const aiDrawTimerRef = useRef<number | null>(null);
   const aiGuessTimerRef = useRef<number | null>(null);
   const roundAdvanceTimeoutRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const submittedRef = useRef(false);
   const consumedNonceRef = useRef<number | null>(null);
 
@@ -380,6 +381,10 @@ export function DrawGuessGame({
     if (roundAdvanceTimeoutRef.current !== null) {
       window.clearTimeout(roundAdvanceTimeoutRef.current);
       roundAdvanceTimeoutRef.current = null;
+    }
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
     }
   }, []);
 
@@ -575,44 +580,11 @@ export function DrawGuessGame({
     [clearAiTimers, clearCanvasLocal, finishMatch, opponentName, pickNextPrompt, uid, vsAi],
   );
 
-  // Round countdown timer
+  // Round countdown timer (pure tick)
   useEffect(() => {
     if (mode !== 'playing') return undefined;
     timerRef.current = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          const currentR = roundRef.current;
-          if (!roundResolvedRef.current) {
-            if (isDrawerRef.current || vsAi) {
-              roundResolvedRef.current = true;
-              if (vsAi && !isDrawerRef.current) {
-                setFeedLogs((logs) => [
-                  ...logs.slice(-14),
-                  { id: `reveal_${Date.now()}`, sender: 'Sketch Bot AI', text: `Time's up! My drawing was "${secretWordRef.current}".` },
-                ]);
-              } else if (vsAi && isDrawerRef.current) {
-                setFeedLogs((logs) => [
-                  ...logs.slice(-14),
-                  { id: `reveal_${Date.now()}`, sender: 'Sketch Bot AI', text: `Ran out of time on "${secretWordRef.current}"!` },
-                ]);
-              }
-              window.setTimeout(() => {
-                advanceRound(myScoreRef.current, oppScoreRef.current, currentR);
-              }, 600);
-            } else {
-              // Safety fallback: if guesser doesn't receive round_advance broadcast within 2.5s, advance
-              window.setTimeout(() => {
-                if (!roundResolvedRef.current && roundRef.current === currentR) {
-                  roundResolvedRef.current = true;
-                  advanceRound(myScoreRef.current, oppScoreRef.current, currentR);
-                }
-              }, 2500);
-            }
-          }
-          return 45;
-        }
-        return prev - 1;
-      });
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => {
       if (timerRef.current !== null) {
@@ -620,7 +592,47 @@ export function DrawGuessGame({
         timerRef.current = null;
       }
     };
-  }, [advanceRound, mode, vsAi]);
+  }, [mode]);
+
+  // Handle round expiry outside state updater with tracked timeouts
+  useEffect(() => {
+    if (mode !== 'playing' || timeLeft > 0) return;
+    const currentR = roundRef.current;
+    if (!roundResolvedRef.current) {
+      if (isDrawerRef.current || vsAi) {
+        roundResolvedRef.current = true;
+        if (vsAi && !isDrawerRef.current) {
+          setFeedLogs((logs) => [
+            ...logs.slice(-14),
+            { id: `reveal_${Date.now()}`, sender: 'Sketch Bot AI', text: `Time's up! My drawing was "${secretWordRef.current}".` },
+          ]);
+        } else if (vsAi && isDrawerRef.current) {
+          setFeedLogs((logs) => [
+            ...logs.slice(-14),
+            { id: `reveal_${Date.now()}`, sender: 'Sketch Bot AI', text: `Ran out of time on "${secretWordRef.current}"!` },
+          ]);
+        }
+        if (roundAdvanceTimeoutRef.current !== null) {
+          window.clearTimeout(roundAdvanceTimeoutRef.current);
+        }
+        roundAdvanceTimeoutRef.current = window.setTimeout(() => {
+          advanceRound(myScoreRef.current, oppScoreRef.current, currentR);
+        }, 600);
+      } else {
+        // Safety fallback: if guesser doesn't receive round_advance broadcast within 2.5s, advance
+        if (roundAdvanceTimeoutRef.current !== null) {
+          window.clearTimeout(roundAdvanceTimeoutRef.current);
+        }
+        roundAdvanceTimeoutRef.current = window.setTimeout(() => {
+          if (!roundResolvedRef.current && roundRef.current === currentR) {
+            roundResolvedRef.current = true;
+            advanceRound(myScoreRef.current, oppScoreRef.current, currentR);
+          }
+        }, 2500);
+      }
+    }
+    setTimeLeft(45);
+  }, [advanceRound, mode, timeLeft, vsAi]);
 
   // Sketch Bot AI drawing (when vsAi && !isDrawer)
   useEffect(() => {
@@ -1212,7 +1224,8 @@ export function DrawGuessGame({
                       try {
                         await navigator.clipboard.writeText(roomCode);
                         setCopiedCode(true);
-                        window.setTimeout(() => setCopiedCode(false), 1600);
+                        if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+                        copiedTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1600);
                       } catch {}
                     }}
                     className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"

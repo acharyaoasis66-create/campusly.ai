@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Download, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { hapticTap } from '../lib/haptics';
 
 interface PWAInstallButtonProps {
@@ -10,6 +11,20 @@ interface PWAInstallButtonProps {
 export function PWAInstallButton({ variant = 'compact' }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+
+  useBackButtonClose(showGuide, () => setShowGuide(false));
+
+  useEffect(() => {
+    if (!showGuide) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowGuide(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showGuide]);
 
   // When already running as an installed standalone app, suppress header/rail prompts
   if (isInstalled) {

@@ -514,18 +514,36 @@ function emitToast(toast: RetentionToastEvent): void {
   }
 }
 
+let sharedLoopAudioCtx: AudioContext | null = null;
+
+function getLoopAudioCtx(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
+  try {
+    if (!sharedLoopAudioCtx || sharedLoopAudioCtx.state === 'closed') {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      sharedLoopAudioCtx = new AudioCtx();
+    }
+    if (sharedLoopAudioCtx.state === 'suspended') {
+      void sharedLoopAudioCtx.resume().catch(() => {});
+    }
+    return sharedLoopAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
 export function playLoopChime(
   kind: 'xp' | 'combo' | 'crate' | 'complete',
   enabled: boolean,
 ): void {
   if (!enabled || typeof window === 'undefined') return;
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const ctx = getLoopAudioCtx();
+  if (!ctx) return;
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
     const now = ctx.currentTime;
 
     const notes =
@@ -550,10 +568,6 @@ export function playLoopChime(
       osc.start(now + idx * 0.065);
       osc.stop(now + idx * 0.065 + 0.22);
     });
-
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 650);
   } catch {
     // Ignore autoplay restrictions
   }

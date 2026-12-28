@@ -1,3 +1,4 @@
+import { FLIP_GAME_BY_ID, FLIP_GAME_CATALOG } from '../components/flip/flipGameCatalog';
 import { supabase } from '../lib/supabase';
 import type { Post } from '../types/campusly';
 
@@ -5,65 +6,8 @@ export type FlipEmoji = '❤️' | '🔥' | '😂' | '💀' | '👏';
 
 export const FLIP_EMOJIS: FlipEmoji[] = ['❤️', '🔥', '😂', '💀', '👏'];
 
-export type FlipChaosKind =
-  | 'dash'
-  | 'nitro_rush'
-  | 'apex_drift'
-  | 'stack'
-  | 'flap'
-  | 'snake'
-  | 'scare_hallway'
-  | 'scare_door'
-  | 'scare_mirror'
-  | 'scare_woods'
-  | 'scare_attic'
-  | 'scare_stairwell'
-  | 'scare_window'
-  | 'scare_elevator'
-  | 'trivia'
-  | 'stop5'
-  | 'reflex'
-  | 'color_lie'
-  | 'frenzy'
-  | 'bomb'
-  | 'glitch'
-  | 'doors'
-  | 'fortune';
-
-const ARCADE_KINDS: FlipChaosKind[] = [
-  'nitro_rush',
-  'dash',
-  'apex_drift',
-  'stack',
-  'flap',
-  'snake',
-];
-
-const SCARE_KINDS: FlipChaosKind[] = [
-  'scare_hallway',
-  'scare_door',
-  'scare_mirror',
-  'scare_woods',
-  'scare_attic',
-  'scare_stairwell',
-  'scare_window',
-  'scare_elevator',
-];
-
-const QUICK_CHAOS_KINDS: FlipChaosKind[] = [
-  'trivia',
-  'stop5',
-  'reflex',
-  'color_lie',
-  'frenzy',
-  'bomb',
-  'glitch',
-  'doors',
-  'fortune',
-];
-
-const RECENT_STORAGE_KEY = 'campusly_flip_seen_v3';
-const MAX_RECENT_KEYS = 64;
+const RECENT_STORAGE_KEY = 'campusly_flip_seen_v4';
+const MAX_RECENT_KEYS = 160;
 
 export interface FlipReactionBurstEvent {
   cardId: string;
@@ -164,7 +108,7 @@ export function subscribeFlipLive(input: {
 
 export type FlipCardItem =
   | { id: string; kind: 'post'; post: Post; themeIndex: number }
-  | { id: string; kind: 'chaos'; chaosKind: FlipChaosKind; themeIndex: number; salt: number }
+  | { id: string; kind: 'game'; gameId: string; themeIndex: number; salt: number }
   | { id: string; kind: 'drop_cta'; themeIndex: number };
 
 function shuffle<T>(items: T[]): T[] {
@@ -197,98 +141,60 @@ export function recordSeenFlipKey(key: string): void {
   }
 }
 
-const CHAOS_THEME_MAP: Record<FlipChaosKind, number> = {
-  dash: 1,
-  nitro_rush: 0,
-  apex_drift: 2,
-  stack: 4,
-  flap: 2,
-  snake: 3,
-  scare_hallway: 3,
-  scare_door: 3,
-  scare_mirror: 3,
-  scare_woods: 3,
-  scare_attic: 3,
-  scare_stairwell: 3,
-  scare_window: 3,
-  scare_elevator: 3,
-  trivia: 0,
-  stop5: 0,
-  reflex: 2,
-  color_lie: 3,
-  frenzy: 1,
-  bomb: 5,
-  glitch: 3,
-  doors: 4,
-  fortune: 4,
-};
-
 function makeSalt(seedNonce: number, waveIndex: number, step: number): number {
   return Math.abs((seedNonce + waveIndex * 37 + step * 13 + Math.floor(Math.random() * 997)) % 100000);
 }
 
+export function buildSingleGameCard(gameId: string, seedNonce = Date.now()): FlipCardItem {
+  const def = FLIP_GAME_BY_ID[gameId] || FLIP_GAME_CATALOG[0];
+  return {
+    id: `game:${def.id}:pick:${seedNonce}:${Math.random().toString(36).slice(2, 6)}`,
+    kind: 'game',
+    gameId: def.id,
+    themeIndex: def.themeIndex,
+    salt: makeSalt(seedNonce, 0, 1),
+  };
+}
+
 /**
- * Generates an infinite-scroll wave of unpredictable, non-repeating cards
- * interleaving real 60fps arcade games, 4 distinct horror Reel jumpscares,
- * trivia, quick micro-games, and real student posts while honoring recent history.
+ * Generates a high-variety infinite-scroll wave interleaving unplayed games
+ * from the 124-game Flip Arcade catalog alongside live campus posts & Drop CTAs.
+ * Uses a diverse, pure-arcade & campus social mix.
  */
 export function buildFlipWave(
   posts: Post[],
   seedNonce: number,
   waveIndex: number,
   recentKeys: string[] = [],
-  existingKindsTail: FlipChaosKind[] = [],
+  existingGameIdsTail: string[] = [],
 ): FlipCardItem[] {
-  const recentSet = new Set(recentKeys.slice(-22));
-  const lastKind = existingKindsTail[existingKindsTail.length - 1];
+  const recentSet = new Set(recentKeys);
+  const lastGameId = existingGameIdsTail[existingGameIdsTail.length - 1];
 
-  const prioritizeFresh = (pool: FlipChaosKind[]) => {
-    const fresh = shuffle(pool.filter((k) => !recentSet.has(k)));
-    const seen = shuffle(pool.filter((k) => recentSet.has(k)));
-    return [...fresh, ...seen];
-  };
+  const unplayedGames = shuffle(
+    FLIP_GAME_CATALOG.filter((g) => !recentSet.has(`game:${g.id}`)),
+  );
+  const playedGames = shuffle(
+    FLIP_GAME_CATALOG.filter((g) => recentSet.has(`game:${g.id}`)),
+  );
 
-  const arcadeQueue = prioritizeFresh(ARCADE_KINDS);
-  // Select only 3–4 fresh scares per wave and space them apart so you never predict them!
-  const scareQueue = prioritizeFresh(SCARE_KINDS).slice(0, waveIndex === 0 ? 4 : 3);
-  const quickQueue = prioritizeFresh(QUICK_CHAOS_KINDS);
+  // Pull a diverse batch of 18 games per wave so scrolling stays snappy while surfacing all 124 games
+  const batchSize = 18;
+  const candidatePool = [...unplayedGames, ...playedGames].filter((g) => g.id !== lastGameId);
 
-  const orderedKinds: FlipChaosKind[] = [];
+  let pickedGames = candidatePool.slice(0, batchSize);
   if (waveIndex === 0) {
-    // Open with a real arcade game + quick micro-game + 1 unexpected scare + racer/arcade!
-    orderedKinds.push(arcadeQueue.shift()!);
-    orderedKinds.push(quickQueue.shift()!);
-    if (scareQueue.length > 0) orderedKinds.push(scareQueue.shift()!);
-    orderedKinds.push(arcadeQueue.shift()!);
-  }
-
-  const nonScarePool = shuffle([...arcadeQueue, ...quickQueue]);
-  const spacedScares = shuffle(scareQueue);
-
-  const isScare = (k: FlipChaosKind | undefined) => Boolean(k && k.startsWith('scare_'));
-  for (const kind of nonScarePool) {
-    const prev = orderedKinds[orderedKinds.length - 1] || lastKind;
-    if (prev === kind) {
-      orderedKinds.unshift(kind);
-    } else {
-      orderedKinds.push(kind);
-    }
-    // Occasionally ambush with a fresh scare only after at least 3 non-scare cards
-    if (
-      spacedScares.length > 0 &&
-      !isScare(orderedKinds[orderedKinds.length - 1]) &&
-      !isScare(orderedKinds[orderedKinds.length - 2]) &&
-      !isScare(orderedKinds[orderedKinds.length - 3]) &&
-      Math.random() > 0.58
-    ) {
-      orderedKinds.push(spacedScares.shift()!);
+    // Lead Wave 0 with a strong signature hit + varied fresh picks across engines
+    const signatureStarter = shuffle(
+      FLIP_GAME_CATALOG.filter((g) => g.featured),
+    )[0];
+    if (signatureStarter) {
+      pickedGames = [
+        signatureStarter,
+        ...pickedGames.filter((g) => g.id !== signatureStarter.id),
+      ].slice(0, batchSize);
     }
   }
-  // Safely weave in any leftover scare without placing two back-to-back
-  spacedScares.forEach((scareKind, i) => {
-    const insertAt = Math.min(orderedKinds.length, 3 + i * 4);
-    orderedKinds.splice(insertAt, 0, scareKind);
-  });
 
   const freshPosts = shuffle(posts.filter((p) => !recentSet.has(`post:${p.id}`)));
   const olderPosts = shuffle(posts.filter((p) => recentSet.has(`post:${p.id}`)));
@@ -297,17 +203,18 @@ export function buildFlipWave(
   const deck: FlipCardItem[] = [];
   let pIdx = 0;
 
-  orderedKinds.forEach((kind, idx) => {
+  pickedGames.forEach((gameDef, idx) => {
     const salt = makeSalt(seedNonce, waveIndex, idx);
     deck.push({
-      id: `chaos:${kind}:${seedNonce}:w${waveIndex}:${idx}:${salt}`,
-      kind: 'chaos',
-      chaosKind: kind,
-      themeIndex: CHAOS_THEME_MAP[kind],
+      id: `game:${gameDef.id}:${seedNonce}:w${waveIndex}:${idx}:${salt}`,
+      kind: 'game',
+      gameId: gameDef.id,
+      themeIndex: gameDef.themeIndex,
       salt,
     });
 
-    if (pIdx < postQueue.length && (idx % 2 === 1 || Math.random() > 0.62)) {
+    // Interleave campus posts regularly after every ~3 games
+    if (pIdx < postQueue.length && (idx % 3 === 2 || (idx > 0 && Math.random() > 0.72))) {
       const p = postQueue[pIdx++];
       deck.push({
         id: `post:${p.id}:w${waveIndex}:${idx}`,
@@ -317,7 +224,7 @@ export function buildFlipWave(
       });
     }
 
-    if (idx === 8) {
+    if (idx === 10) {
       deck.push({
         id: `drop_cta:${seedNonce}:w${waveIndex}:${idx}`,
         kind: 'drop_cta',

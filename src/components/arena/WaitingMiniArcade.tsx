@@ -63,7 +63,15 @@ export function WaitingMiniArcade() {
         <button
           key={orb.id}
           type="button"
-          onClick={handleHit}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
+            handleHit();
+          }}
+          onClick={(e) => {
+            if (e.detail !== 0) return;
+            handleHit();
+          }}
           aria-label="Tap warm-up target"
           style={{
             left: `${orb.x}%`,

@@ -132,6 +132,7 @@ export function BoltGridGame({
   const quickUnsubRef = useRef<(() => void) | null>(null);
   const botTimerRef = useRef<number | null>(null);
   const roundTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const submittedRef = useRef(false);
 
   const clearAll = useCallback(() => {
@@ -142,6 +143,10 @@ export function BoltGridGame({
     if (roundTimerRef.current !== null) {
       window.clearTimeout(roundTimerRef.current);
       roundTimerRef.current = null;
+    }
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
     }
     if (quickUnsubRef.current) {
       quickUnsubRef.current();
@@ -241,6 +246,9 @@ export function BoltGridGame({
     ],
   );
 
+  const applyCellMoveRef = useRef(applyCellMove);
+  applyCellMoveRef.current = applyCellMove;
+
   // Smart Rival AI turn trigger
   useEffect(() => {
     if (mode !== 'playing' || !vsBot || roundWinner) return undefined;
@@ -321,7 +329,7 @@ export function BoltGridGame({
           if (!payload || typeof payload !== 'object') return;
           const p = payload as { uid?: string; cell?: number; mark?: Mark };
           if (p.uid !== uid && typeof p.cell === 'number' && (p.mark === 'X' || p.mark === 'O')) {
-            applyCellMove(p.cell, p.mark, false);
+            applyCellMoveRef.current(p.cell, p.mark, false);
           }
         })
         .subscribe(async (status) => {
@@ -330,7 +338,7 @@ export function BoltGridGame({
           }
         });
     },
-    [applyCellMove, clearAll, myName, uid],
+    [clearAll, myName, uid],
   );
 
   useEffect(() => {
@@ -468,7 +476,8 @@ export function BoltGridGame({
                     try {
                       await navigator.clipboard.writeText(roomCode);
                       setCopiedCode(true);
-                      window.setTimeout(() => setCopiedCode(false), 1600);
+                      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+                      copiedTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1600);
                     } catch {}
                   }}
                   className="min-h-[44px] sm:min-h-[42px] px-3.5 rounded-xl border border-slate-900/12 dark:border-white/12 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
@@ -604,7 +613,14 @@ export function BoltGridGame({
                 key={idx}
                 type="button"
                 disabled={!isMyTurn || cellVal !== null}
-                onClick={() => {
+                onPointerDown={(e) => {
+                  if (e.pointerType === 'mouse' && e.button !== 0) return;
+                  e.preventDefault();
+                  hapticTap('medium');
+                  applyCellMove(idx, myMark, true);
+                }}
+                onClick={(e) => {
+                  if (e.detail !== 0) return;
                   hapticTap('medium');
                   applyCellMove(idx, myMark, true);
                 }}

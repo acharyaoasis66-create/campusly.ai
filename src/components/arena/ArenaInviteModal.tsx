@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Gamepad2, Link2, Search, Send, Share2, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -39,6 +39,25 @@ export function ArenaInviteModal({
   const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
   const [copiedLink, setCopiedLink] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, open]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const inviteUrl = useMemo(() => {
     if (typeof window === 'undefined' || !roomCode) return '';
@@ -131,7 +150,8 @@ export function ArenaInviteModal({
       await navigator.clipboard.writeText(inviteUrl);
       setCopiedLink(true);
       hapticTap('light');
-      window.setTimeout(() => setCopiedLink(false), 1800);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
       // Clipboard fallback ignored
     }

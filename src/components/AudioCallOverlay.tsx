@@ -33,6 +33,7 @@ import {
   useAudioCall,
 } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { hapticTap } from '../lib/haptics';
 import { Avatar } from './Avatar';
 import { MobileScreenPresenter, type MobilePresenterMode } from './MobileScreenPresenter';
@@ -441,6 +442,32 @@ export function AudioCallOverlay() {
   const bothScreensActive = hasRemoteScreen && hasLocalScreen;
   const anyScreenSharing = Boolean(hasRemoteScreen || hasLocalScreen);
 
+  useBackButtonClose(shareSheetOpen, () => setShareSheetOpen(false));
+  useBackButtonClose(activeTray !== 'none', () => setActiveTray('none'));
+  useBackButtonClose(
+    Boolean(activeCall && activeCall.phase === 'incoming' && incomingExpanded),
+    () => setIncomingExpanded(false),
+  );
+
+  useEffect(() => {
+    const isIncomingExpanded = Boolean(
+      activeCall && activeCall.phase === 'incoming' && incomingExpanded,
+    );
+    if (!shareSheetOpen && activeTray === 'none' && !isIncomingExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (shareSheetOpen) {
+        setShareSheetOpen(false);
+      } else if (activeTray !== 'none') {
+        setActiveTray('none');
+      } else if (isIncomingExpanded) {
+        setIncomingExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shareSheetOpen, activeTray, activeCall?.phase, incomingExpanded]);
+
   // Reset call-scoped UI state cleanly when call ends or changes
   useEffect(() => {
     setIncomingExpanded(false);
@@ -448,6 +475,7 @@ export function AudioCallOverlay() {
 
   useEffect(() => {
     if (!activeCall) {
+      dragOriginRef.current = null;
       setShareSheetOpen(false);
       setPresenterSession(null);
       setActiveTray('none');
@@ -628,7 +656,11 @@ export function AudioCallOverlay() {
   const handlePipPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic/mobile pointer capture failures
+    }
     dragOriginRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,

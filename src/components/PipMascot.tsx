@@ -17,6 +17,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { subscribePipEvents, type PipEventDetail } from '../lib/pipEvents';
 import type { ArenaMode } from '../services/arenaService';
 import type { AppRoute } from '../types/campusly';
@@ -107,13 +108,28 @@ function getBondProgress(xp: number) {
   return { level, title: current.title, nextXp: current.nextXp, pct };
 }
 
+let sharedPipAudioCtx: AudioContext | null = null;
+
+function getPipAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (sharedPipAudioCtx && sharedPipAudioCtx.state !== 'closed') {
+    if (sharedPipAudioCtx.state === 'suspended') {
+      void sharedPipAudioCtx.resume().catch(() => {});
+    }
+    return sharedPipAudioCtx;
+  }
+  const AudioCtx =
+    window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  sharedPipAudioCtx = new AudioCtx();
+  return sharedPipAudioCtx;
+}
+
 function playPipChirp(kind: 'happy' | 'bonk' | 'complete' | 'flip' | 'dance', enabled: boolean) {
   if (!enabled || typeof window === 'undefined') return;
   try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getPipAudioContext();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.connect(gain);
@@ -163,9 +179,14 @@ function playPipChirp(kind: 'happy' | 'bonk' | 'complete' | 'flip' | 'dance', en
       osc.start(now);
       osc.stop(now + 0.46);
     }
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 600);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+    };
   } catch {
     // Ignore autoplay / audio context restrictions
   }
@@ -211,6 +232,20 @@ export function PipMascot({
   const [dismissedHint, setDismissedHint] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
   const [oracleVerdict, setOracleVerdict] = useState<string | null>(null);
+
+  useBackButtonClose(docked && hubOpen, () => setHubOpen(false));
+
+  useEffect(() => {
+    if (!docked || !hubOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setHubOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [docked, hubOpen]);
 
   const [outfit, setOutfit] = useState<PipOutfit>(() => {
     if (typeof window === 'undefined') return 'classic';
@@ -572,40 +607,40 @@ export function PipMascot({
     return () => window.clearInterval(id);
   }, [docked, tucked, hubOpen, showReaction]);
 
-  // Live Pomodoro countdown interval
+  // Live Pomodoro countdown interval (pure state tick; completion effects run in dedicated effect)
   useEffect(() => {
     if (!timerRunning) return;
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setTimerRunning(false);
-          playPipChirp('complete', soundOnRef.current);
-          vibrate([30, 40, 30]);
-          if (timerMode === 'focus') {
-            updateStats((s) => ({
-              ...s,
-              sessionsCompleted: s.sessionsCompleted + 1,
-              xp: s.xp + 25,
-            }));
-            setHeartKey((k) => k + 1);
-            setCelebrateKey((k) => k + 1);
-            physicsRef.current.vy = -340;
-            physicsRef.current.angularVelocity = 420;
-            physicsRef.current.isSettling = true;
-            showReaction('celebrating', `Focus done! Take ${breakMinutesRef.current}m!`, 2800);
-            setTimerMode('break');
-            return breakMinutesRef.current * 60;
-          } else {
-            showReaction('happy', 'Break over — ready to roll!', 2200);
-            setTimerMode('focus');
-            return focusMinutesRef.current * 60;
-          }
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, timerMode, showReaction, updateStats]);
+  }, [timerRunning]);
+
+  useEffect(() => {
+    if (!timerRunning || secondsLeft > 0) return;
+    setTimerRunning(false);
+    playPipChirp('complete', soundOnRef.current);
+    vibrate([30, 40, 30]);
+    if (timerMode === 'focus') {
+      updateStats((s) => ({
+        ...s,
+        sessionsCompleted: s.sessionsCompleted + 1,
+        xp: s.xp + 25,
+      }));
+      setHeartKey((k) => k + 1);
+      setCelebrateKey((k) => k + 1);
+      physicsRef.current.vy = -340;
+      physicsRef.current.angularVelocity = 420;
+      physicsRef.current.isSettling = true;
+      showReaction('celebrating', `Focus done! Take ${breakMinutesRef.current}m!`, 2800);
+      setTimerMode('break');
+      setSecondsLeft(breakMinutesRef.current * 60);
+    } else {
+      showReaction('happy', 'Break over — ready to roll!', 2200);
+      setTimerMode('focus');
+      setSecondsLeft(focusMinutesRef.current * 60);
+    }
+  }, [timerRunning, secondsLeft, timerMode, showReaction, updateStats]);
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -1157,6 +1192,23 @@ export function PipMascot({
     }
   };
 
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = physicsRef.current;
+    if (!p.isDragging) return;
+    p.isDragging = false;
+    p.isSettling = true;
+    p.vx = 0;
+    p.vy = 0;
+    p.angularVelocity = 0;
+    p.throwSamples = [];
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    setMood(getRestingMood());
+  };
+
   // Tucked edge pill on mobile/desktop when user wants pure reading space
   if (docked && tucked) {
     return (
@@ -1241,7 +1293,7 @@ export function PipMascot({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
           onMouseEnter={() => {
             physicsRef.current.lastInteractionTime = performance.now();
             if (mood === 'sleepy') setMood(getRestingMood());

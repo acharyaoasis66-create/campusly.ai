@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -51,6 +51,16 @@ export function ShareGroupInviteModal({
   const [copied, setCopied] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const loadInvite = useCallback(
     async (forceNew = false, customExpiry?: number | null) => {
@@ -87,7 +97,13 @@ export function ShareGroupInviteModal({
   }, [open, loadInvite]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -108,13 +124,23 @@ export function ShareGroupInviteModal({
     return `Expires ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
   };
 
+  const scheduleCopiedReset = () => {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopied(false);
+    }, 2200);
+  };
+
   const handleCopy = async () => {
     if (!inviteUrl) return;
     const ok = await copyTextToClipboard(inviteUrl);
     if (ok) {
       setCopied(true);
       setStatusMessage('Invite link copied to clipboard.');
-      window.setTimeout(() => setCopied(false), 2200);
+      scheduleCopiedReset();
     } else {
       setError('Could not copy automatically. Select and copy the link above.');
     }
@@ -130,7 +156,7 @@ export function ShareGroupInviteModal({
     if (outcome === 'copied') {
       setCopied(true);
       setStatusMessage('Invite link copied to clipboard.');
-      window.setTimeout(() => setCopied(false), 2200);
+      scheduleCopiedReset();
     } else if (outcome === 'shared') {
       setStatusMessage('Invite shared.');
     }

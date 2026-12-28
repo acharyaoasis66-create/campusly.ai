@@ -129,6 +129,8 @@ export function LiveDuelGame({
   const ghostTimerRef = useRef<number | null>(null);
   const nextRoundTimerRef = useRef<number | null>(null);
   const oppTimeoutRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
   const goTimeRef = useRef<number>(0);
   const matchSubmittedRef = useRef(false);
   const peerJoinedRef = useRef(false);
@@ -153,6 +155,14 @@ export function LiveDuelGame({
     if (oppTimeoutRef.current !== null) {
       window.clearTimeout(oppTimeoutRef.current);
       oppTimeoutRef.current = null;
+    }
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+    if (shareTimerRef.current !== null) {
+      window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = null;
     }
   }, []);
 
@@ -537,7 +547,8 @@ export function LiveDuelGame({
     try {
       await navigator.clipboard.writeText(roomCode);
       setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 1800);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1800);
     } catch {
       // Ignore clipboard failure
     }
@@ -554,10 +565,12 @@ export function LiveDuelGame({
         content: `Won a 1v1 Reflex Duel (${myScore}–${oppScore}) against ${opponentName} in Campus Arena! Drop into a room and challenge me.`,
       });
       setShareMsg('Posted to Feed');
-      window.setTimeout(() => setShareMsg(null), 2500);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareMsg(null), 2500);
     } catch {
       setShareMsg('Could not post');
-      window.setTimeout(() => setShareMsg(null), 2500);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareMsg(null), 2500);
     }
   };
 
@@ -900,7 +913,15 @@ export function LiveDuelGame({
       ) : challenge.kind === 'reflex' ? (
         <button
           type="button"
-          onClick={handleReflexAction}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
+            handleReflexAction();
+          }}
+          onClick={(e) => {
+            if (e.detail !== 0) return;
+            handleReflexAction();
+          }}
           className={`w-full min-h-[240px] sm:min-h-[260px] rounded-[26px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col items-center justify-center text-center gap-2 transition-colors cursor-pointer select-none ${
             roundPhase === 'arming'
               ? 'bg-[#FFF3EE] dark:bg-[#2A1713] border-2 border-[#FF5C35]/35 text-[#E04322] dark:text-[#FF8566]'
@@ -971,7 +992,15 @@ export function LiveDuelGame({
                     key={col.name}
                     type="button"
                     disabled={myRoundMs !== null}
-                    onClick={() => handleStroopChoice(col.name)}
+                    onPointerDown={(e) => {
+                      if (e.pointerType === 'mouse' && e.button !== 0) return;
+                      e.preventDefault();
+                      handleStroopChoice(col.name);
+                    }}
+                    onClick={(e) => {
+                      if (e.detail !== 0) return;
+                      handleStroopChoice(col.name);
+                    }}
                     className="min-h-[60px] sm:min-h-[58px] rounded-2xl border border-slate-900/10 dark:border-white/10 bg-[#F6F8FC] dark:bg-[#171E30] font-display text-sm font-extrabold flex items-center justify-center gap-2.5 active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
                   >
                     <span

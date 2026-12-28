@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMentionInput } from '../hooks/useMentionInput';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import {
   acceptStudyAnswer,
@@ -106,8 +107,28 @@ export function StudyView({
   const [roomDraft, setRoomDraft] = useState('');
   const roomMention = useMentionInput({ value: roomDraft, onChange: setRoomDraft });
   const [creatingSpace, setCreatingSpace] = useState(false);
+  const [submittingResource, setSubmittingResource] = useState(false);
+  const [submittingQuestion, setSubmittingQuestion] = useState(false);
+  const [submittingAnswer, setSubmittingAnswer] = useState(false);
+  const [acceptingAnswerId, setAcceptingAnswerId] = useState<string | null>(null);
+  const [sendingRoomMsg, setSendingRoomMsg] = useState(false);
   const [spaceFormError, setSpaceFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useBackButtonClose(createOpen, () => {
+    if (!creatingSpace) setCreateOpen(false);
+  });
+
+  useEffect(() => {
+    if (!createOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !creatingSpace) {
+        setCreateOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [createOpen, creatingSpace]);
 
   useEffect(() => {
     if (initialSpaceId) {
@@ -124,6 +145,10 @@ export function StudyView({
   const activeSpace = spaces.find((s) => s.id === selectedSpaceId) || null;
 
   useEffect(() => {
+    setResFormOpen(false);
+    setQFormOpen(false);
+    setActionError(null);
+    setActiveQuestion(null);
     if (!selectedSpaceId) return;
     const u1 = subscribeStudyResources(selectedSpaceId, setResources);
     const u2 = subscribeStudyQuestions(selectedSpaceId, setQuestions);
@@ -147,6 +172,7 @@ export function StudyView({
 
   const handleCreateSpace = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingSpace) return;
     if (newSpace.subject.trim().length < 2 || newSpace.title.trim().length < 2) {
       setSpaceFormError('Subject and title must each be at least 2 characters.');
       return;
@@ -254,6 +280,7 @@ export function StudyView({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  if (submittingResource) return;
                   setActionError(null);
                   if (resForm.title.trim().length < 2) {
                     setActionError('Resource title must be at least 2 characters.');
@@ -263,6 +290,7 @@ export function StudyView({
                     setActionError('Please enter a valid https:// link or leave the URL blank.');
                     return;
                   }
+                  setSubmittingResource(true);
                   try {
                     await addStudyResource(activeSpace.id, profile, resForm);
                     setResForm({ title: '', description: '', type: 'notes', topic: '', url: '' });
@@ -271,6 +299,8 @@ export function StudyView({
                     setActionError(
                       err instanceof Error ? err.message : 'Unable to share study resource.',
                     );
+                  } finally {
+                    setSubmittingResource(false);
                   }
                 }}
                 className="campus-card rounded-3xl p-5 space-y-3"
@@ -322,13 +352,18 @@ export function StudyView({
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
+                    disabled={submittingResource}
                     onClick={() => setResFormOpen(false)}
-                    className="px-3.5 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                    className="px-3.5 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-50"
                   >
                     Cancel
                   </button>
-                  <button type="submit" className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl">
-                    Share
+                  <button
+                    type="submit"
+                    disabled={submittingResource}
+                    className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50"
+                  >
+                    {submittingResource ? 'Sharing...' : 'Share'}
                   </button>
                 </div>
               </form>
@@ -437,7 +472,10 @@ export function StudyView({
                             activeQuestion.authorId === profile.uid && (
                               <button
                                 type="button"
+                                disabled={acceptingAnswerId === ans.id}
                                 onClick={async () => {
+                                  if (acceptingAnswerId) return;
+                                  setAcceptingAnswerId(ans.id);
                                   setActionError(null);
                                   try {
                                     await acceptStudyAnswer(
@@ -451,9 +489,11 @@ export function StudyView({
                                         ? err.message
                                         : 'Unable to mark accepted.',
                                     );
+                                  } finally {
+                                    setAcceptingAnswerId(null);
                                   }
                                 }}
-                                className="text-blue-700 dark:text-blue-400 hover:underline font-medium"
+                                className="text-blue-700 dark:text-blue-400 hover:underline font-medium disabled:opacity-50"
                               >
                                 Mark accepted
                               </button>
@@ -470,10 +510,12 @@ export function StudyView({
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
+                      if (submittingAnswer) return;
                       if (answerDraft.trim().length < 2) {
                         setActionError('Answer must be at least 2 characters.');
                         return;
                       }
+                      setSubmittingAnswer(true);
                       setActionError(null);
                       try {
                         await addStudyAnswer(
@@ -487,6 +529,8 @@ export function StudyView({
                         setActionError(
                           err instanceof Error ? err.message : 'Unable to post answer.',
                         );
+                      } finally {
+                        setSubmittingAnswer(false);
                       }
                     }}
                     className="space-y-2 pt-2"
@@ -503,9 +547,10 @@ export function StudyView({
                     <div className="flex justify-end">
                       <button
                         type="submit"
-                        className="campus-btn-primary px-4 py-2 rounded-xl text-xs font-semibold"
+                        disabled={submittingAnswer}
+                        className="campus-btn-primary px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-50"
                       >
-                        Post answer
+                        {submittingAnswer ? 'Posting...' : 'Post answer'}
                       </button>
                     </div>
                   </form>
@@ -528,6 +573,8 @@ export function StudyView({
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
+                      if (submittingQuestion) return;
+                      setSubmittingQuestion(true);
                       setActionError(null);
                       try {
                         await addStudyQuestion(activeSpace.id, profile, qTitle, qBody);
@@ -538,6 +585,8 @@ export function StudyView({
                         setActionError(
                           err instanceof Error ? err.message : 'Unable to post question.',
                         );
+                      } finally {
+                        setSubmittingQuestion(false);
                       }
                     }}
                     className="campus-card rounded-3xl p-5 space-y-3"
@@ -562,16 +611,18 @@ export function StudyView({
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
+                        disabled={submittingQuestion}
                         onClick={() => setQFormOpen(false)}
-                        className="px-3.5 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                        className="px-3.5 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-50"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
-                        className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl"
+                        disabled={submittingQuestion}
+                        className="campus-btn-primary px-4 py-2 text-xs font-semibold rounded-xl disabled:opacity-50"
                       >
-                        Post question
+                        {submittingQuestion ? 'Posting...' : 'Post question'}
                       </button>
                     </div>
                   </form>
@@ -618,7 +669,7 @@ export function StudyView({
 
         {/* Live Discussion Room */}
         {spaceTab === 'room' && (
-          <div className="campus-card rounded-3xl overflow-hidden flex flex-col h-[460px]">
+          <div className="campus-card rounded-3xl overflow-hidden flex flex-col h-[min(64dvh,520px)] lg:h-[min(70dvh,640px)] min-h-[340px]">
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {roomMessages.length === 0 ? (
                 <p className="text-xs text-slate-500 text-center py-12">
@@ -653,7 +704,8 @@ export function StudyView({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!roomDraft.trim()) return;
+                if (sendingRoomMsg || !roomDraft.trim()) return;
+                setSendingRoomMsg(true);
                 const text = roomDraft.trim();
                 const pickedMentions = [...roomMention.mentions];
                 setRoomDraft('');
@@ -669,6 +721,8 @@ export function StudyView({
                   setActionError(
                     err instanceof Error ? err.message : 'Unable to send room message.',
                   );
+                } finally {
+                  setSendingRoomMsg(false);
                 }
               }}
               className="p-3 border-t border-[#ECEAE3] dark:border-[#1E2433] flex items-center gap-2 relative"
@@ -701,7 +755,7 @@ export function StudyView({
               </div>
               <button
                 type="submit"
-                disabled={!roomDraft.trim()}
+                disabled={sendingRoomMsg || !roomDraft.trim()}
                 className="campus-btn-primary min-h-[42px] px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
               >
                 <Send className="w-4 h-4" />
@@ -796,7 +850,9 @@ export function StudyView({
 
       {createOpen && (
         <div
-          onClick={() => setCreateOpen(false)}
+          onClick={() => {
+            if (!creatingSpace) setCreateOpen(false);
+          }}
           className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
@@ -811,9 +867,10 @@ export function StudyView({
               </h3>
               <button
                 type="button"
+                disabled={creatingSpace}
                 onClick={() => setCreateOpen(false)}
                 aria-label="Close modal"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -853,8 +910,9 @@ export function StudyView({
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
+                disabled={creatingSpace}
                 onClick={() => setCreateOpen(false)}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>

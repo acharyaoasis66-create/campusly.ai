@@ -155,6 +155,15 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
   const sessionInitialBestRef = useRef(stats.best2048Score);
   const syncedMilestonesRef = useRef<Set<number>>(new Set());
   const runSubmittedRef = useRef(false);
+  const milestoneTimerRef = useRef<number | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (milestoneTimerRef.current !== null) window.clearTimeout(milestoneTimerRef.current);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+    };
+  }, []);
 
   const syncServerRun = useCallback(
     async (finalScore: number, maxTile: number, won: boolean) => {
@@ -254,7 +263,8 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
           syncedMilestonesRef.current.add(highestMerge);
           const tierLabel = TIER_LABELS[highestMerge] || String(highestMerge);
           setMilestoneNotice(`Unlocked ${highestMerge} · ${tierLabel}!`);
-          window.setTimeout(() => setMilestoneNotice(null), 2400);
+          if (milestoneTimerRef.current !== null) window.clearTimeout(milestoneTimerRef.current);
+          milestoneTimerRef.current = window.setTimeout(() => setMilestoneNotice(null), 2400);
           if (highestMerge >= 256 && !runSubmittedRef.current) {
             void syncServerRun(nextScore, maxTile, maxTile >= 2048);
           }
@@ -384,10 +394,12 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
         content: `Hit ${Math.max(score, stats.best2048Score).toLocaleString()} pts (reached ${maxTile} · ${tierName}) in Campus 2048 on Campus Arena! Can you beat my semester run?`,
       });
       setShareMsg('Posted to Feed');
-      window.setTimeout(() => setShareMsg(null), 2500);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareMsg(null), 2500);
     } catch {
       setShareMsg('Failed to post');
-      window.setTimeout(() => setShareMsg(null), 2500);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareMsg(null), 2500);
     }
   };
 
@@ -498,6 +510,9 @@ export function Campus2048Game({ stats, onStatsUpdated, onRunSubmitted }: Campus
         <div
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
+          onTouchCancel={() => {
+            swipeRef.current = null;
+          }}
           className="touch-none select-none rounded-[22px] sm:rounded-[26px] p-2 sm:p-3 bg-[#E4E8F2] dark:bg-[#101626] border border-slate-900/[0.07] dark:border-white/[0.08] shadow-inner"
         >
           <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5">

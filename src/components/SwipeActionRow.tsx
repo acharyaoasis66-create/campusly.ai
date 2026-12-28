@@ -164,6 +164,17 @@ export function SwipeActionRow({
     updateOffset(0);
   }, [leftAction, rightAction, updateOffset]);
 
+  const cancelTouch = useCallback(() => {
+    const state = startRef.current;
+    if (!state.active && state.locked !== 'x' && offsetRef.current === 0) return;
+    state.active = false;
+    state.locked = null;
+    setDragging(false);
+    if (offsetRef.current !== 0) {
+      updateOffset(0);
+    }
+  }, [updateOffset]);
+
   const handleClickCapture = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     if (Date.now() < suppressClickUntilRef.current) {
       e.preventDefault();
@@ -182,7 +193,7 @@ export function SwipeActionRow({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={finishTouch}
-      onTouchCancel={finishTouch}
+      onTouchCancel={cancelTouch}
       onClickCapture={handleClickCapture}
       className={`relative overflow-hidden ${className}`}
     >

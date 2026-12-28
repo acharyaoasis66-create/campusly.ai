@@ -133,6 +133,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.style.setProperty('--theme-wipe-r', `${Math.ceil(maxRadius)}px`);
     root.classList.add('theme-wiping');
 
+    const safetyTimer = window.setTimeout(() => {
+      root.classList.remove('theme-wiping');
+    }, 800);
+
     try {
       const docWithVt = document as Document & {
         startViewTransition: (cb: () => void) => {
@@ -147,9 +151,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       });
 
       void transition.finished.finally(() => {
+        window.clearTimeout(safetyTimer);
         root.classList.remove('theme-wiping');
       });
     } catch {
+      window.clearTimeout(safetyTimer);
       root.classList.remove('theme-wiping');
       commit();
     }

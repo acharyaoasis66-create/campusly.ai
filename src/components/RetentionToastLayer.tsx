@@ -1,19 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Flame, Gift, Sparkles, Trophy, Zap } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { subscribeRetentionToasts, type RetentionToastEvent } from '../lib/retentionLoop';
 
 export function RetentionToastLayer() {
   const [items, setItems] = useState<RetentionToastEvent[]>([]);
+  const timersRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
+    const timers = timersRef.current;
     const unsub = subscribeRetentionToasts((evt) => {
       setItems((prev) => [...prev.slice(-2), evt]);
-      window.setTimeout(() => {
+      const id = window.setTimeout(() => {
+        timers.delete(id);
         setItems((prev) => prev.filter((item) => item.id !== evt.id));
       }, 1650);
+      timers.add(id);
     });
-    return unsub;
+    return () => {
+      unsub();
+      for (const id of timers) {
+        window.clearTimeout(id);
+      }
+      timers.clear();
+    };
   }, []);
 
   if (items.length === 0) return null;

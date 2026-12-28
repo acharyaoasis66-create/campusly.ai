@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { playArenaPop, playStreakLevelUp, playWrongBuzz } from '../../lib/arenaAudio';
+import { useBackButtonClose } from '../../lib/backNavigation';
 import { hapticTap } from '../../lib/haptics';
 import {
   type ArenaMode,
@@ -133,6 +134,8 @@ export function CampusPulseDeck({
   const [sessionXp, setSessionXp] = useState(0);
   const [combo, setCombo] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
+
+  useBackButtonClose(fullscreen, () => setFullscreen(false));
 
   const [votesByTake, setVotesByTake] = useState<Record<string, TakeChoice>>(() =>
     loadUserTakeVotes(uid),
@@ -373,6 +376,9 @@ export function CampusPulseDeck({
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={() => {
+          touchStartYRef.current = null;
+        }}
         onWheel={handleWheel}
         className={`relative overflow-hidden rounded-[28px] border border-slate-900/10 dark:border-white/12 shadow-xl ${
           fullscreen

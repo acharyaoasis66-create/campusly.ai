@@ -37,6 +37,7 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import { emitPipEvent } from '../lib/pipEvents';
 import {
@@ -307,6 +308,32 @@ export function QuestsView({
   const [qInstructionsText, setQInstructionsText] = useState('');
   const [qStages, setQStages] = useState<DraftStage[]>([]);
   const [savingQuest, setSavingQuest] = useState(false);
+  const [busyAdminQuestId, setBusyAdminQuestId] = useState<string | null>(null);
+
+  const copiedCodeTimerRef = useRef<number | null>(null);
+  const joiningQuestIdsRef = useRef<Set<string>>(new Set());
+  const invitingUidsRef = useRef<Set<string>>(new Set());
+
+  useBackButtonClose(inviteOpen, () => setInviteOpen(false));
+
+  useEffect(() => {
+    return () => {
+      if (copiedCodeTimerRef.current !== null) {
+        window.clearTimeout(copiedCodeTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!inviteOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInviteOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [inviteOpen]);
 
   const showToast = useCallback(
     (kind: 'ok' | 'err', text: string) => {
@@ -528,6 +555,9 @@ export function QuestsView({
   // Actions
   const handleJoinOrStart = async (quest: Quest, mode: 'saved' | 'in_progress') => {
     if (!profile) return;
+    const lockKey = `${quest.id}:${mode}`;
+    if (joiningQuestIdsRef.current.has(lockKey)) return;
+    joiningQuestIdsRef.current.add(lockKey);
     try {
       const existing = participations[quest.id];
       if (mode === 'saved' && existing?.status === 'saved') {
@@ -557,6 +587,8 @@ export function QuestsView({
       }
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Unable to update quest status.');
+    } finally {
+      joiningQuestIdsRef.current.delete(lockKey);
     }
   };
 
@@ -620,6 +652,7 @@ export function QuestsView({
 
   const handleSubmitWork = async (e: React.FormEvent, quest: Quest) => {
     e.preventDefault();
+    if (submittingWork || uploadingMedia || uploadingFile) return;
     if (subSummary.trim().length < 25) {
       showToast('err', 'Please write at least 25 characters describing your work or takeaway.');
       return;
@@ -715,6 +748,8 @@ export function QuestsView({
 
   const handleInviteClassmate = async (recipient: UserProfile, quest: Quest, teamCode?: string) => {
     if (!profile) return;
+    if (invitingUidsRef.current.has(recipient.uid)) return;
+    invitingUidsRef.current.add(recipient.uid);
     try {
       await inviteClassmateToQuest({
         actor: profile,
@@ -726,11 +761,13 @@ export function QuestsView({
       showToast('ok', `Invited ${recipient.displayName} to ${quest.title}.`);
     } catch (err) {
       showToast('err', err instanceof Error ? err.message : 'Unable to send invite.');
+    } finally {
+      invitingUidsRef.current.delete(recipient.uid);
     }
   };
 
   const handleShareToFeed = async (quest: Quest) => {
-    if (!profile) return;
+    if (!profile || sharingFeed) return;
     setSharingFeed(true);
     try {
       const sub = mySubmissions[quest.id];
@@ -751,7 +788,7 @@ export function QuestsView({
   };
 
   const handleToggleLeaderboardOptIn = async () => {
-    if (!stats) return;
+    if (!stats || togglingOptIn) return;
     const nextVal = !stats.showOnLeaderboard;
     setTogglingOptIn(true);
     try {
@@ -777,6 +814,7 @@ export function QuestsView({
     submission: QuestSubmission,
     decision: 'approved' | 'rejected',
   ) => {
+    if (reviewingId) return;
     setReviewingId(submission.id);
     try {
       await reviewQuestSubmission({
@@ -854,7 +892,7 @@ export function QuestsView({
 
   const handleSaveAdminQuest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile || !isAdmin) return;
+    if (!profile || !isAdmin || savingQuest) return;
     if (qTitle.trim().length < 3 || qDescription.trim().length < 10) {
       showToast('err', 'Add a clear title (3+ chars) and description (10+ chars).');
       return;
@@ -1200,7 +1238,13 @@ export function QuestsView({
                         try {
                           await navigator.clipboard.writeText(myTeam.inviteCode);
                           setCopiedCode(true);
-                          setTimeout(() => setCopiedCode(false), 1800);
+                          if (copiedCodeTimerRef.current !== null) {
+                            window.clearTimeout(copiedCodeTimerRef.current);
+                          }
+                          copiedCodeTimerRef.current = window.setTimeout(() => {
+                            copiedCodeTimerRef.current = null;
+                            setCopiedCode(false);
+                          }, 1800);
                         } catch {
                           // ignore
                         }
@@ -1557,6 +1601,7 @@ export function QuestsView({
                       disabled={uploadingMedia}
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
+                          e.target.value = '';
                           if (!file || !profile) return;
                           setUploadingMedia(true);
                           const prevMediaUrl = subMediaUrl;
@@ -1584,6 +1629,7 @@ export function QuestsView({
                         disabled={uploadingFile}
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
+                          e.target.value = '';
                           if (!file || !profile) return;
                           setUploadingFile(true);
                           const prevFileUrl = subFileUrl;
@@ -1634,7 +1680,7 @@ export function QuestsView({
                   </p>
                   <button
                     type="submit"
-                    disabled={submittingWork || subSummary.trim().length < 25}
+                    disabled={submittingWork || uploadingMedia || uploadingFile || subSummary.trim().length < 25}
                     className="campus-btn-primary min-h-[42px] px-5 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-40 shrink-0"
                   >
                     <Send className="w-4 h-4" />
@@ -2980,15 +3026,20 @@ export function QuestsView({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
+                          disabled={busyAdminQuestId === q.id}
                           onClick={async () => {
+                            if (busyAdminQuestId) return;
+                            setBusyAdminQuestId(q.id);
                             try {
                               await adminToggleQuestFeatured(q.id, !q.isFeatured);
                               await loadAllQuestData();
                             } catch (err) {
                               showToast('err', err instanceof Error ? err.message : 'Update failed.');
+                            } finally {
+                              setBusyAdminQuestId(null);
                             }
                           }}
-                          className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 ${
+                          className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-50 ${
                             q.isFeatured
                               ? 'border-[#F9632B]/40 bg-[#F9632B]/10 text-[#F9632B]'
                               : 'border-slate-900/10 dark:border-white/10 text-slate-500'
@@ -2999,24 +3050,30 @@ export function QuestsView({
                         </button>
                         <button
                           type="button"
+                          disabled={busyAdminQuestId === q.id}
                           onClick={() => loadQuestIntoStudio(q)}
-                          className="min-h-[34px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold"
+                          className="min-h-[34px] px-3 rounded-xl border border-slate-900/10 dark:border-white/10 text-xs font-semibold disabled:opacity-50"
                         >
                           Edit
                         </button>
                         <button
                           type="button"
+                          disabled={busyAdminQuestId === q.id}
                           onClick={async () => {
+                            if (busyAdminQuestId) return;
+                            setBusyAdminQuestId(q.id);
                             try {
                               await adminDeleteQuest(q.id);
                               setQuests((prev) => prev.filter((item) => item.id !== q.id));
                               showToast('ok', `Deleted "${q.title}".`);
                             } catch (err) {
                               showToast('err', err instanceof Error ? err.message : 'Delete failed.');
+                            } finally {
+                              setBusyAdminQuestId(null);
                             }
                           }}
                           aria-label={`Delete ${q.title}`}
-                          className="min-h-[34px] px-2.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                          className="min-h-[34px] px-2.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

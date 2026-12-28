@@ -106,7 +106,8 @@ export function MentionAutocomplete({
                 type="button"
                 role="option"
                 aria-selected={active}
-                onMouseDown={(e) => {
+                onPointerDown={(e) => {
+                  if (e.pointerType === 'mouse' && e.button !== 0) return;
                   // Prevent textarea/input blur before insertion runs
                   e.preventDefault();
                   onSelect(item);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -89,11 +89,20 @@ export function DailyLoopCard({ onOpenArena, onStartPostWithPrompt }: DailyLoopC
   const [burstKey, setBurstKey] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [freshReward, setFreshReward] = useState<LoopCollectible | null>(null);
+  const spinTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setState(loadRetentionState(uid));
     return subscribeRetentionState(uid, (next) => setState(next));
   }, [uid]);
+
+  useEffect(() => {
+    return () => {
+      if (spinTimerRef.current !== null) {
+        window.clearTimeout(spinTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -150,7 +159,11 @@ export function DailyLoopCard({ onOpenArena, onStartPostWithPrompt }: DailyLoopC
     if (spinning || state.dailySpinUsed) return;
     hapticTap('medium');
     setSpinning(true);
-    window.setTimeout(() => {
+    if (spinTimerRef.current !== null) {
+      window.clearTimeout(spinTimerRef.current);
+    }
+    spinTimerRef.current = window.setTimeout(() => {
+      spinTimerRef.current = null;
       const { state: next } = spinDailyPrompt(uid);
       setState(next);
       setSpinning(false);

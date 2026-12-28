@@ -329,11 +329,9 @@ export function MobileScreenPresenter({
     const valid = loaded.filter((x): x is SlideItem => Boolean(x));
     if (valid.length === 0) return;
     hapticTap('light');
-    setSlides((prev) => {
-      const next = [...prev, ...valid];
-      setSlideIdx(prev.length);
-      return next;
-    });
+    const nextIndex = slidesRef.current.length;
+    setSlides((prev) => [...prev, ...valid]);
+    setSlideIdx(nextIndex);
   };
 
   const handleUndo = () => {

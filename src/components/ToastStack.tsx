@@ -48,6 +48,7 @@ export function ToastStack() {
               drag="x"
               dragConstraints={{ left: -140, right: 180 }}
               dragElastic={0.22}
+              dragMomentum={false}
               onDragEnd={(_, info) => {
                 if (Math.abs(info.offset.x) > 68 || Math.abs(info.velocity.x) > 420) {
                   dismissToast(item.id);
@@ -57,6 +58,7 @@ export function ToastStack() {
               onMouseLeave={() => resumeToast(item.id)}
               onTouchStart={() => pauseToast(item.id)}
               onTouchEnd={() => resumeToast(item.id)}
+              onTouchCancel={() => resumeToast(item.id)}
               className={`pointer-events-auto campus-gpu-layer rounded-2xl bg-white/95 dark:bg-[#121826]/95 backdrop-blur-xl border ${toneBorder} shadow-[0_14px_34px_-12px_rgba(15,23,42,0.28)] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.75)] px-3.5 py-2.5 flex items-center gap-2.5 touch-pan-y select-none cursor-grab active:cursor-grabbing`}
             >
               <ToastToneIcon tone={item.tone} />
@@ -75,6 +77,7 @@ export function ToastStack() {
               {item.action && (
                 <button
                   type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => {
                     item.action?.onClick();
                     dismissToast(item.id);
@@ -87,6 +90,7 @@ export function ToastStack() {
 
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => dismissToast(item.id)}
                 aria-label="Dismiss alert"
                 className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] transition-colors shrink-0 cursor-pointer"

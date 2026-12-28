@@ -63,12 +63,27 @@ export function GroupInviteAcceptModal({
     };
   }, [token]);
 
-  if (!token || typeof document === 'undefined') return null;
-
   const handleClose = () => {
     clearPendingInviteToken();
     onDismiss();
   };
+
+  useEffect(() => {
+    if (!token) {
+      setJoining(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !joining) {
+        clearPendingInviteToken();
+        onDismiss();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [token, joining, onDismiss]);
+
+  if (!token || typeof document === 'undefined') return null;
 
   const handleAccept = async () => {
     if (joining) return;

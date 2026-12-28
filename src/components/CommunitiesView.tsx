@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Link2, Lock, Plus, Search, Shield, Upload, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { COMMUNITY_CATEGORIES, isSafeUrl } from '../lib/constants';
 import { emitPipEvent } from '../lib/pipEvents';
 import {
@@ -76,6 +77,25 @@ export function CommunitiesView({
   const [detailTab, setDetailTab] = useState<'feed' | 'members'>('feed');
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [fetchedCommunity, setFetchedCommunity] = useState<Community | null>(null);
+  const [membershipBusy, setMembershipBusy] = useState(false);
+  const [updatingRoleUid, setUpdatingRoleUid] = useState<string | null>(null);
+  const membershipBusyRef = useRef(false);
+
+  useBackButtonClose(createOpen, () => {
+    if (!creating && !uploadingCover) setCreateOpen(false);
+  });
+  useBackButtonClose(inviteModalOpen, () => setInviteModalOpen(false));
+
+  useEffect(() => {
+    if (!createOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !creating && !uploadingCover) {
+        setCreateOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [createOpen, creating, uploadingCover]);
 
   useEffect(() => {
     return subscribeCommunities(setCommunities);
@@ -100,6 +120,8 @@ export function CommunitiesView({
   }, [selectedCommunityId, listedCommunity]);
 
   useEffect(() => {
+    setDetailTab('feed');
+    setActionError(null);
     if (!selectedCommunityId) {
       setCommPosts([]);
       setMembers([]);
@@ -124,6 +146,7 @@ export function CommunitiesView({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating || uploadingCover) return;
     if (form.name.trim().length < 2 || form.description.trim().length < 4) {
       setFormError('Please provide a community name and short description.');
       return;
@@ -216,7 +239,11 @@ export function CommunitiesView({
                 {!isOwner && (
                   <button
                     type="button"
+                    disabled={membershipBusy}
                     onClick={async () => {
+                      if (membershipBusyRef.current) return;
+                      membershipBusyRef.current = true;
+                      setMembershipBusy(true);
                       setActionError(null);
                       try {
                         await toggleCommunityMembership(activeCommunity.id, profile, isMember);
@@ -230,9 +257,12 @@ export function CommunitiesView({
                         setActionError(
                           err instanceof Error ? err.message : 'Unable to update membership.',
                         );
+                      } finally {
+                        membershipBusyRef.current = false;
+                        setMembershipBusy(false);
                       }
                     }}
-                    className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                    className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
                       isMember
                         ? 'border border-slate-900/12 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-white/5'
                         : 'campus-btn-primary'
@@ -290,7 +320,11 @@ export function CommunitiesView({
                 <span>Join this community to post and collaborate with members.</span>
                 <button
                   type="button"
+                  disabled={membershipBusy}
                   onClick={async () => {
+                    if (membershipBusyRef.current) return;
+                    membershipBusyRef.current = true;
+                    setMembershipBusy(true);
                     setActionError(null);
                     try {
                       await toggleCommunityMembership(activeCommunity.id, profile, false);
@@ -298,9 +332,12 @@ export function CommunitiesView({
                       setActionError(
                         err instanceof Error ? err.message : 'Unable to join community.',
                       );
+                    } finally {
+                      membershipBusyRef.current = false;
+                      setMembershipBusy(false);
                     }
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-blue-700 text-white font-semibold shrink-0"
+                  className="px-3 py-1.5 rounded-lg bg-blue-700 text-white font-semibold shrink-0 disabled:opacity-50"
                 >
                   Join
                 </button>
@@ -342,7 +379,10 @@ export function CommunitiesView({
                 {isOwner && m.userId !== profile.uid && (
                   <button
                     type="button"
+                    disabled={updatingRoleUid === m.userId}
                     onClick={async () => {
+                      if (updatingRoleUid) return;
+                      setUpdatingRoleUid(m.userId);
                       setActionError(null);
                       try {
                         await updateCommunityMemberRole(
@@ -354,9 +394,11 @@ export function CommunitiesView({
                         setActionError(
                           err instanceof Error ? err.message : 'Unable to update member role.',
                         );
+                      } finally {
+                        setUpdatingRoleUid(null);
                       }
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium flex items-center gap-1 disabled:opacity-50"
                   >
                     <Shield className="w-3.5 h-3.5" />
                     <span>{m.role === 'moderator' ? 'Remove Mod' : 'Make Mod'}</span>
@@ -508,7 +550,9 @@ export function CommunitiesView({
       {/* Create Community Modal */}
       {createOpen && (
         <div
-          onClick={() => setCreateOpen(false)}
+          onClick={() => {
+            if (!creating && !uploadingCover) setCreateOpen(false);
+          }}
           className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
@@ -521,9 +565,10 @@ export function CommunitiesView({
               <h3 className="font-display text-lg font-bold">Create a Community</h3>
               <button
                 type="button"
+                disabled={creating || uploadingCover}
                 onClick={() => setCreateOpen(false)}
                 aria-label="Close modal"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -602,6 +647,7 @@ export function CommunitiesView({
                     className="hidden"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = '';
                       if (!file) return;
                       setUploadingCover(true);
                       setFormError(null);
@@ -648,14 +694,15 @@ export function CommunitiesView({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={creating || uploadingCover}
                 onClick={() => setCreateOpen(false)}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={creating}
+                disabled={creating || uploadingCover}
                 className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold rounded-xl campus-btn-primary disabled:opacity-50 cursor-pointer"
               >
                 {creating ? 'Creating...' : 'Create'}

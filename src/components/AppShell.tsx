@@ -51,6 +51,7 @@ import {
 } from '../services/campuslyService';
 import type { ArenaMode } from '../services/arenaService';
 import { dispatchDailyHotTakeNotification } from '../services/dailyHotTakeNotification';
+import { parseFlipChallengeUrl, type FlipChallengeSeed } from '../services/flipChallengeService';
 import type { AppRoute, CampusEvent, Conversation, NotificationItem } from '../types/campusly';
 import { AudioCallOverlay } from './AudioCallOverlay';
 import { Avatar } from './Avatar';
@@ -199,6 +200,7 @@ export function AppShell() {
     room: string;
     nonce: number;
   } | null>(null);
+  const [flipChallengeRequest, setFlipChallengeRequest] = useState<FlipChallengeSeed | null>(null);
   const [viewedProfileUid, setViewedProfileUid] = useState<string>(profile?.uid || '');
   const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
@@ -240,6 +242,7 @@ export function AppShell() {
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
   const dailyTakeCheckDoneRef = useRef<string | null>(null);
   const liveAlertTimerRef = useRef<number | null>(null);
+  const dailyTakeTimerRef = useRef<number | null>(null);
   const routeRef = useRef<AppRoute>(route);
   const activeConversationIdRef = useRef<string | null>(activeConversationId);
   const scrollPositionsRef = useRef<Partial<Record<AppRoute, number>>>({});
@@ -277,6 +280,22 @@ export function AppShell() {
   useBackButtonClose(commandOpen, () => setCommandOpen(false));
   useBackButtonClose(notifPromptOpen, () => setNotifPromptOpen(false));
   useBackButtonClose(Boolean(pendingInviteToken), () => setPendingInviteToken(null));
+
+  useEffect(() => {
+    if (!mobileMoreOpen && !quickComposeOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (quickComposeOpen) {
+        e.preventDefault();
+        setQuickComposeOpen(false);
+      } else if (mobileMoreOpen) {
+        e.preventDefault();
+        setMobileMoreOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMoreOpen, quickComposeOpen]);
 
   const applySnapshotToState = useCallback(
     (snap: CampusHistorySnapshot, options?: { resetScroll?: boolean; immediate?: boolean }) => {
@@ -503,6 +522,14 @@ export function AppShell() {
     [navigateTo],
   );
 
+  const openFlipChallenge = useCallback(
+    (seed: FlipChallengeSeed) => {
+      setFlipChallengeRequest({ ...seed });
+      navigateTo('flip', { resetScroll: true });
+    },
+    [navigateTo],
+  );
+
   const handleSelectConversation = useCallback(
     (nextId: string | null) => {
       if (nextId === null) {
@@ -619,6 +646,19 @@ export function AppShell() {
           setPendingInviteToken(invite);
           return;
         }
+        if (r === 'flip') {
+          const parsedFlip = parseFlipChallengeUrl(rawUrl);
+          if (parsedFlip) {
+            setFlipChallengeRequest({
+              gameId: parsedFlip.gameId,
+              roomCode: parsedFlip.roomCode,
+              challengerName: parsedFlip.challengerName,
+              targetScore: parsedFlip.targetScore,
+            });
+            commitNavigation({ route: 'flip' }, { resetScroll: true, silentHaptic: true, immediate: true });
+            return;
+          }
+        }
         if (arenaRoomParam && arenaModeParam) {
           setArenaInitialMode(arenaModeParam as ArenaMode);
           setArenaJoinRequest({
@@ -710,6 +750,7 @@ export function AppShell() {
         targetType?: string;
         targetId?: string;
         notifType?: string;
+        actorName?: string;
       };
       if (!data) return;
 
@@ -759,7 +800,22 @@ export function AppShell() {
         setPendingLostFoundId(data.targetId || null);
         commitNavigation({ route: 'lost_found' }, { resetScroll: true, silentHaptic: true, immediate: true });
       } else if (data.targetType === 'arena') {
-        const [aMode, aRoom] = (data.targetId || '').split('::');
+        const rawTarget = data.targetId || '';
+        if (rawTarget.startsWith('flip::')) {
+          const [, fGameId, fRoom, fTargetStr] = rawTarget.split('::');
+          const parsedTarget = fTargetStr ? Number(fTargetStr) : NaN;
+          if (fGameId && fRoom) {
+            setFlipChallengeRequest({
+              gameId: fGameId,
+              roomCode: fRoom.trim().toUpperCase(),
+              challengerName: typeof data.actorName === 'string' ? data.actorName : undefined,
+              targetScore: Number.isFinite(parsedTarget) && parsedTarget > 0 ? Math.round(parsedTarget) : null,
+            });
+            commitNavigation({ route: 'flip' }, { resetScroll: true, silentHaptic: true, immediate: true });
+            return;
+          }
+        }
+        const [aMode, aRoom] = rawTarget.split('::');
         const targetMode = (aMode || 'pulse') as ArenaMode;
         setArenaInitialMode(targetMode);
         if (aRoom) {
@@ -869,7 +925,9 @@ export function AppShell() {
         seenNotifIdsRef.current = new Set(items.map((n) => n.id));
         if (dailyTakeCheckDoneRef.current !== profile.uid) {
           dailyTakeCheckDoneRef.current = profile.uid;
-          window.setTimeout(() => {
+          if (dailyTakeTimerRef.current) window.clearTimeout(dailyTakeTimerRef.current);
+          dailyTakeTimerRef.current = window.setTimeout(() => {
+            dailyTakeTimerRef.current = null;
             void dispatchDailyHotTakeNotification({
               profile,
               existingNotifications: items,
@@ -956,6 +1014,7 @@ export function AppShell() {
       u2();
       u3();
       if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+      if (dailyTakeTimerRef.current) window.clearTimeout(dailyTakeTimerRef.current);
     };
   }, [profile]);
 
@@ -1018,7 +1077,21 @@ export function AppShell() {
       setPendingLostFoundId(item.targetId || null);
       navigateTo('lost_found', { resetScroll: true });
     } else if (item.targetType === 'arena') {
-      const [aMode, aRoom] = (item.targetId || '').split('::');
+      const rawTarget = item.targetId || '';
+      if (rawTarget.startsWith('flip::')) {
+        const [, fGameId, fRoom, fTargetStr] = rawTarget.split('::');
+        const parsedTarget = fTargetStr ? Number(fTargetStr) : NaN;
+        if (fGameId && fRoom) {
+          openFlipChallenge({
+            gameId: fGameId,
+            roomCode: fRoom.trim().toUpperCase(),
+            challengerName: item.actorName || undefined,
+            targetScore: Number.isFinite(parsedTarget) && parsedTarget > 0 ? Math.round(parsedTarget) : null,
+          });
+          return;
+        }
+      }
+      const [aMode, aRoom] = rawTarget.split('::');
       openArena((aMode || 'pulse') as ArenaMode, aRoom || undefined);
     } else if (item.targetType === 'story') {
       setActiveStoryId(item.targetId);
@@ -1172,13 +1245,25 @@ export function AppShell() {
     }
   };
 
+  const handleShellTouchCancel = () => {
+    feedSwipeRef.current = {
+      tracking: false,
+      locked: false,
+      cancelled: false,
+      startX: 0,
+      startY: 0,
+      startTime: 0,
+    };
+    setFeedSwipeOffset(0);
+  };
+
   return (
     <AudioCallProvider>
     <div
       onTouchStart={handleShellTouchStart}
       onTouchMove={handleShellTouchMove}
       onTouchEnd={handleShellTouchEnd}
-      onTouchCancel={handleShellTouchEnd}
+      onTouchCancel={handleShellTouchCancel}
       className={`${
         isMessagesRoute
           ? 'h-[100dvh] overflow-hidden lg:h-auto lg:min-h-[100dvh] lg:overflow-visible'
@@ -1257,12 +1342,12 @@ export function AppShell() {
 
       {/* Main Responsive Container */}
       <div
-        className={`max-w-[1440px] mx-auto lg:grid lg:grid-cols-12 lg:gap-6 xl:gap-7 ${
+        className={`max-w-[1560px] mx-auto lg:grid lg:grid-cols-12 lg:gap-5 xl:gap-7 2xl:gap-8 ${
           isMessagesRoute ? 'h-full lg:h-auto px-0 lg:px-6' : 'px-3 sm:px-6'
         }`}
       >
         {/* Desktop Floating Liquid Glass App Rail */}
-        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col py-4 sticky top-0 h-screen">
+        <aside className="hidden lg:flex lg:col-span-3 xl:col-span-2 flex-col py-4 sticky top-0 h-[100dvh] min-w-0">
           <div className="campus-liquid-dock rounded-[28px] p-3.5 flex flex-col justify-between gap-3 h-full overflow-y-auto no-scrollbar relative">
             <div className="space-y-4">
               {/* Brand & Theme Switch */}
@@ -1482,6 +1567,7 @@ export function AppShell() {
                   onSelectConversation={handleSelectConversation}
                   onOpenProfile={openProfile}
                   onJoinArenaRoom={(mode, room) => openArena(mode as ArenaMode, room)}
+                  onJoinFlipChallenge={(seed) => openFlipChallenge(seed)}
                 />
               )}
               {route === 'communities' && (
@@ -1521,7 +1607,7 @@ export function AppShell() {
 
         {/* Desktop Right Context Rail */}
         {route !== 'messages' && (
-          <aside className="hidden xl:block xl:col-span-3 py-4 space-y-4 sticky top-0 h-screen overflow-y-auto no-scrollbar">
+          <aside className="hidden xl:block xl:col-span-3 py-4 space-y-4 sticky top-0 h-[100dvh] min-w-0 overflow-y-auto no-scrollbar">
             {/* Search & Quick Jump */}
             <form onSubmit={handleGlobalSearchSubmit} className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1746,11 +1832,11 @@ export function AppShell() {
       {/* Mobile Floating Liquid Glass Dock (opaque-frosted with direct backdrop blur so content never bleeds through) */}
       <nav
         aria-label="Mobile navigation"
-        className={`lg:hidden fixed bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] inset-x-2.5 sm:inset-x-5 max-w-[440px] mx-auto z-30 rounded-[28px] p-1.5 nav-no-callout campus-liquid-dock ${
-          isMobileChatOpen ? 'hidden md:block' : ''
+        className={`lg:hidden fixed bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] left-[max(0.625rem,env(safe-area-inset-left,0px))] right-[max(0.625rem,env(safe-area-inset-right,0px))] sm:left-5 sm:right-5 max-w-[440px] mx-auto z-30 rounded-[28px] p-1.5 nav-no-callout campus-liquid-dock ${
+          isMobileChatOpen ? 'hidden' : ''
         }`}
       >
-        <div className="relative z-10 grid grid-cols-5 h-[54px] items-center">
+        <div className="relative z-10 grid grid-cols-5 min-h-[54px] items-center">
           <motion.button
             type="button"
             whileTap={{ scale: 0.91 }}
@@ -1890,7 +1976,7 @@ export function AppShell() {
                       setMobileMoreOpen(false);
                       setQuickComposeOpen(true);
                     }}
-                    className="min-h-[38px] px-3 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] sm:min-h-[38px] px-3 rounded-xl campus-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <PenSquare className="w-3.5 h-3.5" />
                     <span>New Post</span>
@@ -2147,6 +2233,8 @@ export function AppShell() {
               onClose={() => navigateTo('feed')}
               onOpenProfile={(targetUid) => openProfile(targetUid)}
               onShowToast={showToast}
+              initialChallenge={flipChallengeRequest}
+              onInitialChallengeConsumed={() => setFlipChallengeRequest(null)}
             />
           </Suspense>
         )}

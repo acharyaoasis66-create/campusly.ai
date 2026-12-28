@@ -98,16 +98,22 @@ export function LostFoundView({
       onClearInitialListing?.();
       return;
     }
+    let active = true;
     fetchLostFoundById(initialListingId)
       .then((item) => {
+        if (!active) return;
         if (item) {
           setSelectedListing(item);
         }
         onClearInitialListing?.();
       })
       .catch(() => {
+        if (!active) return;
         onClearInitialListing?.();
       });
+    return () => {
+      active = false;
+    };
   }, [initialListingId, listings, onClearInitialListing]);
 
   const distinctColleges = useMemo(() => {
@@ -269,7 +275,7 @@ export function LostFoundView({
 
       {/* Tabs + Quick My College Scope */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="grid grid-cols-4 sm:inline-flex items-center gap-1 p-1 bg-white/80 dark:bg-[#101522] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08]">
+        <div className="flex overflow-x-auto no-scrollbar sm:inline-flex items-center gap-1 p-1 bg-white/80 dark:bg-[#101522] rounded-2xl border border-slate-900/[0.06] dark:border-white/[0.08]" data-no-flip-swipe>
           {(
             [
               { id: 'all', label: 'All Items', shortLabel: 'All' },
@@ -287,7 +293,7 @@ export function LostFoundView({
                   hapticTap('light');
                   setActiveTab(tab.id);
                 }}
-                className={`min-h-[44px] sm:min-h-[42px] px-1.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shrink-0 transition-all cursor-pointer truncate ${
+                className={`flex-1 sm:flex-initial min-h-[44px] sm:min-h-[42px] px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition-all cursor-pointer ${
                   active
                     ? 'bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'

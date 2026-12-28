@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -311,11 +311,16 @@ export function MessageLongPressOverlay({
 }: MessageLongPressOverlayProps) {
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copyCloseTimerRef = useRef<number | null>(null);
 
   useBackButtonClose(Boolean(message), onClose);
 
   useEffect(() => {
     if (!message) {
+      if (copyCloseTimerRef.current !== null) {
+        window.clearTimeout(copyCloseTimerRef.current);
+        copyCloseTimerRef.current = null;
+      }
       setHoveredLabel(null);
       setCopied(false);
       return;
@@ -324,7 +329,13 @@ export function MessageLongPressOverlay({
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (copyCloseTimerRef.current !== null) {
+        window.clearTimeout(copyCloseTimerRef.current);
+        copyCloseTimerRef.current = null;
+      }
+    };
   }, [message, onClose]);
 
   if (!message || typeof document === 'undefined') return null;
@@ -459,10 +470,17 @@ export function MessageLongPressOverlay({
             <button
               type="button"
               onClick={() => {
+                if (copied) return;
                 hapticTap('light');
                 onCopy();
                 setCopied(true);
-                window.setTimeout(() => onClose(), 380);
+                if (copyCloseTimerRef.current !== null) {
+                  window.clearTimeout(copyCloseTimerRef.current);
+                }
+                copyCloseTimerRef.current = window.setTimeout(() => {
+                  copyCloseTimerRef.current = null;
+                  onClose();
+                }, 380);
               }}
               className="min-h-[54px] px-2 py-2 rounded-2xl hover:bg-slate-100 dark:hover:bg-white/[0.08] flex flex-col items-center justify-center gap-1 text-slate-800 dark:text-slate-100 active:scale-95 transition-all cursor-pointer"
             >

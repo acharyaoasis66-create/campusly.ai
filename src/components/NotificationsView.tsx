@@ -272,7 +272,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
             <button
               type="button"
               onClick={() => {
-                void markAllNotificationsRead(unreadIds);
+                void markAllNotificationsRead(unreadIds).catch(() => {});
                 showToast({
                   id: 'notif-all-read',
                   title: 'All notifications marked as read',
@@ -433,7 +433,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                           icon: <Check className="w-4 h-4" />,
                           toneClass: 'bg-indigo-600 text-white',
                           onTrigger: () => {
-                            void markNotificationRead(n.id);
+                            void markNotificationRead(n.id).catch(() => {});
                             showToast({
                               id: 'notif-mark-read',
                               title: 'Marked as read',
@@ -453,7 +453,7 @@ export function NotificationsView({ notifications, onNavigateTarget }: Notificat
                   <button
                     type="button"
                     onClick={() => {
-                      if (!n.isRead) void markNotificationRead(n.id);
+                      if (!n.isRead) void markNotificationRead(n.id).catch(() => {});
                       onNavigateTarget(n);
                     }}
                     className={`w-full px-4 py-3.5 sm:px-5 sm:py-4 text-left flex items-start gap-3 sm:gap-3.5 transition-colors bg-white dark:bg-[#101522] hover:bg-[#F5F7FB] dark:hover:bg-[#151C2E] cursor-pointer ${

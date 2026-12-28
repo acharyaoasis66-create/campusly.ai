@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Bookmark,
@@ -15,6 +15,7 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import {
   ACADEMIC_DEPARTMENTS,
   ACADEMIC_YEARS,
@@ -95,6 +96,34 @@ export function ProfileView({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [respondingRequestUid, setRespondingRequestUid] = useState<string | null>(null);
+  const copiedShareTimerRef = useRef<number | null>(null);
+
+  const canCloseEdit = !savingEdit && !uploadingAvatar && !uploadingCover;
+  useBackButtonClose(Boolean(listModal), () => setListModal(null));
+  useBackButtonClose(editOpen, () => {
+    if (canCloseEdit) setEditOpen(false);
+  });
+
+  useEffect(() => {
+    return () => {
+      if (copiedShareTimerRef.current) window.clearTimeout(copiedShareTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!listModal && !editOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (editOpen) {
+        if (canCloseEdit) setEditOpen(false);
+      } else if (listModal) {
+        setListModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [listModal, editOpen, canCloseEdit]);
 
   useEffect(() => {
     let active = true;
@@ -210,6 +239,7 @@ export function ProfileView({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingEdit || uploadingAvatar || uploadingCover) return;
     setSavingEdit(true);
     setEditError(null);
     try {
@@ -317,7 +347,8 @@ export function ProfileView({
                       `${window.location.origin}/?u=${viewedProfile.username}`,
                     );
                     setCopiedShare(true);
-                    setTimeout(() => setCopiedShare(false), 1800);
+                    if (copiedShareTimerRef.current) window.clearTimeout(copiedShareTimerRef.current);
+                    copiedShareTimerRef.current = window.setTimeout(() => setCopiedShare(false), 1800);
                     showToast({ id: 'profile-copy', title: 'Profile link copied', tone: 'success' });
                   } catch {
                     // Ignore
@@ -551,7 +582,10 @@ export function ProfileView({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
+                          disabled={respondingRequestUid === u.uid}
                           onClick={async () => {
+                            if (respondingRequestUid === u.uid) return;
+                            setRespondingRequestUid(u.uid);
                             try {
                               await respondToFollowRequest(
                                 `${u.uid}_${currentUser.uid}`,
@@ -567,15 +601,20 @@ export function ProfileView({
                               setActionError(
                                 err instanceof Error ? err.message : 'Unable to accept request.',
                               );
+                            } finally {
+                              setRespondingRequestUid(null);
                             }
                           }}
-                          className="min-h-[40px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold rounded-xl bg-blue-700 text-white"
+                          className="min-h-[40px] sm:min-h-[32px] px-3 py-1.5 text-xs font-semibold rounded-xl bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
                         >
                           Accept
                         </button>
                         <button
                           type="button"
+                          disabled={respondingRequestUid === u.uid}
                           onClick={async () => {
+                            if (respondingRequestUid === u.uid) return;
+                            setRespondingRequestUid(u.uid);
                             try {
                               await respondToFollowRequest(
                                 `${u.uid}_${currentUser.uid}`,
@@ -591,9 +630,11 @@ export function ProfileView({
                               setActionError(
                                 err instanceof Error ? err.message : 'Unable to decline request.',
                               );
+                            } finally {
+                              setRespondingRequestUid(null);
                             }
                           }}
-                          className="min-h-[40px] sm:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700"
+                          className="min-h-[40px] sm:min-h-[32px] px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 disabled:opacity-50 cursor-pointer"
                         >
                           Decline
                         </button>
@@ -610,7 +651,9 @@ export function ProfileView({
       {/* Edit Profile Modal */}
       {editOpen && (
         <div
-          onClick={() => setEditOpen(false)}
+          onClick={() => {
+            if (canCloseEdit) setEditOpen(false);
+          }}
           className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
@@ -623,9 +666,12 @@ export function ProfileView({
               <h3 className="font-display text-lg font-bold">Edit Profile</h3>
               <button
                 type="button"
-                onClick={() => setEditOpen(false)}
+                disabled={!canCloseEdit}
+                onClick={() => {
+                  if (canCloseEdit) setEditOpen(false);
+                }}
                 aria-label="Close modal"
-                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-45"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -748,6 +794,7 @@ export function ProfileView({
                         className="hidden"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
+                          e.target.value = '';
                           if (!file) return;
                           setUploadingAvatar(true);
                           setEditError(null);
@@ -790,6 +837,7 @@ export function ProfileView({
                         className="hidden"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
+                          e.target.value = '';
                           if (!file) return;
                           setUploadingCover(true);
                           setEditError(null);
@@ -826,17 +874,20 @@ export function ProfileView({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditOpen(false)}
-                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer"
+                disabled={!canCloseEdit}
+                onClick={() => {
+                  if (canCloseEdit) setEditOpen(false);
+                }}
+                className="min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer disabled:opacity-45"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={savingEdit}
+                disabled={!canCloseEdit}
                 className="min-h-[44px] sm:min-h-[38px] px-5 py-2 text-xs font-semibold rounded-xl bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
               >
-                {savingEdit ? 'Saving...' : 'Save changes'}
+                {savingEdit ? 'Saving...' : uploadingAvatar || uploadingCover ? 'Uploading...' : 'Save changes'}
               </button>
             </div>
           </form>

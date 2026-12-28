@@ -246,6 +246,7 @@ export function AuthScreen() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (busy) return;
               setError(null);
               if (!passwordRules.every((r) => r.ok)) {
                 setError('Please satisfy all password requirements.');
@@ -367,6 +368,7 @@ export function AuthScreen() {
               type="button"
               disabled={busy}
               onClick={async () => {
+                if (busy) return;
                 setBusy(true);
                 setError(null);
                 try {
@@ -390,6 +392,7 @@ export function AuthScreen() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setInfo(null);
     setBusy(true);
@@ -578,12 +581,13 @@ export function AuthScreen() {
                   <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#EEF1F7] dark:bg-[#171E30] border border-slate-900/[0.06] dark:border-white/[0.07]">
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() => {
                         setMode('signin');
                         setError(null);
                         setInfo(null);
                       }}
-                      className={`min-h-[42px] rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[42px] rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer disabled:opacity-60 ${
                         mode === 'signin'
                           ? 'bg-white dark:bg-[#222B42] text-[#0F172A] dark:text-white shadow-sm'
                           : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
@@ -593,12 +597,13 @@ export function AuthScreen() {
                     </button>
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() => {
                         setMode('signup');
                         setError(null);
                         setInfo(null);
                       }}
-                      className={`min-h-[42px] rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[42px] rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer disabled:opacity-60 ${
                         mode === 'signup'
                           ? 'bg-white dark:bg-[#222B42] text-[#0F172A] dark:text-white shadow-sm'
                           : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'

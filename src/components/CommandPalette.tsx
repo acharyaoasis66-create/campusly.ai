@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { fetchAllProfiles, subscribeCommunities } from '../services/campuslyService';
+import { useBackButtonClose } from '../lib/backNavigation';
 import type { AppRoute, Community, UserProfile } from '../types/campusly';
 import { Avatar } from './Avatar';
 
@@ -59,11 +60,20 @@ export function CommandPalette({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  useBackButtonClose(open, onClose);
+
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setSelectedIndex(0);
-    window.setTimeout(() => inputRef.current?.focus(), 20);
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onWindowKeyDown);
 
     let active = true;
     fetchAllProfiles(30)
@@ -78,9 +88,11 @@ export function CommandPalette({
 
     return () => {
       active = false;
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onWindowKeyDown);
       unsub();
     };
-  }, [open]);
+  }, [open, onClose]);
 
   const actions = useMemo<ActionEntry[]>(
     () => [

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgeCheck,
   Check,
@@ -164,6 +164,15 @@ export function AdminAccountsPanel({
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedSql, setCopiedSql] = useState(false);
+  const copiedIdTimerRef = useRef<number | null>(null);
+  const copiedSqlTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedIdTimerRef.current) window.clearTimeout(copiedIdTimerRef.current);
+      if (copiedSqlTimerRef.current) window.clearTimeout(copiedSqlTimerRef.current);
+    };
+  }, []);
 
   const loadAccounts = useCallback(async () => {
     if (!isAdmin) return;
@@ -217,7 +226,8 @@ export function AdminAccountsPanel({
       await navigator.clipboard.writeText(email);
       setCopiedId(userId);
       showToast({ id: `copy-email-${userId}`, title: `Copied ${email}`, tone: 'success' });
-      window.setTimeout(() => {
+      if (copiedIdTimerRef.current) window.clearTimeout(copiedIdTimerRef.current);
+      copiedIdTimerRef.current = window.setTimeout(() => {
         setCopiedId((cur) => (cur === userId ? null : cur));
       }, 1600);
     } catch {
@@ -230,7 +240,8 @@ export function AdminAccountsPanel({
       await navigator.clipboard.writeText(ADMIN_MIGRATION_SQL);
       setCopiedSql(true);
       showToast({ id: 'copy-admin-sql', title: 'SQL migration copied', tone: 'success' });
-      window.setTimeout(() => setCopiedSql(false), 2000);
+      if (copiedSqlTimerRef.current) window.clearTimeout(copiedSqlTimerRef.current);
+      copiedSqlTimerRef.current = window.setTimeout(() => setCopiedSql(false), 2000);
     } catch {
       showToast({ title: 'Unable to copy SQL', tone: 'error' });
     }
@@ -317,20 +328,20 @@ export function AdminAccountsPanel({
       {/* Summary Strip */}
       {!migrationMissing && !error && (
         <div className="grid grid-cols-3 border border-slate-900/[0.08] dark:border-white/[0.08] rounded-2xl divide-x divide-slate-900/[0.08] dark:divide-white/[0.08] bg-[#F7F6F2]/70 dark:bg-[#0D111A]/80">
-          <div className="px-3.5 py-2.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Total accounts</p>
+          <div className="px-2.5 sm:px-3.5 py-2.5 min-w-0">
+            <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">Total accounts</p>
             <p className="text-base sm:text-lg font-bold text-[#0F172A] dark:text-white font-mono tabular-nums mt-0.5">
               {loading ? '—' : totalCount}
             </p>
           </div>
-          <div className="px-3.5 py-2.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Confirmed email</p>
+          <div className="px-2.5 sm:px-3.5 py-2.5 min-w-0">
+            <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">Confirmed</p>
             <p className="text-base sm:text-lg font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
               {loading ? '—' : confirmedCount}
             </p>
           </div>
-          <div className="px-3.5 py-2.5">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Onboarded</p>
+          <div className="px-2.5 sm:px-3.5 py-2.5 min-w-0">
+            <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">Onboarded</p>
             <p className="text-base sm:text-lg font-bold text-[#0F172A] dark:text-white font-mono tabular-nums mt-0.5">
               {loading ? '—' : onboardedCount}
             </p>
@@ -559,7 +570,7 @@ export function AdminAccountsPanel({
                     <button
                       type="button"
                       onClick={() => void handleCopyEmail(acc.userId, acc.email)}
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg border border-slate-900/10 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      className="min-h-[40px] px-3 py-1 rounded-lg border border-slate-900/10 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       {copiedId === acc.userId ? (
                         <>

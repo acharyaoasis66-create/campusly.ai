@@ -471,14 +471,26 @@ export function PostCommentsModal({
                           }}
                           onChangeEditText={setEditingCommentText}
                           onSaveEdit={async (id) => {
-                            await editComment(post.id, id, editingCommentText);
-                            setEditingCommentId(null);
-                            showToast({ title: 'Comment updated', tone: 'success' });
+                            const trimmed = editingCommentText.trim();
+                            if (!trimmed) return;
+                            try {
+                              setActionError(null);
+                              await editComment(post.id, id, trimmed);
+                              setEditingCommentId(null);
+                              showToast({ title: 'Comment updated', tone: 'success' });
+                            } catch (err) {
+                              setActionError(err instanceof Error ? err.message : 'Unable to update comment.');
+                            }
                           }}
                           onCancelEdit={() => setEditingCommentId(null)}
                           onDeleteComment={async (id) => {
-                            await deleteComment(post.id, id);
-                            showToast({ title: 'Comment deleted' });
+                            try {
+                              setActionError(null);
+                              await deleteComment(post.id, id);
+                              showToast({ title: 'Comment deleted' });
+                            } catch (err) {
+                              setActionError(err instanceof Error ? err.message : 'Unable to delete comment.');
+                            }
                           }}
                           onReply={() => {
                             setReplyTo(c);
@@ -511,14 +523,26 @@ export function PostCommentsModal({
                                     }}
                                     onChangeEditText={setEditingCommentText}
                                     onSaveEdit={async (id) => {
-                                      await editComment(post.id, id, editingCommentText);
-                                      setEditingCommentId(null);
-                                      showToast({ title: 'Comment updated', tone: 'success' });
+                                      const trimmed = editingCommentText.trim();
+                                      if (!trimmed) return;
+                                      try {
+                                        setActionError(null);
+                                        await editComment(post.id, id, trimmed);
+                                        setEditingCommentId(null);
+                                        showToast({ title: 'Comment updated', tone: 'success' });
+                                      } catch (err) {
+                                        setActionError(err instanceof Error ? err.message : 'Unable to update comment.');
+                                      }
                                     }}
                                     onCancelEdit={() => setEditingCommentId(null)}
                                     onDeleteComment={async (id) => {
-                                      await deleteComment(post.id, id);
-                                      showToast({ title: 'Comment deleted' });
+                                      try {
+                                        setActionError(null);
+                                        await deleteComment(post.id, id);
+                                        showToast({ title: 'Comment deleted' });
+                                      } catch (err) {
+                                        setActionError(err instanceof Error ? err.message : 'Unable to delete comment.');
+                                      }
                                     }}
                                     onReply={() => {
                                       setReplyTo(r);
@@ -701,8 +725,9 @@ function ModalCommentRow({
             />
             <button
               type="button"
-              onClick={() => onSaveEdit(comment.id)}
-              className="min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              disabled={!editingText.trim()}
+              onClick={() => void onSaveEdit(comment.id)}
+              className="min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold disabled:opacity-45 cursor-pointer"
             >
               Save
             </button>

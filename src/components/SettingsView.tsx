@@ -77,6 +77,8 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
   } | null>(null);
   const [checkingPwaUpdate, setCheckingPwaUpdate] = useState(false);
   const [pwaUpdateMsg, setPwaUpdateMsg] = useState<string | null>(null);
+  const [changingPw, setChangingPw] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const embedded = isEmbeddedFrame();
   const blockedGuidance = getBlockedNotificationGuidance();
@@ -201,6 +203,7 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
   };
 
   const handleRecheckPermission = async () => {
+    if (busyPush) return;
     setNotifFeedback(null);
     await refreshDiagnostics(profile?.uid);
     const current = getBrowserNotificationPermission();
@@ -297,6 +300,7 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (changingPw) return;
     setPwMsg(null);
     if (newPassword.length < 8) {
       setPwMsg({ type: 'err', text: 'Password must be at least 8 characters.' });
@@ -306,6 +310,7 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
       setPwMsg({ type: 'err', text: 'Passwords do not match.' });
       return;
     }
+    setChangingPw(true);
     try {
       await changePassword(newPassword);
       setNewPassword('');
@@ -320,6 +325,8 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
             ? err.message
             : 'Re-authentication required. Sign out and back in before changing password.',
       });
+    } finally {
+      setChangingPw(false);
     }
   };
 
@@ -750,9 +757,10 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
             )}
             <button
               type="submit"
-              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+              disabled={changingPw}
+              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[#121417] dark:bg-white text-white dark:text-[#121417] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
             >
-              Update password
+              {changingPw ? 'Updating...' : 'Update password'}
             </button>
           </form>
         </section>
@@ -797,14 +805,19 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={deletingAccount}
                   onClick={() => setDeleteConfirm(false)}
-                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131822] cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131822] cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
+                  disabled={deletingAccount}
                   onClick={async () => {
+                    if (deletingAccount) return;
+                    setDeletingAccount(true);
+                    setDeleteError(null);
                     try {
                       await deleteAccount();
                     } catch (err) {
@@ -813,11 +826,13 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
                           ? err.message
                           : 'Please sign out and sign back in to confirm account deletion.',
                       );
+                    } finally {
+                      setDeletingAccount(false);
                     }
                   }}
-                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 text-white cursor-pointer disabled:opacity-50"
                 >
-                  Confirm permanent deletion
+                  {deletingAccount ? 'Deleting...' : 'Confirm permanent deletion'}
                 </button>
               </div>
             </div>

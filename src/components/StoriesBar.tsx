@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import {
   createStory,
@@ -296,18 +297,33 @@ function StoryComposerModal({
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const previewUrlRef = useRef('');
+  previewUrlRef.current = previewUrl;
+
+  useBackButtonClose(true, onClose);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prev;
-      if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+      window.removeEventListener('keydown', onKeyDown);
+      if (previewUrlRef.current.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrlRef.current);
+      }
     };
-  }, [previewUrl]);
+  }, [onClose]);
 
   const handleSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = e.target.files?.[0];
+    e.target.value = '';
     if (!picked) return;
     setError(null);
     if (!picked.type.startsWith('image/') && !picked.type.startsWith('video/')) {
@@ -399,6 +415,7 @@ function StoryComposerModal({
             <button
               type="button"
               onClick={() => {
+                if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
                 setFile(null);
                 setPreviewUrl('');
               }}
@@ -540,6 +557,23 @@ function StoryViewerModal({
   const holdTimerRef = useRef<number | null>(null);
   const holdPausedRef = useRef(false);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeYRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+  const replyNavTimerRef = useRef<number | null>(null);
+  const advancedStoryIdRef = useRef<string | null>(null);
+
+  useBackButtonClose(true, () => {
+    if (viewersOpen) setViewersOpen(false);
+    else onClose();
+  });
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (replyNavTimerRef.current) window.clearTimeout(replyNavTimerRef.current);
+    };
+  }, []);
 
   const goNext = useCallback(() => {
     if (!group) return;
@@ -578,6 +612,7 @@ function StoryViewerModal({
   // Record unique view when opening a story
   useEffect(() => {
     if (!story || !profile) return;
+    advancedStoryIdRef.current = null;
     setProgress(0);
     setViewersOpen(false);
     onViewed(story.id);
@@ -586,23 +621,25 @@ function StoryViewerModal({
     }
   }, [story?.id, story?.authorId, profile, onViewed]);
 
-  // Auto-advance timer for image stories
+  // Auto-advance timer for image stories (pure state tick; transition handled in effect below)
   useEffect(() => {
     if (!story || story.mediaType === 'video' || paused || viewersOpen) return;
     const stepMs = 50;
     const increment = (stepMs / IMAGE_STORY_DURATION_MS) * 100;
     const timer = window.setInterval(() => {
-      setProgress((prev) => {
-        if (prev + increment >= 100) {
-          window.clearInterval(timer);
-          goNext();
-          return 100;
-        }
-        return prev + increment;
-      });
+      setProgress((prev) => (prev >= 100 ? 100 : Math.min(100, prev + increment)));
     }, stepMs);
     return () => window.clearInterval(timer);
-  }, [story, paused, viewersOpen, goNext]);
+  }, [story, paused, viewersOpen]);
+
+  useEffect(() => {
+    if (!story || story.mediaType === 'video' || paused || viewersOpen) return;
+    if (progress >= 100 && advancedStoryIdRef.current !== story.id) {
+      advancedStoryIdRef.current = story.id;
+      setProgress(0);
+      goNext();
+    }
+  }, [progress, story, paused, viewersOpen, goNext]);
 
   // Sync video play/pause
   useEffect(() => {
@@ -619,9 +656,14 @@ function StoryViewerModal({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (viewersOpen) setViewersOpen(false);
+        else onClose();
+        return;
+      }
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight') goNext();
+      if (e.key === 'ArrowRight') goNext();
       else if (e.key === 'ArrowLeft') goPrev();
       else if (e.key === ' ') {
         e.preventDefault();
@@ -630,11 +672,13 @@ function StoryViewerModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, goNext, goPrev]);
+  }, [onClose, viewersOpen, goNext, goPrev]);
 
   const showTempToast = (msg: string) => {
     setFeedbackToast(msg);
-    window.setTimeout(() => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setFeedbackToast((prev) => (prev === msg ? null : prev));
     }, 2000);
   };
@@ -672,7 +716,9 @@ function StoryViewerModal({
       setReplyText('');
       showTempToast('Reply sent via DM');
       if (onOpenConversation) {
-        window.setTimeout(() => {
+        if (replyNavTimerRef.current) window.clearTimeout(replyNavTimerRef.current);
+        replyNavTimerRef.current = window.setTimeout(() => {
+          replyNavTimerRef.current = null;
           onClose();
           onOpenConversation(convId);
         }, 650);
@@ -706,7 +752,7 @@ function StoryViewerModal({
       role="dialog"
       aria-modal="true"
       aria-label={`${group.authorDisplayName}'s story`}
-      className="fixed inset-0 z-[100] h-[100dvh] w-screen bg-[#0A0D13]/96 backdrop-blur-md flex items-center justify-center select-none"
+      className="fixed inset-0 z-[100] h-[100dvh] w-full bg-[#0A0D13]/96 backdrop-blur-md flex items-center justify-center select-none"
       onClick={onClose}
     >
       {/* Desktop Prev Group / Story Chevron */}
@@ -728,7 +774,9 @@ function StoryViewerModal({
         onTouchStart={(e) => {
           const t = e.touches[0];
           swipeStartRef.current = { x: t.clientX, y: t.clientY };
+          swipeYRef.current = 0;
           holdPausedRef.current = false;
+          if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
           holdTimerRef.current = window.setTimeout(() => {
             holdPausedRef.current = true;
             setPaused(true);
@@ -738,7 +786,11 @@ function StoryViewerModal({
           if (!swipeStartRef.current) return;
           const dy = e.touches[0].clientY - swipeStartRef.current.y;
           if (dy > 14) {
-            if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+            if (holdTimerRef.current) {
+              window.clearTimeout(holdTimerRef.current);
+              holdTimerRef.current = null;
+            }
+            swipeYRef.current = dy;
             setSwipeY(dy);
           }
         }}
@@ -751,12 +803,27 @@ function StoryViewerModal({
             holdPausedRef.current = false;
             setPaused(false);
           }
-          if (swipeY > 110) {
+          const finalSwipeY = swipeYRef.current;
+          swipeYRef.current = 0;
+          swipeStartRef.current = null;
+          if (finalSwipeY > 110) {
             onClose();
             return;
           }
           setSwipeY(0);
+        }}
+        onTouchCancel={() => {
+          if (holdTimerRef.current) {
+            window.clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+          }
+          if (holdPausedRef.current) {
+            holdPausedRef.current = false;
+            setPaused(false);
+          }
+          swipeYRef.current = 0;
           swipeStartRef.current = null;
+          setSwipeY(0);
         }}
         style={{
           transform: swipeY > 0 ? `translateY(${swipeY}px) scale(${Math.max(0.9, 1 - swipeY / 900)})` : undefined,

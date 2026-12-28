@@ -14,6 +14,7 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import {
   fetchAllProfiles,
   subscribeCommunities,
@@ -112,6 +113,17 @@ export function ExploreView({
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
   const carouselRef = useRef<HTMLDivElement | null>(null);
+
+  useBackButtonClose(Boolean(profile?.isAdmin && adminModalOpen), () => setAdminModalOpen(false));
+
+  useEffect(() => {
+    if (!profile?.isAdmin || !adminModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAdminModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [profile?.isAdmin, adminModalOpen]);
 
   useEffect(() => {
     setSearchText(initialQuery);
@@ -268,7 +280,7 @@ export function ExploreView({
       <div
         key={student.uid}
         className={`campus-card campus-card-interactive rounded-[22px] p-4 flex flex-col items-center text-center relative ${
-          layout === 'carousel' ? 'w-[172px] sm:w-[192px] shrink-0 snap-start' : 'w-full min-w-0'
+          layout === 'carousel' ? 'w-[min(45vw,180px)] sm:w-[196px] lg:w-[212px] shrink-0 snap-start' : 'w-full min-w-0'
         }`}
       >
         {!q && (
@@ -406,7 +418,7 @@ export function ExploreView({
                     type="button"
                     onClick={() => slideCarousel(-1)}
                     aria-label="Previous suggestions"
-                    className="w-8 h-8 rounded-full border border-slate-900/[0.08] dark:border-white/[0.1] bg-white/80 dark:bg-[#101522] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white transition-colors cursor-pointer"
+                    className="w-9 h-9 rounded-full border border-slate-900/[0.08] dark:border-white/[0.1] bg-white/80 dark:bg-[#101522] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white transition-colors cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -414,7 +426,7 @@ export function ExploreView({
                     type="button"
                     onClick={() => slideCarousel(1)}
                     aria-label="Next suggestions"
-                    className="w-8 h-8 rounded-full border border-slate-900/[0.08] dark:border-white/[0.1] bg-white/80 dark:bg-[#101522] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white transition-colors cursor-pointer"
+                    className="w-9 h-9 rounded-full border border-slate-900/[0.08] dark:border-white/[0.1] bg-white/80 dark:bg-[#101522] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white transition-colors cursor-pointer"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -451,7 +463,7 @@ export function ExploreView({
               {[0, 1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="w-[172px] sm:w-[192px] shrink-0 campus-card rounded-[22px] p-4 flex flex-col items-center gap-2.5"
+                  className="w-[min(45vw,180px)] sm:w-[196px] lg:w-[212px] shrink-0 campus-card rounded-[22px] p-4 flex flex-col items-center gap-2.5"
                 >
                   <div className="w-16 h-16 rounded-full campus-skeleton" />
                   <div className="h-3.5 w-24 rounded-md campus-skeleton" />
@@ -490,7 +502,7 @@ export function ExploreView({
               </AnimatePresence>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
               <AnimatePresence initial={false}>
                 {matchingStudents.slice(0, 36).map((item) => (
                   <CollapsibleListItem key={item.student.uid}>

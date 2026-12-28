@@ -31,12 +31,14 @@ import {
   Search,
   Send,
   Smile,
+  Swords,
   Trash2,
   Users,
   Video,
   VideoOff,
   X,
 } from 'lucide-react';
+import { parseFlipChallengeUrl, type FlipChallengeSeed } from '../services/flipChallengeService';
 import { useAudioCall } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -96,6 +98,7 @@ interface MessagesViewProps {
   onSelectConversation: (id: string | null) => void;
   onOpenProfile: (uid: string) => void;
   onJoinArenaRoom?: (mode: string, roomCode: string) => void;
+  onJoinFlipChallenge?: (seed: FlipChallengeSeed) => void;
 }
 
 const ARENA_MODE_LABELS: Record<string, string> = {
@@ -225,6 +228,7 @@ export function MessagesView({
   onSelectConversation,
   onOpenProfile,
   onJoinArenaRoom,
+  onJoinFlipChallenge,
 }: MessagesViewProps) {
   const { profile, privateSettings } = useAuth();
   const { showToast } = useToast();
@@ -295,6 +299,8 @@ export function MessagesView({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const prevScrollHeightRef = useRef<number>(0);
+  const wasNearBottomRef = useRef<boolean>(true);
+  const lastScrolledConvIdRef = useRef<string | null>(null);
   const typingChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const lastTypingBroadcastRef = useRef<number>(0);
   const typingTimeoutRef = useRef<number | null>(null);
@@ -307,8 +313,10 @@ export function MessagesView({
     offset: number;
   } | null>(null);
   const justSwipedRef = useRef(false);
+  const justSwipedTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const justLongPressedRef = useRef(false);
+  const justLongPressedTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const lastBubbleTapRef = useRef<{ msgId: string; at: number } | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
@@ -440,6 +448,9 @@ export function MessagesView({
     setEmojiOpen(false);
     setHeaderMenuOpen(false);
     setMediaError(null);
+    swipeGestureRef.current = null;
+    setSwipeState(null);
+    wasNearBottomRef.current = true;
 
     if (!activeConversationId) {
       setServerMessages([]);
@@ -529,17 +540,20 @@ export function MessagesView({
     return items;
   }, [mergedMessages, threadCalls]);
 
-  // Auto-scroll to bottom when new live messages or calls arrive (unless loading older history)
+  // Auto-scroll to bottom when switching threads or when already near bottom (unless loading older history)
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
+    const isNewConv = lastScrolledConvIdRef.current !== activeConversationId;
     if (prevScrollHeightRef.current > 0) {
       const delta = el.scrollHeight - prevScrollHeightRef.current;
       el.scrollTop = delta;
       prevScrollHeightRef.current = 0;
-    } else {
+    } else if (isNewConv || wasNearBottomRef.current) {
       el.scrollTop = el.scrollHeight;
+      wasNearBottomRef.current = true;
     }
+    lastScrolledConvIdRef.current = activeConversationId;
   }, [timelineItems.length, activeConversationId, typingByConv[activeConversationId || '']]);
 
   // Auto-resize composer textarea
@@ -627,8 +641,51 @@ export function MessagesView({
       clearLongPressTimer();
       if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
       if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+      if (justLongPressedTimerRef.current) window.clearTimeout(justLongPressedTimerRef.current);
+      if (justSwipedTimerRef.current) window.clearTimeout(justSwipedTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const hasEscapeTarget =
+      Boolean(headerMenuOpen) ||
+      (newChatOpen && !createGroupOpen && !groupInfoOpen && !groupInviteOpen) ||
+      Boolean(emojiOpen) ||
+      Boolean(activeActionMsgId) ||
+      Boolean(editingMsgId);
+    if (!hasEscapeTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (longPressMsgId || moreReactionsMsgId || reactionDetailsMsgId || lightboxImage) return;
+      if (headerMenuOpen) {
+        setHeaderMenuOpen(false);
+      } else if (emojiOpen) {
+        setEmojiOpen(false);
+      } else if (activeActionMsgId) {
+        setActiveActionMsgId(null);
+      } else if (editingMsgId) {
+        setEditingMsgId(null);
+        setEditingText('');
+      } else if (newChatOpen && !createGroupOpen && !groupInfoOpen && !groupInviteOpen) {
+        setNewChatOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    headerMenuOpen,
+    newChatOpen,
+    createGroupOpen,
+    groupInfoOpen,
+    groupInviteOpen,
+    emojiOpen,
+    activeActionMsgId,
+    editingMsgId,
+    longPressMsgId,
+    moreReactionsMsgId,
+    reactionDetailsMsgId,
+    lightboxImage,
+  ]);
 
   const triggerLongPressOverlay = (msgId: string) => {
     swipeGestureRef.current = null;
@@ -637,8 +694,10 @@ export function MessagesView({
     justLongPressedRef.current = true;
     hapticTap('medium');
     setLongPressMsgId(msgId);
-    window.setTimeout(() => {
+    if (justLongPressedTimerRef.current) window.clearTimeout(justLongPressedTimerRef.current);
+    justLongPressedTimerRef.current = window.setTimeout(() => {
       justLongPressedRef.current = false;
+      justLongPressedTimerRef.current = null;
     }, 420);
   };
 
@@ -718,8 +777,10 @@ export function MessagesView({
 
     if (gesture.offset > 6) {
       justSwipedRef.current = true;
-      window.setTimeout(() => {
+      if (justSwipedTimerRef.current) window.clearTimeout(justSwipedTimerRef.current);
+      justSwipedTimerRef.current = window.setTimeout(() => {
         justSwipedRef.current = false;
+        justSwipedTimerRef.current = null;
       }, 260);
     }
 
@@ -935,6 +996,7 @@ export function MessagesView({
     setEmojiOpen(false);
     setMediaError(null);
     broadcastTyping(false);
+    wasNearBottomRef.current = true;
     hapticTap('light');
 
     await dispatchMessage(
@@ -1046,12 +1108,14 @@ export function MessagesView({
     const el = scrollContainerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    wasNearBottomRef.current = distanceFromBottom < 180;
     setShowScrollBottom(distanceFromBottom > 220);
   };
 
   const scrollToLatest = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
+    wasNearBottomRef.current = true;
     hapticTap('light');
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   };
@@ -1132,7 +1196,7 @@ export function MessagesView({
     <div
       className={`grid grid-cols-1 md:grid-cols-12 grid-rows-[minmax(0,1fr)] overflow-hidden bg-white dark:bg-[#0E1422] h-full lg:h-[calc(100dvh-32px)] lg:rounded-[28px] lg:border lg:border-slate-900/[0.075] lg:dark:border-white/[0.085] lg:shadow-[0_10px_28px_-16px_rgba(15,23,42,0.09)] lg:dark:shadow-[0_14px_34px_-18px_rgba(0,0,0,0.72)] ${
         activeConversationId
-          ? 'pb-0 md:pb-[calc(58px+env(safe-area-inset-bottom,0px))] lg:pb-0'
+          ? 'pb-0'
           : 'pb-[calc(58px+env(safe-area-inset-bottom,0px))] lg:pb-0'
       }`}
     >
@@ -1171,7 +1235,7 @@ export function MessagesView({
                 }}
                 title="Create a group chat"
                 aria-label="Create group chat"
-                className="w-10 h-10 rounded-full bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-800 dark:text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                className="min-h-[42px] min-w-[42px] rounded-full bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-slate-800 dark:text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
               >
                 <Users className="w-[18px] h-[18px] text-[#FF5A36]" />
               </button>
@@ -1183,7 +1247,7 @@ export function MessagesView({
                 }}
                 title="New direct message"
                 aria-label="New direct message"
-                className="w-10 h-10 rounded-full campus-btn-primary flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                className="min-h-[42px] min-w-[42px] rounded-full campus-btn-primary flex items-center justify-center transition-all active:scale-95 cursor-pointer"
               >
                 <MessageSquarePlus className="w-[18px] h-[18px]" />
               </button>
@@ -1219,7 +1283,7 @@ export function MessagesView({
                 hapticTap('light');
                 setInboxFilter('all');
               }}
-              className={`min-h-[32px] px-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 inboxFilter === 'all'
                   ? 'bg-white dark:bg-[#1B2438] text-slate-950 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -1233,7 +1297,7 @@ export function MessagesView({
                 hapticTap('light');
                 setInboxFilter('unread');
               }}
-              className={`min-h-[32px] px-2.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                 inboxFilter === 'unread'
                   ? 'bg-white dark:bg-[#1B2438] text-slate-950 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -1252,7 +1316,7 @@ export function MessagesView({
                 hapticTap('light');
                 setInboxFilter('groups');
               }}
-              className={`min-h-[32px] px-2.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-1 cursor-pointer ${
+              className={`min-h-[38px] sm:min-h-[34px] px-2.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center justify-center gap-1 cursor-pointer ${
                 inboxFilter === 'groups'
                   ? 'bg-white dark:bg-[#1B2438] text-slate-950 dark:text-white shadow-xs'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -2120,6 +2184,7 @@ export function MessagesView({
                     const linkPreview =
                       !msg.isDeleted && msg.text ? extractFirstSafeUrl(msg.text) : null;
                     const arenaInvite = linkPreview ? parseArenaInviteLink(linkPreview.url) : null;
+                    const flipInvite = linkPreview ? parseFlipChallengeUrl(linkPreview.url) : null;
 
                     const showActions = activeActionMsgId === msg.id;
                     const activeSwipeOffset =
@@ -2145,6 +2210,7 @@ export function MessagesView({
                           onTouchEnd={() => handleMessageTouchEnd(msg, senderName)}
                           onTouchCancel={() => {
                             clearLongPressTimer();
+                            swipeGestureRef.current = null;
                             setSwipeState(null);
                           }}
                           className={`group relative flex flex-col rounded-2xl transition-colors ${
@@ -2237,7 +2303,7 @@ export function MessagesView({
                                     value={editingText}
                                     onChange={(e) => setEditingText(e.target.value)}
                                     autoFocus
-                                    className="min-w-[180px] flex-1 bg-transparent text-sm text-slate-950 dark:text-white focus:outline-none px-1.5"
+                                    className="min-w-0 flex-1 w-full bg-transparent text-[16px] sm:text-sm text-slate-950 dark:text-white focus:outline-none px-1.5"
                                   />
                                   <button
                                     type="button"
@@ -2387,8 +2453,46 @@ export function MessagesView({
                                         </p>
                                       )}
 
-                                      {/* Safe Link Preview or 1-Tap Arena Match Invite Card */}
-                                      {arenaInvite && onJoinArenaRoom ? (
+                                      {/* Safe Link Preview or 1-Tap Game Invite Card */}
+                                      {flipInvite && onJoinFlipChallenge ? (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            hapticTap('medium');
+                                            onJoinFlipChallenge({
+                                              gameId: flipInvite.gameId,
+                                              roomCode: flipInvite.roomCode,
+                                              challengerName: flipInvite.challengerName,
+                                              targetScore: flipInvite.targetScore,
+                                            });
+                                          }}
+                                          className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-left text-xs transition-all active:scale-[0.98] cursor-pointer ${
+                                            isMine
+                                              ? 'bg-black/22 border-white/25 hover:bg-black/32 text-white'
+                                              : 'bg-gradient-to-r from-[#FFF3EE] to-[#EEF2FF] dark:from-[#2B1510] dark:to-[#131830] border-[#FF5C35]/35 hover:border-[#FF5C35]/60 text-[#0F172A] dark:text-white'
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-2.5 min-w-0">
+                                            <span className="w-8 h-8 rounded-lg bg-[#FF5C35] text-white flex items-center justify-center shrink-0 shadow-xs">
+                                              <Swords className="w-4 h-4" />
+                                            </span>
+                                            <div className="min-w-0">
+                                              <p className="font-bold truncate">
+                                                {flipInvite.gameTitle}
+                                              </p>
+                                              <p className="text-[11px] opacity-80 font-mono truncate">
+                                                {flipInvite.targetScore
+                                                  ? `Beat ${flipInvite.targetScore}${flipInvite.unitLabel} · Room ${flipInvite.roomCode}`
+                                                  : `Live 1v1 · Room ${flipInvite.roomCode}`}
+                                              </p>
+                                            </div>
+                                          </div>
+                                          <span className="px-2.5 py-1 rounded-lg bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-[11px] font-bold shrink-0">
+                                            Play
+                                          </span>
+                                        </button>
+                                      ) : arenaInvite && onJoinArenaRoom ? (
                                         <button
                                           type="button"
                                           onClick={(e) => {

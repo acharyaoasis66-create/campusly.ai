@@ -39,12 +39,13 @@ export function PostComposer({
   const mention = useMentionInput({ value: content, onChange: setContent });
 
   useEffect(() => {
-    if (!prefill?.text) return;
+    if (!prefill?.text) return undefined;
     setContent(prefill.text);
     setMode('text');
-    window.setTimeout(() => {
+    const t = window.setTimeout(() => {
       mention.inputRef.current?.focus();
     }, 120);
+    return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill?.nonce]);
 
@@ -64,6 +65,7 @@ export function PostComposer({
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || imageUrls.length >= 4) return;
     setUploading(true);
     setError(null);

@@ -1,17 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
   BarChart3,
   Check,
+  Gamepad2,
   Heart,
   MessageCircle,
   Plus,
   Repeat2,
+  Search,
   Send,
   Share2,
   Shuffle,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -19,6 +22,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import { isFlipMuted, setFlipMuted } from '../lib/flipAudio';
 import { hapticTap } from '../lib/haptics';
@@ -30,8 +34,10 @@ import {
   fetchFeedPosts,
   togglePostReaction,
 } from '../services/campuslyService';
+import type { FlipChallengeSeed } from '../services/flipChallengeService';
 import {
   buildFlipWave,
+  buildSingleGameCard,
   FLIP_EMOJIS,
   loadRecentFlipKeys,
   recordSeenFlipKey,
@@ -42,47 +48,24 @@ import {
 } from '../services/flipService';
 import type { Post, ReactionCounts } from '../types/campusly';
 import { Avatar } from './Avatar';
+import type { ChaosCardCommonProps } from './flip/FlipChaosCards';
+import { FlipChallengeProvider } from './flip/FlipChallengeContext';
+import { FlipChallengeModal } from './flip/FlipChallengeModal';
 import {
-  CampusDashGame,
-  CampusFlapGame,
-  NeonSnakeGame,
-  StackTowerGame,
-} from './flip/FlipArcadeGames';
-import { ApexDriftGame, NitroRushGame } from './flip/FlipRacingGames';
-import {
-  BombDefuseCard,
-  ChaosFortuneCard,
-  ColorLieCard,
-  FakeGlitchCard,
-  HORROR_REEL_ASSETS,
-  HorrorReelScareCard,
-  MysteryDoorsCard,
-  QuickTriviaCard,
-  ReflexFlashCard,
-  StopAtFiveCard,
-  TapFrenzyCard,
-  type ChaosCardCommonProps,
-} from './flip/FlipChaosCards';
+  FLIP_GAME_CATEGORIES,
+  FLIP_GAME_CATALOG,
+  getFlipGameBest,
+  type FlipGameCategory,
+} from './flip/flipGameCatalog';
+import { FlipGameRouter } from './flip/FlipGameRouter';
 import { PostCommentsModal } from './PostCommentsModal';
-import campusDashBackdropUrl from '../assets/images/campus_dash_backdrop_1797685939187.jpg';
-import nitroBackdropUrl from '../assets/images/nitro_rush_backdrop_1797685940741.jpg';
-import asphaltTexUrl from '../assets/images/street_asphalt_texture_1797685940804.jpg';
-
-const SCARE_KIND_ASSET_INDEX: Record<string, number> = {
-  scare_hallway: 0,
-  scare_door: 1,
-  scare_mirror: 2,
-  scare_woods: 3,
-  scare_attic: 4,
-  scare_stairwell: 5,
-  scare_window: 6,
-  scare_elevator: 7,
-};
 
 interface FlipViewProps {
   onClose: () => void;
   onOpenProfile: (uid: string) => void;
   onShowToast?: (message: string) => void;
+  initialChallenge?: FlipChallengeSeed | null;
+  onInitialChallengeConsumed?: () => void;
 }
 
 const EDITORIAL_THEMES = [
@@ -101,7 +84,13 @@ interface FloatingBurst {
   rotate: number;
 }
 
-export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps) {
+export function FlipView({
+  onClose,
+  onOpenProfile,
+  onShowToast,
+  initialChallenge = null,
+  onInitialChallengeConsumed,
+}: FlipViewProps) {
   const { profile } = useAuth();
   const uid = profile?.uid || 'guest';
   const displayName = profile?.displayName || 'Student';
@@ -122,6 +111,11 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
   const [pendingLiveDrop, setPendingLiveDrop] = useState<Post | null>(null);
   const [commentPost, setCommentPost] = useState<Post | null>(null);
 
+  // Games Library modal state
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryCategory, setLibraryCategory] = useState<FlipGameCategory>('All');
+  const [libraryQuery, setLibraryQuery] = useState('');
+
   // 5-second Drop / Stitch composer state
   const [dropOpen, setDropOpen] = useState(false);
   const [dropText, setDropText] = useState('');
@@ -135,6 +129,7 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const channelRef = useRef<FlipChannelHandle | null>(null);
+  const burstTimersRef = useRef<number[]>([]);
   const seenIndicesRef = useRef<Set<number>>(new Set([0]));
   const lastTapRef = useRef<{ cardId: string; time: number }>({ cardId: '', time: 0 });
   const swipeBackRef = useRef<{
@@ -157,34 +152,19 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
   const waveIndexRef = useRef(0);
   const postsRef = useRef<Post[]>([]);
 
-  const [deck, setDeck] = useState<FlipCardItem[]>(() =>
-    buildFlipWave([], Date.now(), 0, loadRecentFlipKeys()),
-  );
-
-  // Preload only a couple of upcoming game/horror assets lazily instead of all 11 at once
-  const preloadedUrlsRef = useRef<Set<string>>(new Set());
+  const pinnedGameIdRef = useRef<string | null>(initialChallenge?.gameId ?? null);
+  const activeIndexRef = useRef(0);
   useEffect(() => {
-    const queueAsset = (src: string | undefined) => {
-      if (!src || preloadedUrlsRef.current.has(src)) return;
-      preloadedUrlsRef.current.add(src);
-      const img = new Image();
-      img.src = src;
-    };
-    const nearby = deck.slice(activeIndex, activeIndex + 3);
-    nearby.forEach((card) => {
-      if (card.kind !== 'chaos') return;
-      if (card.chaosKind === 'dash') queueAsset(campusDashBackdropUrl);
-      if (card.chaosKind === 'nitro_rush') {
-        queueAsset(nitroBackdropUrl);
-        queueAsset(asphaltTexUrl);
-      }
-      if (card.chaosKind === 'apex_drift') queueAsset(asphaltTexUrl);
-      if (card.chaosKind.startsWith('scare_')) {
-        const assetIdx = SCARE_KIND_ASSET_INDEX[card.chaosKind];
-        if (assetIdx !== undefined) queueAsset(HORROR_REEL_ASSETS[assetIdx]);
-      }
-    });
-  }, [activeIndex, deck]);
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
+
+  const [deck, setDeck] = useState<FlipCardItem[]>(() => {
+    const wave = buildFlipWave([], Date.now(), 0, loadRecentFlipKeys());
+    if (initialChallenge?.gameId) {
+      return [buildSingleGameCard(initialChallenge.gameId, Date.now()), ...wave];
+    }
+    return wave;
+  });
 
   useEffect(() => {
     postsRef.current = posts;
@@ -199,7 +179,13 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
         setPosts(loaded);
         postsRef.current = loaded;
         waveIndexRef.current = 0;
-        setDeck(buildFlipWave(loaded, shuffleSeed, 0, loadRecentFlipKeys()));
+        const wave = buildFlipWave(loaded, shuffleSeed, 0, loadRecentFlipKeys());
+        const pinnedId = pinnedGameIdRef.current;
+        if (pinnedId) {
+          setDeck([buildSingleGameCard(pinnedId, shuffleSeed), ...wave]);
+        } else {
+          setDeck(wave);
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -218,8 +204,8 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     waveIndexRef.current = nextWave;
     const tail = deck
       .slice(-3)
-      .filter((c): c is Extract<FlipCardItem, { kind: 'chaos' }> => c.kind === 'chaos')
-      .map((c) => c.chaosKind);
+      .filter((c): c is Extract<FlipCardItem, { kind: 'game' }> => c.kind === 'game')
+      .map((c) => c.gameId);
     const appended = buildFlipWave(
       postsRef.current,
       shuffleSeed,
@@ -230,16 +216,28 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     setDeck((prev) => [...prev, ...appended]);
   }, [activeIndex, deck, loading, shuffleSeed]);
 
-  // Track seen cards persistently across sessions so cards stay fresh
+  // Track seen cards persistently across sessions so games stay fresh
   useEffect(() => {
     const current = deck[activeIndex];
     if (!current) return;
-    if (current.kind === 'chaos') {
-      recordSeenFlipKey(current.chaosKind);
+    if (current.kind === 'game') {
+      recordSeenFlipKey(`game:${current.gameId}`);
     } else if (current.kind === 'post') {
       recordSeenFlipKey(`post:${current.post.id}`);
     }
   }, [activeIndex, deck]);
+
+  useEffect(() => {
+    return () => {
+      burstTimersRef.current.forEach((t) => window.clearTimeout(t));
+      burstTimersRef.current = [];
+    };
+  }, []);
+
+  useBackButtonClose(libraryOpen, () => setLibraryOpen(false));
+  useBackButtonClose(dropOpen, () => {
+    if (!dropping) setDropOpen(false);
+  });
 
   const spawnBurst = useCallback((emoji: FlipEmoji) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -250,9 +248,11 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
       rotate: (Math.random() - 0.5) * 28,
     };
     setFloatingBursts((prev) => [...prev.slice(-14), burst]);
-    window.setTimeout(() => {
+    const tid = window.setTimeout(() => {
+      burstTimersRef.current = burstTimersRef.current.filter((t) => t !== tid);
       setFloatingBursts((prev) => prev.filter((b) => b.id !== id));
     }, 1150);
+    burstTimersRef.current.push(tid);
   }, []);
 
   useEffect(() => {
@@ -282,17 +282,67 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
   }, []);
 
   const scrollToIndex = useCallback(
-    (idx: number) => {
+    (idx: number, instant = false) => {
       const el = scrollerRef.current;
       if (!el) return;
       const clamped = Math.max(0, Math.min(deck.length - 1, idx));
-      el.scrollTo({ top: clamped * el.clientHeight, behavior: 'smooth' });
+      el.scrollTo({ top: clamped * el.clientHeight, behavior: instant ? 'auto' : 'smooth' });
     },
     [deck.length],
   );
 
+  const handleJumpToGame = useCallback((gameId: string) => {
+    hapticTap('medium');
+    setLockedGameCardId(null);
+    const newCard = buildSingleGameCard(gameId, Date.now());
+    let targetIdx = 0;
+    setDeck((prev) => {
+      const insertAt = Math.max(0, Math.min(prev.length, activeIndexRef.current + 1));
+      targetIdx = insertAt;
+      const copy = [...prev];
+      copy.splice(insertAt, 0, newCard);
+      return copy;
+    });
+    setLibraryOpen(false);
+    requestAnimationFrame(() => {
+      const el = scrollerRef.current;
+      if (!el) return;
+      el.scrollTo({ top: targetIdx * el.clientHeight, behavior: 'auto' });
+      setActiveIndex(targetIdx);
+      seenIndicesRef.current.add(targetIdx);
+      setFlippedCount(seenIndicesRef.current.size);
+    });
+  }, []);
+
+  // Route incoming deep-linked challenge directly to its target game card
+  const handledChallengeRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialChallenge) return;
+    const key = `${initialChallenge.gameId}::${initialChallenge.roomCode}`;
+    if (handledChallengeRef.current === key) return;
+    const isInitialMountMatch = handledChallengeRef.current === null && pinnedGameIdRef.current === initialChallenge.gameId;
+    handledChallengeRef.current = key;
+    pinnedGameIdRef.current = initialChallenge.gameId;
+
+    if (isInitialMountMatch) {
+      requestAnimationFrame(() => {
+        scrollerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+        setActiveIndex(0);
+      });
+    } else {
+      handleJumpToGame(initialChallenge.gameId);
+    }
+    onShowToast?.(
+      initialChallenge.challengerName
+        ? `Challenge from ${initialChallenge.challengerName} · Room ${initialChallenge.roomCode}`
+        : `Joined Flip duel · Room ${initialChallenge.roomCode}`,
+    );
+    onInitialChallengeConsumed?.();
+  }, [handleJumpToGame, initialChallenge, onInitialChallengeConsumed, onShowToast]);
+
   const handleReshuffle = () => {
     hapticTap('medium');
+    setLockedGameCardId(null);
     const nextSeed = Date.now();
     waveIndexRef.current = 0;
     setShuffleSeed(nextSeed);
@@ -301,7 +351,7 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     setActiveIndex(0);
     setFlippedCount(1);
     scrollerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
-    onShowToast?.('Deck reshuffled — fresh chaos loaded!');
+    onShowToast?.('Deck reshuffled — fresh games loaded!');
   };
 
   const handleToggleMute = () => {
@@ -328,10 +378,21 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (dropOpen || commentPost || lockedByGame) return;
       if (e.key === 'Escape') {
+        if (dropOpen) {
+          if (!dropping) setDropOpen(false);
+          return;
+        }
+        if (libraryOpen) {
+          setLibraryOpen(false);
+          return;
+        }
+        if (commentPost || lockedByGame) return;
         onClose();
-      } else if (e.key === 'ArrowDown' || e.key === 'j' || e.key === 'J') {
+        return;
+      }
+      if (dropOpen || commentPost || libraryOpen || lockedByGame) return;
+      if (e.key === 'ArrowDown' || e.key === 'j' || e.key === 'J') {
         e.preventDefault();
         scrollToIndex(activeIndex + 1);
       } else if (e.key === 'ArrowUp' || e.key === 'k' || e.key === 'K') {
@@ -341,7 +402,7 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, dropOpen, commentPost, lockedByGame, onClose, scrollToIndex]);
+  }, [activeIndex, dropOpen, dropping, commentPost, libraryOpen, lockedByGame, onClose, scrollToIndex]);
 
   const handleEmojiBurst = useCallback(
     (card: FlipCardItem, emoji: FlipEmoji) => {
@@ -451,15 +512,15 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     setDropOpen(true);
   };
 
-  const handleSharePrank = async (message: string) => {
+  const handleShareArcade = async (message: string) => {
     const url = `${window.location.origin}/?route=flip`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: 'Campusly Flip', text: message, url });
+        await navigator.share({ title: 'Campusly Flip Arcade', text: message, url });
         return;
       }
       await navigator.clipboard.writeText(`${message}\n${url}`);
-      onShowToast?.('Copied! Send it to a friend to prank them.');
+      onShowToast?.('Copied! Challenge your campus squad.');
     } catch {
       // Cancelled
     }
@@ -484,7 +545,9 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
         // Cancelled
       }
     } else {
-      await handleSharePrank('Open Campusly Flip — you never know if the next swipe is a game or a jumpscare 😂');
+      await handleShareArcade(
+        `Open Campusly Flip — ${FLIP_GAME_CATALOG.length} instant arcade, racing & brain games inside!`,
+      );
     }
   };
 
@@ -524,14 +587,35 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     }
   };
 
-  const renderChaosCard = (card: Extract<FlipCardItem, { kind: 'chaos' }>, idx: number) => {
+  const filteredCatalog = useMemo(() => {
+    const q = libraryQuery.trim().toLowerCase();
+    return FLIP_GAME_CATALOG.filter((g) => {
+      if (libraryCategory === 'Featured' && !g.featured) return false;
+      if (
+        libraryCategory !== 'All' &&
+        libraryCategory !== 'Featured' &&
+        g.category !== libraryCategory
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        g.title.toLowerCase().includes(q) ||
+        g.tagline.toLowerCase().includes(q) ||
+        g.category.toLowerCase().includes(q)
+      );
+    });
+  }, [libraryCategory, libraryQuery]);
+
+  const renderGameCard = (card: Extract<FlipCardItem, { kind: 'game' }>, idx: number) => {
     const common: ChaosCardCommonProps = {
       isActive: activeIndex === idx,
+      isNearby: Math.abs(idx - activeIndex) <= 1,
       salt: card.salt,
       onReward: (label, xp) => {
         recordLoopAction(uid, 'arena', { customLabel: label, bonusXp: xp });
       },
-      onSharePrank: (msg) => void handleSharePrank(msg),
+      onSharePrank: (msg) => void handleShareArcade(msg),
       onPostPrompt: (prompt) => handleOpenPostPrompt(prompt, 'Post to Campus'),
       onNextCard: () => {
         setLockedGameCardId(null);
@@ -545,55 +629,7 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
       },
     };
 
-    switch (card.chaosKind) {
-      case 'dash':
-        return <CampusDashGame {...common} />;
-      case 'nitro_rush':
-        return <NitroRushGame {...common} />;
-      case 'apex_drift':
-        return <ApexDriftGame {...common} />;
-      case 'stack':
-        return <StackTowerGame {...common} />;
-      case 'flap':
-        return <CampusFlapGame {...common} />;
-      case 'snake':
-        return <NeonSnakeGame {...common} />;
-      case 'scare_hallway':
-        return <HorrorReelScareCard variant="hallway" {...common} />;
-      case 'scare_door':
-        return <HorrorReelScareCard variant="door" {...common} />;
-      case 'scare_mirror':
-        return <HorrorReelScareCard variant="mirror" {...common} />;
-      case 'scare_woods':
-        return <HorrorReelScareCard variant="woods" {...common} />;
-      case 'scare_attic':
-        return <HorrorReelScareCard variant="attic" {...common} />;
-      case 'scare_stairwell':
-        return <HorrorReelScareCard variant="stairwell" {...common} />;
-      case 'scare_window':
-        return <HorrorReelScareCard variant="window" {...common} />;
-      case 'scare_elevator':
-        return <HorrorReelScareCard variant="elevator" {...common} />;
-      case 'trivia':
-        return <QuickTriviaCard {...common} />;
-      case 'stop5':
-        return <StopAtFiveCard {...common} />;
-      case 'reflex':
-        return <ReflexFlashCard {...common} />;
-      case 'color_lie':
-        return <ColorLieCard {...common} />;
-      case 'frenzy':
-        return <TapFrenzyCard {...common} />;
-      case 'bomb':
-        return <BombDefuseCard {...common} />;
-      case 'glitch':
-        return <FakeGlitchCard {...common} />;
-      case 'doors':
-        return <MysteryDoorsCard {...common} />;
-      case 'fortune':
-      default:
-        return <ChaosFortuneCard {...common} />;
-    }
+    return <FlipGameRouter gameId={card.gameId} {...common} />;
   };
 
   const handleFlipTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -602,6 +638,7 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
       window.innerWidth >= 1024 ||
       lockedByGame ||
       dropOpen ||
+      libraryOpen ||
       commentPost ||
       e.touches.length !== 1
     ) {
@@ -609,7 +646,11 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
       return;
     }
     const target = e.target as HTMLElement | null;
-    if (target?.closest('input, textarea, select, [contenteditable="true"]')) {
+    if (
+      target?.closest(
+        'input, textarea, select, [contenteditable="true"], [data-no-flip-swipe="true"]',
+      )
+    ) {
       swipeBackRef.current.tracking = false;
       return;
     }
@@ -675,55 +716,83 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
     }
   };
 
+  const handleFlipTouchCancel = () => {
+    swipeBackRef.current.tracking = false;
+    swipeBackRef.current.locked = false;
+    swipeBackRef.current.cancelled = false;
+    setSwipeBackDragging(false);
+    setSwipeBackX(0);
+  };
+
   return (
-    <motion.div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Campusly Flip Roulette"
-      initial={{ x: '100%' }}
-      animate={{ x: swipeBackX }}
-      exit={{ x: '100%' }}
-      transition={
-        swipeBackDragging
-          ? { duration: 0 }
-          : { type: 'spring', stiffness: 420, damping: 38, mass: 0.85 }
-      }
-      onTouchStart={handleFlipTouchStart}
-      onTouchMove={handleFlipTouchMove}
-      onTouchEnd={handleFlipTouchEnd}
-      onTouchCancel={handleFlipTouchEnd}
-      className="fixed inset-0 z-50 bg-[#05060A] text-white flex flex-col select-none campus-gpu-layer"
+    <FlipChallengeProvider
+      uid={uid}
+      displayName={displayName}
+      avatarUrl={profile?.avatarUrl}
+      initialChallenge={initialChallenge}
+      onJumpToGame={handleJumpToGame}
+      onShowToast={onShowToast}
     >
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Campusly Flip Arcade"
+        initial={{ x: '100%' }}
+        animate={{ x: swipeBackX }}
+        exit={{ x: '100%' }}
+        transition={
+          swipeBackDragging
+            ? { duration: 0 }
+            : { type: 'spring', stiffness: 420, damping: 38, mass: 0.85 }
+        }
+        onTouchStart={handleFlipTouchStart}
+        onTouchMove={handleFlipTouchMove}
+        onTouchEnd={handleFlipTouchEnd}
+        onTouchCancel={handleFlipTouchCancel}
+        className="fixed inset-0 z-50 bg-[#05060A] text-white flex flex-col select-none campus-gpu-layer"
+      >
       {/* Top Minimal HUD */}
-      <header className="absolute top-0 inset-x-0 z-30 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] px-3.5 sm:px-6 pb-3 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none">
-        <div className="flex items-center gap-2.5 pointer-events-auto">
+      <header className="absolute top-0 inset-x-0 z-30 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] sm:px-6 pb-3 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 pointer-events-auto">
           <button
             type="button"
             onClick={onClose}
             aria-label="Exit Flip"
-            className="min-h-[42px] min-w-[42px] rounded-full bg-black/45 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer"
+            className="min-h-[42px] min-w-[42px] rounded-full bg-[#090D1D]/85 border border-white/15 flex items-center justify-center hover:bg-white/15 shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div>
-            <p className="font-display text-base font-extrabold tracking-tight leading-none">
+          <div className="min-w-0">
+            <p className="font-display text-base font-extrabold tracking-tight leading-none truncate">
               Flip
             </p>
-            <p className="text-[11px] text-white/75 mt-0.5 tabular-nums flex items-center gap-1.5">
-              <Users className="w-3 h-3" />
+            <p className="text-[11px] text-white/75 mt-0.5 tabular-nums flex items-center gap-1.5 whitespace-nowrap">
+              <Users className="w-3 h-3 shrink-0" />
               <span>{liveCount} live</span>
-              <span aria-hidden="true">·</span>
-              <span>{flippedCount} flipped</span>
+              <span aria-hidden="true" className="hidden min-[390px]:inline">·</span>
+              <span className="hidden min-[390px]:inline">{flippedCount} flipped</span>
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 pointer-events-auto">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => {
+              hapticTap('light');
+              setLibraryOpen(true);
+            }}
+            aria-label="Browse all Flip games"
+            className="min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#090D1D]/85 border border-white/20 text-white text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-white/15 cursor-pointer active:scale-95 transition-transform"
+          >
+            <Gamepad2 className="w-4 h-4 text-[#FF5C35] shrink-0" />
+            <span className="tabular-nums">{FLIP_GAME_CATALOG.length}</span>
+          </button>
           <button
             type="button"
             onClick={handleToggleMute}
             aria-label={muted ? 'Unmute Flip sound effects' : 'Mute Flip sound effects'}
-            className="min-h-[40px] min-w-[40px] rounded-full bg-black/45 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#090D1D]/85 border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -731,17 +800,17 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
             type="button"
             onClick={handleReshuffle}
             aria-label="Reshuffle deck"
-            className="min-h-[40px] min-w-[40px] rounded-full bg-black/45 backdrop-blur-md border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer"
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#090D1D]/85 border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer"
           >
             <Shuffle className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => handleOpenPostPrompt('')}
-            className="min-h-[40px] px-3.5 rounded-full bg-white text-[#0F172A] text-xs font-extrabold inline-flex items-center gap-1 shadow-lg active:scale-95 transition-transform cursor-pointer"
+            className="min-h-[40px] px-2.5 sm:px-3.5 rounded-full bg-white text-[#0F172A] text-xs font-extrabold inline-flex items-center gap-1 shadow-lg active:scale-95 transition-transform cursor-pointer"
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>Drop</span>
+            <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
+            <span className="hidden min-[360px]:inline">Drop</span>
           </button>
         </div>
       </header>
@@ -799,13 +868,13 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
 
       {/* Desktop Arrow Navigation */}
       {!lockedByGame && (
-        <div className="hidden lg:flex flex-col gap-2 fixed right-8 top-1/2 -translate-y-1/2 z-30">
+        <div className="hidden lg:flex flex-col gap-2 fixed right-3 xl:right-8 top-1/2 -translate-y-1/2 z-30">
           <button
             type="button"
             onClick={() => scrollToIndex(activeIndex - 1)}
             disabled={activeIndex <= 0}
             aria-label="Previous card"
-            className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-25 backdrop-blur-md border border-white/15 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-full bg-[#090D1D]/85 hover:bg-white/20 disabled:opacity-25 border border-white/15 flex items-center justify-center cursor-pointer"
           >
             <ArrowUp className="w-5 h-5" />
           </button>
@@ -814,14 +883,14 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
             onClick={() => scrollToIndex(activeIndex + 1)}
             disabled={activeIndex >= deck.length - 1}
             aria-label="Next card"
-            className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-25 backdrop-blur-md border border-white/15 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-full bg-[#090D1D]/85 hover:bg-white/20 disabled:opacity-25 border border-white/15 flex items-center justify-center cursor-pointer"
           >
             <ArrowDown className="w-5 h-5" />
           </button>
         </div>
       )}
 
-      {/* 120Hz Vertical Snap-Scroll Roulette Deck (hard-locked while an arcade game is playing) */}
+      {/* 120Hz Vertical Snap-Scroll Deck (hard-locked while playing scroll-locking games) */}
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
@@ -835,23 +904,14 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
           <div className="h-[100dvh] snap-start flex items-center justify-center">
             <div className="space-y-2 text-center">
               <div className="w-10 h-10 rounded-full border-2 border-white/25 border-t-white animate-spin mx-auto" />
-              <p className="text-xs font-semibold text-white/70">Loading chaos deck...</p>
+              <p className="text-xs font-semibold text-white/70">Loading Flip Arcade...</p>
             </div>
           </div>
         ) : (
           deck.map((card, idx) => {
             const theme = EDITORIAL_THEMES[card.themeIndex % EDITORIAL_THEMES.length];
             const showHeartBurst = doubleTapHeart?.cardId === card.id;
-            const isChaos = card.kind === 'chaos';
-            const isArcade =
-              isChaos &&
-              (card.chaosKind === 'dash' ||
-                card.chaosKind === 'nitro_rush' ||
-                card.chaosKind === 'apex_drift' ||
-                card.chaosKind === 'stack' ||
-                card.chaosKind === 'flap' ||
-                card.chaosKind === 'snake');
-            const isScare = isChaos && card.chaosKind.startsWith('scare_');
+            const isGame = card.kind === 'game';
 
             return (
               <section
@@ -864,7 +924,13 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
                   className={`absolute inset-0 bg-gradient-to-br ${theme.bg}`}
                 />
 
-                <div className="relative z-10 w-full h-full lg:max-w-[460px] lg:h-[calc(100dvh-2.5rem)] lg:rounded-[32px] lg:overflow-hidden lg:border lg:border-white/15 lg:shadow-2xl flex flex-col justify-between">
+                <div
+                  className={`relative z-10 w-full h-full md:overflow-hidden md:border md:border-white/15 md:shadow-2xl flex flex-col justify-between transition-[max-width] duration-200 ${
+                    isGame
+                      ? 'md:max-w-[680px] lg:max-w-[880px] xl:max-w-[1020px] md:h-[min(calc(100dvh-2.5rem),820px)] md:rounded-[28px]'
+                      : 'md:max-w-[480px] lg:max-w-[520px] md:h-[calc(100dvh-2.5rem)] md:rounded-[32px]'
+                  }`}
+                >
                   {card.kind === 'post' && card.post.imageUrls?.[0] && isSafeUrl(card.post.imageUrls[0]) && (
                     <>
                       <img
@@ -894,17 +960,15 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
 
                   {/* Card Body */}
                   <div
-                    className={`relative z-10 flex-1 flex flex-col ${
-                      isScare
-                        ? 'p-0'
-                        : isArcade
-                          ? 'justify-center px-3 pt-16 pb-20'
-                          : isChaos
-                            ? 'justify-center px-6 pt-16 pb-24'
-                            : 'justify-end p-5 sm:p-7 pb-24 pr-16 sm:pr-20'
+                    className={`relative z-10 flex-1 min-h-0 flex flex-col ${
+                      isGame
+                        ? lockedByGame
+                          ? 'justify-center px-0 sm:px-3 pt-[calc(env(safe-area-inset-top,0px)+3.75rem)] md:pt-14 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] md:pb-3'
+                          : 'justify-center px-0 sm:px-3 pt-[calc(env(safe-area-inset-top,0px)+3.75rem)] md:pt-14 pb-[calc(env(safe-area-inset-bottom,0px)+4.75rem)] md:pb-[4.5rem]'
+                        : 'justify-end p-5 sm:p-7 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] pr-16 sm:pr-20'
                     }`}
                   >
-                    {card.kind === 'chaos' && renderChaosCard(card, idx)}
+                    {card.kind === 'game' && renderGameCard(card, idx)}
 
                     {card.kind === 'post' && (
                       <div className="space-y-4">
@@ -990,10 +1054,10 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
                       <div className="space-y-4 my-auto text-left" onClick={(e) => e.stopPropagation()}>
                         <p className="text-xs font-semibold text-amber-300">Pass the mic</p>
                         <h2 className="font-display text-[32px] sm:text-[38px] font-extrabold text-white leading-[1.08] tracking-[-0.03em]">
-                          Drop a line into the chaos deck
+                          Drop a line into the Flip deck
                         </h2>
                         <p className="text-sm text-white/80 max-w-sm leading-relaxed">
-                          Add a confession, wild question, or 2-option poll. Everyone flipping right now sees it live.
+                          Add a hot take, question, or 2-option poll between arcade rounds. Everyone flipping sees it live.
                         </p>
                         <button
                           type="button"
@@ -1007,7 +1071,7 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
                     )}
                   </div>
 
-                  {/* Right-Side Action Rail (posts only — keeps mini-games uncluttered!) */}
+                  {/* Right-Side Action Rail (posts only) */}
                   {card.kind === 'post' && (
                     <div
                       onClick={(e) => e.stopPropagation()}
@@ -1080,20 +1144,20 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
                     </div>
                   )}
 
-                  {/* Bottom Live Emoji Flood Bar (hidden while playing an arcade game so thumbs never slip) */}
+                  {/* Bottom Live Emoji Flood Bar (hidden while playing an active game) */}
                   {card.kind !== 'drop_cta' && !lockedByGame && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] inset-x-4 z-20 flex items-center justify-between gap-2"
+                      className="absolute bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] sm:bottom-4 left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] sm:inset-x-4 z-20 flex items-center justify-between gap-2"
                     >
-                      <div className="flex items-center gap-1 bg-black/45 backdrop-blur-md border border-white/12 rounded-full px-1.5 py-1">
+                      <div className="flex items-center gap-0.5 sm:gap-1 bg-[#090D1D]/85 border border-white/15 rounded-full px-1 sm:px-1.5 py-1 min-w-0">
                         {FLIP_EMOJIS.map((emoji) => (
                           <button
                             key={emoji}
                             type="button"
                             onClick={() => handleEmojiBurst(card, emoji)}
                             aria-label={`React ${emoji}`}
-                            className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center text-lg active:scale-125 transition-transform cursor-pointer"
+                            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 flex items-center justify-center text-base sm:text-lg active:scale-125 transition-transform cursor-pointer shrink-0"
                           >
                             {emoji}
                           </button>
@@ -1104,9 +1168,10 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
                         <button
                           type="button"
                           onClick={() => scrollToIndex(idx + 1)}
-                          className="min-h-[42px] px-3.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/15 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                          aria-label="Next Flip card"
+                          className="min-h-[40px] sm:min-h-[42px] px-3 sm:px-3.5 rounded-full bg-[#090D1D]/85 hover:bg-white/20 border border-white/15 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
                         >
-                          <span>Swipe</span>
+                          <span className="hidden min-[360px]:inline">Swipe</span>
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -1118,6 +1183,126 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
           })
         )}
       </div>
+
+      {/* 124-Game Flip Arcade Library Drawer */}
+      <AnimatePresence>
+        {libraryOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setLibraryOpen(false)}
+          >
+            <motion.div
+              data-no-flip-swipe="true"
+              onClick={(e) => e.stopPropagation()}
+              initial={{ y: 50, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 50, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              className="w-full sm:max-w-2xl h-[88dvh] sm:h-[82dvh] rounded-t-[28px] sm:rounded-[28px] bg-[#0B1020] border border-white/15 flex flex-col overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom,0px)]"
+            >
+              <div className="shrink-0 p-4 sm:p-5 border-b border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg font-black text-white leading-none">
+                      Flip Arcade Library
+                    </h2>
+                    <p className="text-xs text-white/65 mt-1">
+                      {FLIP_GAME_CATALOG.length} instant playable games · zero waits
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLibraryOpen(false)}
+                    aria-label="Close games library"
+                    className="w-10 h-10 rounded-full bg-white/12 flex items-center justify-center text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-white/50 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={libraryQuery}
+                    onChange={(e) => setLibraryQuery(e.target.value)}
+                    placeholder={`Search ${FLIP_GAME_CATALOG.length} games by name or genre...`}
+                    className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl bg-white/8 border border-white/15 text-sm text-white placeholder:text-white/45 focus:outline-none focus:border-[#FF5C35]"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {FLIP_GAME_CATEGORIES.map((cat) => {
+                    const active = libraryCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          hapticTap('light');
+                          setLibraryCategory(cat);
+                        }}
+                        className={`shrink-0 min-h-[36px] px-3.5 rounded-full text-xs font-extrabold cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#FF5C35] text-white'
+                            : 'bg-white/8 text-white/75 hover:bg-white/14'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 content-start pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
+                {filteredCatalog.length === 0 ? (
+                  <p className="col-span-full text-center text-sm text-white/60 py-10">
+                    No matching games found. Try another category or keyword.
+                  </p>
+                ) : (
+                  filteredCatalog.map((g) => {
+                    const best = getFlipGameBest(g.id);
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => handleJumpToGame(g.id)}
+                        className="text-left p-3.5 rounded-2xl bg-white/6 hover:bg-white/12 border border-white/12 flex flex-col justify-between gap-2 cursor-pointer active:scale-[0.98] transition-transform min-h-[86px]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-black text-white truncate">{g.title}</p>
+                            <p
+                              className="text-[11px] font-bold mt-0.5"
+                              style={{ color: g.accent }}
+                            >
+                              {g.category}
+                            </p>
+                          </div>
+                          {best > 0 && (
+                            <span className="text-[11px] font-mono font-bold text-amber-300 inline-flex items-center gap-1 shrink-0">
+                              <Trophy className="w-3 h-3" />
+                              {best}
+                              {g.unitLabel || ''}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-white/70 line-clamp-2 leading-snug">
+                          {g.tagline}
+                        </p>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 5-Second Drop / Stitch Composer Modal */}
       <AnimatePresence>
@@ -1241,6 +1426,8 @@ export function FlipView({ onClose, onOpenProfile, onShowToast }: FlipViewProps)
           }}
         />
       )}
-    </motion.div>
+      <FlipChallengeModal />
+      </motion.div>
+    </FlipChallengeProvider>
   );
 }

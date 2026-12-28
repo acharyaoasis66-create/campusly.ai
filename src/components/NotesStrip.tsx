@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Globe, Lock, Plus, Send, Trash2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime } from '../lib/constants';
 import {
   deleteCampusNote,
@@ -149,6 +150,18 @@ function NoteComposerModal({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useBackButtonClose(true, () => {
+    if (!busy) onClose();
+  });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, onClose]);
 
   if (!profile || typeof document === 'undefined') return null;
 
@@ -330,6 +343,18 @@ function NoteReplyModal({
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useBackButtonClose(true, () => {
+    if (!sending) onClose();
+  });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !sending) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sending, onClose]);
 
   if (!profile || typeof document === 'undefined') return null;
 

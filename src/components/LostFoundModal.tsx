@@ -123,6 +123,7 @@ export function LostFoundFormModal({
   }, [editingListing, open, profile?.college]);
 
   const handleCloseWithCleanup = () => {
+    if (submitting || uploadingCount > 0) return;
     if (!savedSuccessfullyRef.current && newlyUploadedRef.current.length > 0) {
       const toDiscard = [...newlyUploadedRef.current];
       newlyUploadedRef.current = [];
@@ -134,6 +135,17 @@ export function LostFoundFormModal({
   };
 
   useBackButtonClose(open, handleCloseWithCleanup);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting && uploadingCount === 0) {
+        handleCloseWithCleanup();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   if (!open || !profile) return null;
 
@@ -197,6 +209,7 @@ export function LostFoundFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg(null);
 
     if (itemName.trim().length < 2) {
@@ -298,9 +311,10 @@ export function LostFoundFormModal({
           </h2>
           <button
             type="button"
+            disabled={submitting || uploadingCount > 0}
             onClick={handleCloseWithCleanup}
             aria-label="Close dialog"
-            className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer shrink-0 disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -579,8 +593,9 @@ export function LostFoundFormModal({
           <div className="shrink-0 px-4 sm:px-5 pt-3 pb-sheet-safe sm:pb-4 border-t border-slate-900/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#101522] flex items-center justify-end gap-2.5">
             <button
               type="button"
+              disabled={submitting || uploadingCount > 0}
               onClick={handleCloseWithCleanup}
-              className="min-h-[44px] px-4 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+              className="min-h-[44px] px-4 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
@@ -637,7 +652,20 @@ export function LostFoundDetailModal({
     setBusyAction(false);
   }, [listing?.id]);
 
-  useBackButtonClose(Boolean(listing), onClose);
+  useBackButtonClose(Boolean(listing), () => {
+    if (!busyAction) onClose();
+  });
+
+  useEffect(() => {
+    if (!listing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busyAction) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [listing, busyAction, onClose]);
 
   if (!listing || !profile) return null;
 
@@ -691,7 +719,9 @@ export function LostFoundDetailModal({
 
   return (
     <div
-      onClick={onClose}
+      onClick={() => {
+        if (!busyAction) onClose();
+      }}
       className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
@@ -720,9 +750,12 @@ export function LostFoundDetailModal({
 
           <button
             type="button"
-            onClick={onClose}
+            disabled={busyAction}
+            onClick={() => {
+              if (!busyAction) onClose();
+            }}
             aria-label="Close details"
-            className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer shrink-0 disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>

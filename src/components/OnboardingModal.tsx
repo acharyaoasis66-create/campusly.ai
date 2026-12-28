@@ -28,6 +28,7 @@ export function OnboardingModal() {
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setUploadingAvatar(true);
     setError(null);
@@ -48,6 +49,7 @@ export function OnboardingModal() {
   };
 
   const finish = async (skip = false) => {
+    if (saving || uploadingAvatar) return;
     setSaving(true);
     setError(null);
     try {
@@ -101,9 +103,9 @@ export function OnboardingModal() {
             </div>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || uploadingAvatar}
               onClick={() => finish(true)}
-              className="min-h-[44px] sm:min-h-[34px] text-xs font-semibold text-slate-500 hover:text-[#121417] dark:hover:text-white whitespace-nowrap shrink-0 px-2.5 rounded-xl cursor-pointer"
+              className="min-h-[44px] sm:min-h-[34px] text-xs font-semibold text-slate-500 hover:text-[#121417] dark:hover:text-white whitespace-nowrap shrink-0 px-2.5 rounded-xl cursor-pointer disabled:opacity-50"
             >
               Skip for now
             </button>
@@ -277,11 +279,11 @@ export function OnboardingModal() {
           ) : (
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || uploadingAvatar}
               onClick={() => finish(false)}
               className="min-h-[44px] px-5 py-2.5 text-sm font-semibold rounded-xl campus-btn-primary disabled:opacity-60 cursor-pointer"
             >
-              {saving ? 'Setting up...' : 'Enter Campusly'}
+              {saving ? 'Setting up...' : uploadingAvatar ? 'Uploading...' : 'Enter Campusly'}
             </button>
           )}
         </div>

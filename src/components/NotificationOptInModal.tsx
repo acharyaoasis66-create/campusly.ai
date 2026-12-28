@@ -55,6 +55,18 @@ export function NotificationOptInModal({
     };
   }, [open, userId]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        e.preventDefault();
+        onDismiss();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, busy, onDismiss]);
+
   if (!open) return null;
 
   const iosNeedsInstall = Boolean(diag?.iosNeedsHomeScreen);

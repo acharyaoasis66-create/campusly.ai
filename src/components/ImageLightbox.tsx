@@ -194,6 +194,13 @@ export function ImageLightbox({
     setDismissOffsetY(0);
   };
 
+  const handleTouchCancel = () => {
+    pinchStartRef.current = null;
+    dragStartRef.current = null;
+    setIsDragging(false);
+    setDismissOffsetY(0);
+  };
+
   if (safeImages.length === 0 || typeof document === 'undefined') return null;
 
   const currentUrl = safeImages[index];
@@ -204,7 +211,7 @@ export function ImageLightbox({
       role="dialog"
       aria-modal="true"
       aria-label="Full screen image viewer"
-      className="fixed inset-0 z-[100] h-[100dvh] w-screen flex flex-col select-none touch-none"
+      className="fixed inset-0 z-[100] h-[100dvh] w-full flex flex-col select-none touch-none"
       style={{ backgroundColor: `rgba(8, 10, 14, ${backdropOpacity})` }}
       onClick={() => {
         if (scale <= 1.05) onClose();
@@ -276,6 +283,7 @@ export function ImageLightbox({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
       >
         {safeImages.length > 1 && (
           <>

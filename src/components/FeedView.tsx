@@ -63,6 +63,18 @@ export function FeedView({
     startY: 0,
   });
 
+  const highlightScrollTimerRef = useRef<number | null>(null);
+  const refreshTimerRef = useRef<number | null>(null);
+  const composerScrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightScrollTimerRef.current) window.clearTimeout(highlightScrollTimerRef.current);
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+      if (composerScrollTimerRef.current) window.clearTimeout(composerScrollTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     setLoading(true);
     const unsub = subscribeRecentPosts((items) => {
@@ -83,11 +95,18 @@ export function FeedView({
     const exists = posts.some((p) => p.id === highlightedPostId);
     if (exists) {
       setPinnedTargetPost(null);
-      const timer = window.setTimeout(() => {
+      if (highlightScrollTimerRef.current) window.clearTimeout(highlightScrollTimerRef.current);
+      highlightScrollTimerRef.current = window.setTimeout(() => {
         const el = document.getElementById(`post-${highlightedPostId}`);
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 180);
-      return () => window.clearTimeout(timer);
+      return () => {
+        if (highlightScrollTimerRef.current) window.clearTimeout(highlightScrollTimerRef.current);
+      };
+    }
+
+    if (pinnedTargetPost?.id === highlightedPostId) {
+      return;
     }
 
     let active = true;
@@ -95,7 +114,8 @@ export function FeedView({
       .then((found) => {
         if (!active || !found) return;
         setPinnedTargetPost(found);
-        window.setTimeout(() => {
+        if (highlightScrollTimerRef.current) window.clearTimeout(highlightScrollTimerRef.current);
+        highlightScrollTimerRef.current = window.setTimeout(() => {
           const el = document.getElementById(`post-${highlightedPostId}`);
           if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 180);
@@ -105,7 +125,7 @@ export function FeedView({
     return () => {
       active = false;
     };
-  }, [highlightedPostId, posts]);
+  }, [highlightedPostId, posts, pinnedTargetPost?.id]);
 
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;
@@ -118,7 +138,8 @@ export function FeedView({
     } catch {
       // Non-blocking refresh failure
     } finally {
-      window.setTimeout(() => setRefreshing(false), 350);
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = window.setTimeout(() => setRefreshing(false), 350);
     }
   }, [refreshing]);
 
@@ -191,6 +212,15 @@ export function FeedView({
     }
   }, [pullDistance, handleRefresh]);
 
+  const handleTouchCancel = useCallback(() => {
+    const s = pullStateRef.current;
+    s.tracking = false;
+    s.armed = false;
+    s.cancelled = false;
+    s.hapticFired = false;
+    setPullDistance(0);
+  }, []);
+
   const filteredPosts = useMemo(() => {
     let base = posts;
     if (tab === 'for_you' && pinnedTargetPost && !posts.some((p) => p.id === pinnedTargetPost.id)) {
@@ -228,7 +258,7 @@ export function FeedView({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
       {/* Native-Feel Mobile Pull-to-Refresh Indicator */}
       {(pullDistance > 4 || refreshing) && (
@@ -322,7 +352,8 @@ export function FeedView({
         onStartPostWithPrompt={(prompt) => {
           setTab('for_you');
           setComposerPrefill({ text: prompt, nonce: Date.now() });
-          window.setTimeout(() => {
+          if (composerScrollTimerRef.current) window.clearTimeout(composerScrollTimerRef.current);
+          composerScrollTimerRef.current = window.setTimeout(() => {
             const el = document.getElementById('feed-post-composer');
             if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }, 80);

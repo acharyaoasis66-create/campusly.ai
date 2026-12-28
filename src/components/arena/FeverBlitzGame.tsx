@@ -76,6 +76,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverB
   const lockRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const advanceRef = useRef<number | null>(null);
+  const shareTimerRef = useRef<number | null>(null);
   const scoreRef = useRef(0);
   const bestRunStreakRef = useRef(0);
   const previousBestRef = useRef(stats.bestBlitzScore);
@@ -122,13 +123,7 @@ export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverB
   useEffect(() => {
     if (phase !== 'playing') return undefined;
     timerRef.current = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          finishRound();
-          return 0;
-        }
-        return prev - 1;
-      });
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => {
       if (timerRef.current !== null) {
@@ -136,12 +131,19 @@ export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverB
         timerRef.current = null;
       }
     };
-  }, [finishRound, phase]);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase === 'playing' && timeLeft === 0) {
+      finishRound();
+    }
+  }, [finishRound, phase, timeLeft]);
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
       if (advanceRef.current !== null) window.clearTimeout(advanceRef.current);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
     };
   }, []);
 
@@ -250,10 +252,12 @@ export function FeverBlitzGame({ stats, onStatsUpdated, onRunSubmitted }: FeverB
         content: `Dropped ${score.toLocaleString()} pts (${accuracy}% accuracy · ${bestRunStreak}x streak) in 60s Fever Blitz on Campus Arena! Beat that timer.`,
       });
       setShareMsg('Shared to Feed');
-      window.setTimeout(() => setShareMsg(null), 2600);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareMsg(null), 2600);
     } catch {
       setShareMsg('Could not share');
-      window.setTimeout(() => setShareMsg(null), 2600);
+      if (shareTimerRef.current !== null) window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = window.setTimeout(() => setShareMsg(null), 2600);
     }
   };
 

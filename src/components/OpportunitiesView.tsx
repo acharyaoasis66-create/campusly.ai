@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bookmark,
@@ -17,6 +17,7 @@ import {
 import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { useBackButtonClose } from '../lib/backNavigation';
 import { isSafeUrl, OPPORTUNITY_CATEGORIES } from '../lib/constants';
 import {
   createOpportunity,
@@ -95,6 +96,22 @@ export function OpportunitiesView() {
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const busyOppIdsRef = useRef<Set<string>>(new Set());
+
+  useBackButtonClose(createOpen, () => {
+    if (!creating) setCreateOpen(false);
+  });
+
+  useEffect(() => {
+    if (!createOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !creating) {
+        setCreateOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [createOpen, creating]);
 
   // Admin-only Unstop sync state (only loaded when profile.isAdmin is true)
   const [adminPanelOpen, setAdminPanelOpen] = useState(false);
@@ -220,6 +237,7 @@ export function OpportunitiesView() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     if (form.applyUrl.trim() && !isSafeUrl(form.applyUrl.trim())) {
       setFormError('Please enter a valid https:// application URL.');
       return;
@@ -355,7 +373,7 @@ export function OpportunitiesView() {
               ].map((stat) => (
                 <div
                   key={stat.label}
-                  className="rounded-xl px-3 py-2 bg-[#F5F7FB] dark:bg-[#0B0F1A] border border-slate-900/[0.06] dark:border-white/[0.06]"
+                  className="last:col-span-2 sm:last:col-span-1 rounded-xl px-3 py-2 bg-[#F5F7FB] dark:bg-[#0B0F1A] border border-slate-900/[0.06] dark:border-white/[0.06]"
                 >
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">{stat.label}</p>
                   <p className="font-mono text-base font-bold tabular-nums text-[#0F172A] dark:text-white">
@@ -558,6 +576,8 @@ export function OpportunitiesView() {
               const safeLogoUrl = opp.logoUrl && isSafeUrl(opp.logoUrl) ? opp.logoUrl : '';
 
               const handleToggleSaved = async () => {
+                if (busyOppIdsRef.current.has(opp.id)) return;
+                busyOppIdsRef.current.add(opp.id);
                 setActionError(null);
                 try {
                   if (saved) {
@@ -586,10 +606,14 @@ export function OpportunitiesView() {
                   setActionError(
                     err instanceof Error ? err.message : 'Unable to update saved status.',
                   );
+                } finally {
+                  busyOppIdsRef.current.delete(opp.id);
                 }
               };
 
               const handleMarkApplied = async () => {
+                if (busyOppIdsRef.current.has(opp.id)) return;
+                busyOppIdsRef.current.add(opp.id);
                 setActionError(null);
                 try {
                   await upsertSavedOpportunity(profile.uid, opp.id, 'applied');
@@ -602,6 +626,8 @@ export function OpportunitiesView() {
                   setActionError(
                     err instanceof Error ? err.message : 'Unable to mark as applied.',
                   );
+                } finally {
+                  busyOppIdsRef.current.delete(opp.id);
                 }
               };
 
@@ -780,6 +806,8 @@ export function OpportunitiesView() {
                             <select
                               value={saved.status}
                               onChange={async (e) => {
+                                if (busyOppIdsRef.current.has(opp.id)) return;
+                                busyOppIdsRef.current.add(opp.id);
                                 setActionError(null);
                                 try {
                                   await upsertSavedOpportunity(
@@ -792,6 +820,8 @@ export function OpportunitiesView() {
                                   setActionError(
                                     err instanceof Error ? err.message : 'Unable to update status.',
                                   );
+                                } finally {
+                                  busyOppIdsRef.current.delete(opp.id);
                                 }
                               }}
                               aria-label="Application status"
@@ -828,7 +858,9 @@ export function OpportunitiesView() {
 
       {createOpen && (
         <div
-          onClick={() => setCreateOpen(false)}
+          onClick={() => {
+            if (!creating) setCreateOpen(false);
+          }}
           className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
@@ -843,9 +875,10 @@ export function OpportunitiesView() {
               </h3>
               <button
                 type="button"
+                disabled={creating}
                 onClick={() => setCreateOpen(false)}
                 aria-label="Close"
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -936,8 +969,9 @@ export function OpportunitiesView() {
             <div className="flex justify-end gap-2 px-5 sm:px-6 pt-3 pb-sheet-safe sm:pb-4 border-t border-slate-900/[0.06] dark:border-white/[0.07] shrink-0">
               <button
                 type="button"
+                disabled={creating}
                 onClick={() => setCreateOpen(false)}
-                className="min-h-[44px] px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+                className="min-h-[44px] px-4 py-2 text-xs font-medium rounded-xl border border-[#E5E3DC] dark:border-[#242C3D] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
