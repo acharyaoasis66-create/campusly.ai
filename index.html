@@ -50,6 +50,70 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      (function () {
+        var RECOVERY_KEY = 'campusly_chunk_boot_recovery_v1';
+        window.addEventListener(
+          'error',
+          function (event) {
+            var target = event.target;
+            if (!target || (target.tagName !== 'SCRIPT' && target.tagName !== 'LINK')) return;
+            var url = target.src || target.href || '';
+            if (url.indexOf('/assets/') === -1) return;
+            try {
+              var last = Number(sessionStorage.getItem(RECOVERY_KEY) || '0');
+              if (Date.now() - last < 30000) return;
+              sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
+            } catch (e) {}
+
+            var tasks = [];
+            if ('serviceWorker' in navigator) {
+              tasks.push(
+                navigator.serviceWorker
+                  .getRegistrations()
+                  .then(function (regs) {
+                    return Promise.all(
+                      regs.map(function (reg) {
+                        return reg.unregister();
+                      }),
+                    );
+                  })
+                  .catch(function () {}),
+              );
+            }
+            if ('caches' in window) {
+              tasks.push(
+                caches
+                  .keys()
+                  .then(function (keys) {
+                    return Promise.all(
+                      keys.map(function (key) {
+                        if (
+                          key.indexOf('campus-pages') === 0 ||
+                          key.indexOf('campus-assets') === 0 ||
+                          key.indexOf('workbox-precache') === 0
+                        ) {
+                          return caches.delete(key);
+                        }
+                        return Promise.resolve(false);
+                      }),
+                    );
+                  })
+                  .catch(function () {}),
+              );
+            }
+            Promise.all(tasks).finally(function () {
+              var cleaned = (window.location.pathname + window.location.search)
+                .replace(/([?&])_cr=\d+(&|$)/g, '$1')
+                .replace(/[?&]$/, '');
+              var sep = cleaned.indexOf('?') === -1 ? '?' : '&';
+              window.location.replace(cleaned + sep + '_cr=' + Date.now() + window.location.hash);
+            });
+          },
+          true,
+        );
+      })();
+    </script>
   </head>
   <body class="antialiased">
     <div id="root"></div>

@@ -27,7 +27,10 @@ async function purgePagesCache(): Promise<void> {
       navigator.serviceWorker.controller.postMessage({ type: 'PURGE_PAGES_CACHE' });
     }
     if ('caches' in window) {
-      await window.caches.delete('campus-pages-v1');
+      await Promise.all([
+        window.caches.delete('campus-pages-v1'),
+        window.caches.delete('campus-pages-v2'),
+      ]);
     }
   } catch {
     // Ignore cache storage restrictions

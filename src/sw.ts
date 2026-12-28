@@ -10,7 +10,8 @@ declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null } | string>;
 };
 
-const PAGES_CACHE = 'campus-pages-v1';
+const PAGES_CACHE = 'campus-pages-v2';
+const ASSETS_CACHE = 'campus-assets-v1';
 const MANIFEST_CACHE = 'campus-manifest-v1';
 const GOOGLE_FONTS_CACHE = 'google-fonts-cache';
 const GSTATIC_FONTS_CACHE = 'gstatic-fonts-cache';
@@ -20,6 +21,7 @@ const LOCAL_ASSETS_CACHE = 'campus-local-assets-v2';
 
 const ACTIVE_RUNTIME_CACHES = new Set([
   PAGES_CACHE,
+  ASSETS_CACHE,
   MANIFEST_CACHE,
   GOOGLE_FONTS_CACHE,
   GSTATIC_FONTS_CACHE,
@@ -120,8 +122,24 @@ registerRoute(
   new NetworkOnly(),
 );
 
-// 4. Precache content-hashed Vite bundles and static icons
-precacheAndRoute(self.__WB_MANIFEST || []);
+// 4. Precache only stable shell assets (never ephemeral hashed /assets/*.js chunks that 404 on deploy skew)
+const safePrecacheManifest = (self.__WB_MANIFEST || []).filter((entry) => {
+  const url = typeof entry === 'string' ? entry : entry.url;
+  return !/^\/?assets\/.+\.(js|css)$/.test(url);
+});
+precacheAndRoute(safePrecacheManifest);
+
+// 4b. Runtime-cache content-hashed Vite /assets/* bundles safely (only HTTP 200 responses are cached)
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/assets/'),
+  new CacheFirst({
+    cacheName: ASSETS_CACHE,
+    plugins: [
+      new CacheableResponsePlugin({ statuses: [200] }),
+      new ExpirationPlugin({ maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 }),
+    ],
+  }),
+);
 
 // 5. Cache Google Fonts stylesheets & font files
 registerRoute(

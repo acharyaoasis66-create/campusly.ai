@@ -91,7 +91,9 @@ export default defineConfig(() => {
         },
         injectManifest: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          // Precache only stable shell assets (HTML, icons, fonts); hashed /assets/* chunks are
+          // runtime-cached in src/sw.ts so deploy skew never triggers bad-precaching-response 404s.
+          globPatterns: ['**/*.{html,ico,png,svg,woff,woff2}'],
         },
         devOptions: {
           enabled: false,
