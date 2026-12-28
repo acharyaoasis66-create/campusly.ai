@@ -2029,3 +2029,808 @@ export function makePbrPlanetMaps(
     emissiveMap: wrapColorTex(cached.emissive, maxAnisotropy),
   };
 }
+
+/**
+ * Weathered reflective diagonal hazard chevron board (rail/roadwork barricades).
+ */
+export function makeHazardChevronMaps(
+  stripeColorA = '#dc2626',
+  stripeColorB = '#f8fafc',
+  maxAnisotropy = 4,
+): PbrSurfaceMaps {
+  const key = `hazard_chevron_${stripeColorA}_${stripeColorB}`;
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const W = 512;
+    const H = 128;
+    const albedo = document.createElement('canvas');
+    albedo.width = W;
+    albedo.height = H;
+    const ctx = albedo.getContext('2d')!;
+
+    ctx.fillStyle = stripeColorB;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = stripeColorA;
+    const step = 64;
+    for (let x = -H; x < W + H; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + step * 0.5, 0);
+      ctx.lineTo(x + step * 0.5 - H * 0.65, H);
+      ctx.lineTo(x - H * 0.65, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Subtle reflective micro-grid & weathering scuffs
+    for (let i = 0; i < 160; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.08)';
+      ctx.fillRect(Math.random() * W, Math.random() * H, 2 + Math.random() * 14, 1 + Math.random() * 3);
+    }
+    // Top/bottom metal trim edge shadows & rivets
+    ctx.fillStyle = 'rgba(15,23,42,0.28)';
+    ctx.fillRect(0, 0, W, 6);
+    ctx.fillRect(0, H - 6, W, 6);
+
+    const heightC = document.createElement('canvas');
+    heightC.width = W;
+    heightC.height = H;
+    const hCtx = heightC.getContext('2d')!;
+    hCtx.fillStyle = '#808080';
+    hCtx.fillRect(0, 0, W, H);
+    hCtx.fillStyle = '#c8c8c8';
+    for (const rx of [28, W - 28, W * 0.5]) {
+      for (const ry of [26, H - 26]) {
+        hCtx.beginPath();
+        hCtx.arc(rx, ry, 5, 0, Math.PI * 2);
+        hCtx.fill();
+      }
+    }
+
+    const roughC = document.createElement('canvas');
+    roughC.width = W;
+    roughC.height = H;
+    const rCtx = roughC.getContext('2d')!;
+    rCtx.fillStyle = '#525252';
+    rCtx.fillRect(0, 0, W, H);
+    rCtx.fillStyle = '#8c8c8c';
+    for (let i = 0; i < 90; i++) {
+      rCtx.fillRect(Math.random() * W, Math.random() * H, 6 + Math.random() * 20, 2 + Math.random() * 4);
+    }
+
+    cached = {
+      albedo,
+      normal: buildNormalCanvas(heightC, 1.8),
+      rough: roughC,
+    };
+    rawCanvasCache.set(key, cached);
+  }
+  return {
+    map: wrapColorTex(cached.albedo, maxAnisotropy),
+    normalMap: wrapDataTex(cached.normal, maxAnisotropy),
+    roughnessMap: wrapDataTex(cached.rough, maxAnisotropy),
+  };
+}
+
+/**
+ * Poured weathered concrete barrier PBR textures with formwork seams & road grime.
+ */
+export function makeConcreteJerseyMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const key = 'concrete_jersey_pbr';
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const S = 256;
+    const albedo = document.createElement('canvas');
+    albedo.width = S;
+    albedo.height = S;
+    const ctx = albedo.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 0, 0, S);
+    grad.addColorStop(0, '#cbd5e1');
+    grad.addColorStop(0.65, '#94a3b8');
+    grad.addColorStop(1, '#57534e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, S, S);
+
+    const heightC = document.createElement('canvas');
+    heightC.width = S;
+    heightC.height = S;
+    const hCtx = heightC.getContext('2d')!;
+    hCtx.fillStyle = '#808080';
+    hCtx.fillRect(0, 0, S, S);
+
+    for (let i = 0; i < 1600; i++) {
+      const x = Math.random() * S;
+      const y = Math.random() * S;
+      const sz = 1 + Math.random() * 3.5;
+      const dark = Math.random() > 0.5;
+      ctx.fillStyle = dark ? 'rgba(30,41,59,0.14)' : 'rgba(241,245,249,0.12)';
+      ctx.fillRect(x, y, sz, sz);
+      hCtx.fillStyle = dark ? '#646464' : '#9c9c9c';
+      hCtx.fillRect(x, y, sz, sz);
+    }
+    // Vertical seam joints & tie holes
+    ctx.fillStyle = 'rgba(15,23,42,0.3)';
+    ctx.fillRect(S * 0.5 - 1, 0, 2, S);
+    for (const [hx, hy] of [
+      [S * 0.25, S * 0.45],
+      [S * 0.75, S * 0.45],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const roughC = document.createElement('canvas');
+    roughC.width = S;
+    roughC.height = S;
+    const rCtx = roughC.getContext('2d')!;
+    rCtx.fillStyle = '#d4d4d4';
+    rCtx.fillRect(0, 0, S, S);
+    cached = {
+      albedo,
+      normal: buildNormalCanvas(heightC, 1.8),
+      rough: roughC,
+    };
+    rawCanvasCache.set(key, cached);
+  }
+  return {
+    map: wrapColorTex(cached.albedo, maxAnisotropy),
+    normalMap: wrapDataTex(cached.normal, maxAnisotropy),
+    roughnessMap: wrapDataTex(cached.rough, maxAnisotropy),
+  };
+}
+
+/**
+ * Realistic wooden supply crate planks with diagonal bracing grain & nail heads.
+ */
+export function makeWoodenCrateMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const key = 'wooden_crate_pbr';
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const S = 256;
+    const albedo = document.createElement('canvas');
+    albedo.width = S;
+    albedo.height = S;
+    const ctx = albedo.getContext('2d')!;
+    ctx.fillStyle = '#a16207';
+    ctx.fillRect(0, 0, S, S);
+
+    const heightC = document.createElement('canvas');
+    heightC.width = S;
+    heightC.height = S;
+    const hCtx = heightC.getContext('2d')!;
+    hCtx.fillStyle = '#707070';
+    hCtx.fillRect(0, 0, S, S);
+
+    // Horizontal planks
+    const planks = 5;
+    const ph = S / planks;
+    for (let p = 0; p < planks; p++) {
+      const y = p * ph;
+      ctx.fillStyle = p % 2 === 0 ? '#92623a' : '#80522f';
+      ctx.fillRect(0, y + 2, S, ph - 4);
+      for (let g = 0; g < 18; g++) {
+        ctx.fillStyle = g % 2 === 0 ? 'rgba(42,24,10,0.18)' : 'rgba(217,172,115,0.12)';
+        ctx.fillRect(0, y + 3 + (g / 18) * (ph - 6), S, 1.5);
+      }
+      ctx.fillStyle = 'rgba(28,16,8,0.55)';
+      ctx.fillRect(0, y, S, 2);
+      hCtx.fillStyle = '#303030';
+      hCtx.fillRect(0, y, S, 3);
+    }
+    // Outer frame + diagonal brace
+    ctx.fillStyle = '#6f4221';
+    ctx.fillRect(0, 0, S, 22);
+    ctx.fillRect(0, S - 22, S, 22);
+    ctx.fillRect(0, 0, 22, S);
+    ctx.fillRect(S - 22, 0, 22, S);
+    ctx.save();
+    ctx.translate(S / 2, S / 2);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-S * 0.65, -13, S * 1.3, 26);
+    ctx.restore();
+
+    hCtx.fillStyle = '#c8c8c8';
+    hCtx.fillRect(0, 0, S, 22);
+    hCtx.fillRect(0, S - 22, S, 22);
+    hCtx.fillRect(0, 0, 22, S);
+    hCtx.fillRect(S - 22, 0, 22, S);
+
+    // Corner nails
+    ctx.fillStyle = '#1e293b';
+    for (const nx of [11, S - 11]) {
+      for (const ny of [11, 34, S - 34, S - 11]) {
+        ctx.beginPath();
+        ctx.arc(nx, ny, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const roughC = document.createElement('canvas');
+    roughC.width = S;
+    roughC.height = S;
+    const rCtx = roughC.getContext('2d')!;
+    rCtx.fillStyle = '#c8c8c8';
+    rCtx.fillRect(0, 0, S, S);
+    cached = { albedo, normal: buildNormalCanvas(heightC, 2.2), rough: roughC };
+    rawCanvasCache.set(key, cached);
+  }
+  return {
+    map: wrapColorTex(cached.albedo, maxAnisotropy),
+    normalMap: wrapDataTex(cached.normal, maxAnisotropy),
+    roughnessMap: wrapDataTex(cached.rough, maxAnisotropy),
+  };
+}
+
+/**
+ * Expressive athletic character face albedo map (eyes, brows, nose shadow, lips, cheek warmth).
+ */
+export function makeCharacterFaceTexture(
+  skinTone = '#d49a6a',
+  browColor = '#27170d',
+  eyeColor = '#1e3a8a',
+  maxAnisotropy = 4,
+): THREE.CanvasTexture {
+  const key = `char_face_${skinTone}_${browColor}_${eyeColor}`;
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const W = 256;
+    const H = 256;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d')!;
+
+    ctx.fillStyle = skinTone;
+    ctx.fillRect(0, 0, W, H);
+
+    // Soft forehead/cheek shading for lifelike volume
+    const cheekL = ctx.createRadialGradient(84, 146, 4, 84, 146, 36);
+    cheekL.addColorStop(0, 'rgba(210,85,75,0.22)');
+    cheekL.addColorStop(1, 'rgba(210,85,75,0)');
+    ctx.fillStyle = cheekL;
+    ctx.fillRect(42, 108, 84, 78);
+
+    const cheekR = ctx.createRadialGradient(172, 146, 4, 172, 146, 36);
+    cheekR.addColorStop(0, 'rgba(210,85,75,0.22)');
+    cheekR.addColorStop(1, 'rgba(210,85,75,0)');
+    ctx.fillStyle = cheekR;
+    ctx.fillRect(130, 108, 84, 78);
+
+    // Hairline / sideburn shade at top
+    const shade = ctx.createLinearGradient(0, 0, 0, 68);
+    shade.addColorStop(0, 'rgba(28,18,12,0.55)');
+    shade.addColorStop(1, 'rgba(28,18,12,0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, W, 68);
+
+    // Expressive eyes
+    const drawEye = (cx: number, cy: number) => {
+      // Eyelid shadow
+      ctx.fillStyle = 'rgba(72,38,22,0.26)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 3, 21, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Sclera
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 17, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Iris
+      ctx.fillStyle = eyeColor;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Pupil
+      ctx.fillStyle = '#0b101d';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+      // Crisp specular catchlight
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx + 3, cy - 2.8, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      // Upper lash line
+      ctx.strokeStyle = '#1c120d';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 1, 18, 9.5, 0, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+    };
+    drawEye(96, 118);
+    drawEye(160, 118);
+
+    // Determined athletic eyebrows
+    ctx.strokeStyle = browColor;
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(74, 96);
+    ctx.quadraticCurveTo(96, 89, 115, 97);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(141, 97);
+    ctx.quadraticCurveTo(160, 89, 182, 96);
+    ctx.stroke();
+
+    // Subtle nose bridge shadow
+    ctx.fillStyle = 'rgba(110,60,36,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(128, 152, 10, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Confident athletic grin/mouth
+    ctx.strokeStyle = '#7f3f36';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(106, 179);
+    ctx.quadraticCurveTo(128, 189, 150, 179);
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(111, 180);
+    ctx.quadraticCurveTo(128, 186, 145, 180);
+    ctx.quadraticCurveTo(128, 182, 111, 180);
+    ctx.fill();
+
+    cached = { albedo: c, normal: c, rough: c };
+    rawCanvasCache.set(key, cached);
+  }
+  const tex = wrapColorTex(cached.albedo, maxAnisotropy);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/**
+ * Breathable athletic mesh jersey fabric with shoulder stripes & optional squad number.
+ */
+export function makeJerseyFabricMaps(
+  primaryHex = '#1d4ed8',
+  accentHex = '#facc15',
+  numberText = '18',
+  maxAnisotropy = 4,
+): PbrSurfaceMaps {
+  const key = `jersey_${primaryHex}_${accentHex}_${numberText}`;
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const S = 256;
+    const albedo = document.createElement('canvas');
+    albedo.width = S;
+    albedo.height = S;
+    const ctx = albedo.getContext('2d')!;
+    ctx.fillStyle = primaryHex;
+    ctx.fillRect(0, 0, S, S);
+
+    // Athletic mesh micro-weave
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    for (let y = 0; y < S; y += 6) {
+      for (let x = (y % 12 === 0 ? 0 : 3); x < S; x += 6) {
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+    // Side & chest chevron accents
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 0, 18, S);
+    ctx.fillRect(S - 18, 0, 18, S);
+    ctx.fillRect(0, S - 24, S, 8);
+    if (numberText) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '900 84px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(numberText, S / 2, S * 0.52);
+    }
+
+    const roughC = document.createElement('canvas');
+    roughC.width = S;
+    roughC.height = S;
+    const rCtx = roughC.getContext('2d')!;
+    rCtx.fillStyle = '#c2c2c2';
+    rCtx.fillRect(0, 0, S, S);
+    cached = { albedo, normal: buildNormalCanvas(roughC, 0.8), rough: roughC };
+    rawCanvasCache.set(key, cached);
+  }
+  return {
+    map: wrapColorTex(cached.albedo, maxAnisotropy),
+    normalMap: wrapDataTex(cached.normal, maxAnisotropy),
+    roughnessMap: wrapDataTex(cached.rough, maxAnisotropy),
+  };
+}
+
+/**
+ * Authentic 22-yard cricket clay pitch with wear marks & crisp white popping/bowling creases.
+ */
+export function makeCricketPitchMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const key = 'cricket_pitch_pbr';
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const W = 256;
+    const H = 1024;
+    const albedo = document.createElement('canvas');
+    albedo.width = W;
+    albedo.height = H;
+    const ctx = albedo.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, '#c8b282');
+    grad.addColorStop(0.2, '#dcc293');
+    grad.addColorStop(0.5, '#e2cb9c');
+    grad.addColorStop(0.8, '#d9bf8e');
+    grad.addColorStop(1, '#c5ae7e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    const heightC = document.createElement('canvas');
+    heightC.width = W;
+    heightC.height = H;
+    const hCtx = heightC.getContext('2d')!;
+    hCtx.fillStyle = '#808080';
+    hCtx.fillRect(0, 0, W, H);
+
+    // Rolled soil texture + grass tufts on edges + bowler footmark rough patches
+    for (let i = 0; i < 2400; i++) {
+      const x = Math.random() * W;
+      const y = Math.random() * H;
+      const isEdge = x < 24 || x > W - 24;
+      ctx.fillStyle = isEdge
+        ? 'rgba(65,125,52,0.22)'
+        : i % 2 === 0
+          ? 'rgba(130,98,55,0.14)'
+          : 'rgba(248,238,210,0.14)';
+      ctx.fillRect(x, y, 2 + Math.random() * 4, 2 + Math.random() * 8);
+      hCtx.fillStyle = i % 2 === 0 ? '#6e6e6e' : '#949494';
+      hCtx.fillRect(x, y, 3, 5);
+    }
+    // Good-length wear & rough scuff zones
+    [H * 0.24, H * 0.76].forEach((py) => {
+      const g = ctx.createRadialGradient(W / 2, py, 6, W / 2, py, 44);
+      g.addColorStop(0, 'rgba(115,82,45,0.34)');
+      g.addColorStop(1, 'rgba(115,82,45,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(W / 2 - 48, py - 48, 96, 96);
+    });
+
+    // Crisp white chalk creases at both ends
+    ctx.fillStyle = '#f8fafc';
+    for (const endY of [96, H - 96]) {
+      const dir = endY < H / 2 ? 1 : -1;
+      // Popping crease
+      ctx.fillRect(10, endY + dir * 48, W - 20, 6);
+      // Bowling crease
+      ctx.fillRect(36, endY, W - 72, 5);
+      // Return creases
+      ctx.fillRect(36, endY - 12, 5, 66 * dir);
+      ctx.fillRect(W - 41, endY - 12, 5, 66 * dir);
+    }
+
+    const roughC = document.createElement('canvas');
+    roughC.width = W;
+    roughC.height = H;
+    const rCtx = roughC.getContext('2d')!;
+    rCtx.fillStyle = '#dadada';
+    rCtx.fillRect(0, 0, W, H);
+    cached = { albedo, normal: buildNormalCanvas(heightC, 1.5), rough: roughC };
+    rawCanvasCache.set(key, cached);
+  }
+  const map = wrapColorTex(cached.albedo, maxAnisotropy);
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  return {
+    map,
+    normalMap: wrapDataTex(cached.normal, maxAnisotropy),
+    roughnessMap: wrapDataTex(cached.rough, maxAnisotropy),
+  };
+}
+
+/**
+ * Radial mowed cricket stadium outfield with 30-yard fielding circle & grass texture.
+ */
+export function makeCricketOutfieldMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const key = 'cricket_outfield_pbr';
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const S = 1024;
+    const albedo = document.createElement('canvas');
+    albedo.width = S;
+    albedo.height = S;
+    const ctx = albedo.getContext('2d')!;
+    ctx.fillStyle = '#1f6f36';
+    ctx.fillRect(0, 0, S, S);
+
+    // Classic mowed parallel pitch stripes
+    const stripes = 22;
+    const sw = S / stripes;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#247f3d' : '#1b6330';
+      ctx.fillRect(i * sw, 0, sw, S);
+    }
+    // Subtle concentric cross-mow shading
+    const rad = ctx.createRadialGradient(S / 2, S / 2, S * 0.08, S / 2, S / 2, S * 0.5);
+    rad.addColorStop(0, 'rgba(74,222,128,0.1)');
+    rad.addColorStop(0.75, 'rgba(0,0,0,0)');
+    rad.addColorStop(1, 'rgba(6,40,18,0.38)');
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, S, S);
+
+    // Subtle organic blade grain
+    for (let i = 0; i < 6000; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(134,239,172,0.06)' : 'rgba(5,46,22,0.08)';
+      ctx.fillRect(Math.random() * S, Math.random() * S, 2, 3);
+    }
+
+    // 30-yard fielding restriction circle (crisp white dashes)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(248,250,252,0.82)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([14, 18]);
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S * 0.23, 0, Math.PI * 2);
+    ctx.stroke();
+    // Boundary circle line
+    ctx.setLineDash([]);
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S * 0.435, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const roughC = document.createElement('canvas');
+    roughC.width = S;
+    roughC.height = S;
+    const rCtx = roughC.getContext('2d')!;
+    rCtx.fillStyle = '#cfcfcf';
+    rCtx.fillRect(0, 0, S, S);
+    cached = { albedo, normal: buildNormalCanvas(roughC, 0.8), rough: roughC };
+    rawCanvasCache.set(key, cached);
+  }
+  const map = wrapColorTex(cached.albedo, maxAnisotropy);
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  return {
+    map,
+    normalMap: wrapDataTex(cached.normal, maxAnisotropy),
+    roughnessMap: wrapDataTex(cached.rough, maxAnisotropy),
+  };
+}
+
+/**
+ * Stitched crimson leather cricket ball albedo/roughness/normal set.
+ */
+export function makeCricketLeatherBallMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const key = 'cricket_ball_leather';
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const W = 512;
+    const H = 256;
+    const albedo = document.createElement('canvas');
+    albedo.width = W;
+    albedo.height = H;
+    const ctx = albedo.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#991b1b');
+    grad.addColorStop(0.5, '#b91c1c');
+    grad.addColorStop(1, '#7f1d1d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle scuffed side leather wear
+    for (let i = 0; i < 600; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(40,8,8,0.18)' : 'rgba(254,202,202,0.08)';
+      ctx.fillRect(Math.random() * W, Math.random() * H * 0.45 + H * 0.52, 2 + Math.random() * 6, 1.5);
+    }
+
+    // Raised white seam stitching rows across equator
+    const heightC = document.createElement('canvas');
+    heightC.width = W;
+    heightC.height = H;
+    const hCtx = heightC.getContext('2d')!;
+    hCtx.fillStyle = '#808080';
+    hCtx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#450a0a';
+    ctx.fillRect(0, H / 2 - 2, W, 4);
+    for (let x = 0; x < W; x += 12) {
+      for (const oy of [-11, -6, 6, 11]) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(x, H / 2 + oy - 1.5, 6, 3);
+        hCtx.fillStyle = '#ececec';
+        hCtx.fillRect(x, H / 2 + oy - 1.5, 6, 3);
+      }
+    }
+
+    const roughC = document.createElement('canvas');
+    roughC.width = W;
+    roughC.height = H;
+    const rCtx = roughC.getContext('2d')!;
+    rCtx.fillStyle = '#383838'; // shiny polished half
+    rCtx.fillRect(0, 0, W, H * 0.5);
+    rCtx.fillStyle = '#8a8a8a'; // slightly scuffed half
+    rCtx.fillRect(0, H * 0.5, W, H * 0.5);
+    cached = { albedo, normal: buildNormalCanvas(heightC, 2.4), rough: roughC };
+    rawCanvasCache.set(key, cached);
+  }
+  return {
+    map: wrapColorTex(cached.albedo, maxAnisotropy),
+    normalMap: wrapDataTex(cached.normal, maxAnisotropy),
+    roughnessMap: wrapDataTex(cached.rough, maxAnisotropy),
+  };
+}
+
+/**
+ * English willow cricket bat wood grain map.
+ */
+export function makeWillowWoodTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const key = 'english_willow_wood';
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const W = 256;
+    const H = 256;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#edd8b0';
+    ctx.fillRect(0, 0, W, H);
+    for (let x = 0; x < W; x += 6) {
+      ctx.fillStyle = x % 12 === 0 ? 'rgba(138,94,42,0.22)' : 'rgba(180,132,74,0.14)';
+      ctx.fillRect(x, 0, 2, H);
+    }
+    // Red/navy pro bat brand chevron sticker area
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(W * 0.14, H * 0.25, W * 0.72, 22);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(W * 0.14, H * 0.34, W * 0.72, 16);
+    cached = { albedo: c, normal: c, rough: c };
+    rawCanvasCache.set(key, cached);
+  }
+  return wrapColorTex(cached.albedo, maxAnisotropy);
+}
+
+/**
+ * High-density night-game stadium crowd canvas with team jerseys, concrete aisles & glowing camera flashes.
+ */
+export function makeStadiumCrowdTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const key = 'stadium_crowd_packed';
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const W = 1024;
+    const H = 256;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, W, H);
+
+    // Tiered seating rows
+    const colors = ['#1d4ed8', '#38bdf8', '#facc15', '#ef4444', '#f8fafc', '#22c55e', '#f97316', '#334155', '#e2e8f0'];
+    const rows = 14;
+    const rh = H / rows;
+    for (let r = 0; r < rows; r++) {
+      // Concrete aisle step shade
+      ctx.fillStyle = r % 2 === 0 ? '#111827' : '#1e293b';
+      ctx.fillRect(0, r * rh, W, rh);
+      for (let x = 0; x < W; x += 9) {
+        // Leave vertical stairways
+        if (x % 162 < 14) continue;
+        if (Math.random() < 0.11) continue;
+        const col = colors[(x * 7 + r * 13 + Math.floor(Math.random() * 5)) % colors.length];
+        ctx.fillStyle = col;
+        ctx.fillRect(x + 1, r * rh + rh * 0.36, 6.5, rh * 0.56);
+        // Head dot
+        ctx.fillStyle = Math.random() > 0.4 ? '#d49a6a' : '#8d5524';
+        ctx.beginPath();
+        ctx.arc(x + 4.2, r * rh + rh * 0.25, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Glowing phone flash dots for live stadium energy
+    ctx.fillStyle = 'rgba(255,255,235,0.85)';
+    for (let i = 0; i < 42; i++) {
+      ctx.beginPath();
+      ctx.arc(Math.random() * W, Math.random() * H, 1.5 + Math.random() * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    cached = { albedo: c, normal: c, rough: c };
+    rawCanvasCache.set(key, cached);
+  }
+  const tex = wrapColorTex(cached.albedo, maxAnisotropy);
+  tex.repeat.set(5, 1);
+  return tex;
+}
+
+/**
+ * Crisp perimeter LED advertising board texture.
+ */
+export function makeAdBoardTexture(
+  label: string,
+  bgHex = '#0f172a',
+  fgHex = '#38bdf8',
+  maxAnisotropy = 4,
+): THREE.CanvasTexture {
+  const key = `ad_board_${label}_${bgHex}_${fgHex}`;
+  let cached = rawCanvasCache.get(key);
+  if (!cached) {
+    const W = 512;
+    const H = 64;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = fgHex;
+    ctx.fillRect(0, 0, W, 4);
+    ctx.fillRect(0, H - 4, W, 4);
+    ctx.font = '900 30px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, W * 0.25, H * 0.52);
+    ctx.fillText(label, W * 0.75, H * 0.52);
+    cached = { albedo: c, normal: c, rough: c };
+    rawCanvasCache.set(key, cached);
+  }
+  const tex = wrapColorTex(cached.albedo, maxAnisotropy);
+  tex.repeat.set(8, 1);
+  return tex;
+}
+
+/**
+ * Create a live-updatable stadium Jumbotron canvas + texture.
+ */
+export function createStadiumScoreboardTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+
+  const update = (data: {
+    runs: number;
+    wickets: number;
+    over: number;
+    ballsInOver: number;
+    target?: number;
+    banner: string;
+  }) => {
+    ctx.fillStyle = '#050814';
+    ctx.fillRect(0, 0, 512, 256);
+    // Border glow frame
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 496, 240);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(20, 20, 472, 48);
+    ctx.fillStyle = '#facc15';
+    ctx.font = '900 24px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(data.banner.toUpperCase(), 256, 52);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 84px ui-monospace, monospace';
+    ctx.fillText(`${data.runs}/${data.wickets}`, 190, 162);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '800 22px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`OVER ${data.over}.${data.ballsInOver}`, 395, 130);
+    if (data.target) {
+      ctx.fillStyle = '#34d399';
+      ctx.fillText(`TGT ${data.target}`, 395, 170);
+    }
+
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(24, 198, 464, 38);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '800 20px system-ui, -apple-system, sans-serif';
+    ctx.fillText('CAMPUSLY SUPER OVER STADIUM · LIVE', 256, 224);
+    texture.needsUpdate = true;
+  };
+
+  update({ runs: 0, wickets: 0, over: 0, ballsInOver: 0, banner: 'SUPER OVER LIVE' });
+  return { texture, update };
+}
+

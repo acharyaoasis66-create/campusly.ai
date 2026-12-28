@@ -17,6 +17,7 @@ import {
   makePbrPlanetMaps,
   makePbrRockMaps,
   makePbrTechPanelMaps,
+  makeStadiumCrowdTexture,
   makeTurfStripeTexture,
   makeWoodFloorTexture,
   mountFlipThreeStage,
@@ -42,7 +43,9 @@ import {
   createStarfighterModel,
   createStreetLampModel,
   createVolumetricCloudPuff,
+  createWoodenCrateModel,
 } from '../three/flipThreeModels';
+import { SuperOverStadiumGame } from './FlipSuperOverGame';
 
 interface EngineProps extends ChaosCardCommonProps {
   game: FlipGameDef;
@@ -89,6 +92,9 @@ export function FlipThreeActionGames(props: EngineProps) {
     case 'spike_dash':
     case 'crossy_campus':
       return <RunnerPortal3DStage {...props} />;
+
+    case 'cricket_blitz':
+      return <SuperOverStadiumGame {...props} />;
 
     default:
       return <SportsPhysics3DStage {...props} />;
@@ -2937,8 +2943,8 @@ function SportsPhysics3DStage({
     let lvx = 0;
     let lvy = 0;
     let fuel = 100;
-    // Cannon blocks
-    const crates: { x: number; y: number; hit: boolean; mesh: THREE.Mesh }[] = [];
+    // Cannon blocks (realistic iron-banded timber supply crates)
+    const crates: { x: number; y: number; hit: boolean; mesh: THREE.Object3D }[] = [];
     // Pinball flipper hinge groups
     let leftFlipperPivot: THREE.Group | null = null;
     let rightFlipperPivot: THREE.Group | null = null;
@@ -3063,11 +3069,62 @@ function SportsPhysics3DStage({
         }),
       );
       net.position.set(0, 2.58, -5.15);
-      targetGroup.add(board, sqTop, sqBot, sqL, sqR, rim, net);
+      // Arena crowd stand behind backboard + steel stanchion pole + painted court key
+      const crowdTex = makeStadiumCrowdTexture(maxAnisotropy);
+      const arenaWall = new THREE.Mesh(
+        new THREE.PlaneGeometry(24, 9.5),
+        new THREE.MeshStandardMaterial({ map: crowdTex, roughness: 0.85 }),
+      );
+      arenaWall.position.set(0, 4.7, -9.8);
+      scene.add(arenaWall);
+      const keyPaint = new THREE.Mesh(
+        new THREE.RingGeometry(1.15, 1.24, 28).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+      );
+      keyPaint.position.set(0, 0.02, -3.2);
+      scene.add(keyPaint);
+      const stanchion = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.2, 3.6, 12),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.34 }),
+      );
+      stanchion.position.set(0, 1.8, -6.5);
+      const arm = new THREE.Mesh(
+        createBeveledBoxGeometry(0.24, 0.24, 0.85, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.34 }),
+      );
+      arm.position.set(0, 3.4, -6.1);
+      targetGroup.add(board, sqTop, sqBot, sqL, sqR, rim, net, stanchion, arm);
       ballMesh.position.set(0, 1.0, 4.2);
     } else if (v === 'penalty_pro') {
       camera.position.set(0, 2.4, 9.6);
       camera.lookAt(0, 1.2, -4);
+      // Stadium backdrop stand + glowing LED advertising wall + floodlight masts + penalty box markings
+      const crowdTex = makeStadiumCrowdTexture(maxAnisotropy);
+      const standMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(24, 22, 9.5, 42, 1, true, Math.PI * 0.65, Math.PI * 0.7),
+        new THREE.MeshStandardMaterial({ map: crowdTex, side: THREE.BackSide, roughness: 0.86 }),
+      );
+      standMesh.position.set(0, 4.8, 0);
+      scene.add(standMesh);
+      const lineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.85 });
+      const goalLine = new THREE.Mesh(new THREE.PlaneGeometry(14, 0.14).rotateX(-Math.PI / 2), lineMat);
+      goalLine.position.set(0, 0.02, -6.0);
+      const penSpot = new THREE.Mesh(new THREE.CircleGeometry(0.2, 16).rotateX(-Math.PI / 2), lineMat);
+      penSpot.position.set(0, 0.025, 4.5);
+      const boxFront = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 0.14).rotateX(-Math.PI / 2), lineMat);
+      boxFront.position.set(0, 0.02, -0.5);
+      scene.add(goalLine, penSpot, boxFront);
+      [-10, 10].forEach((tx) => {
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.28, 12, 8),
+          new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.82, roughness: 0.3 }),
+        );
+        pole.position.set(tx, 6, -12);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.0, 0.3), new THREE.MeshBasicMaterial({ color: 0xfff8dc }));
+        lamp.position.set(tx, 12, -11.7);
+        lamp.lookAt(0, 0, -4);
+        scene.add(pole, lamp);
+      });
       const postMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.6 });
       [-3.1, 3.1].forEach((px) => {
         const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.4, 10), postMat);
@@ -3094,8 +3151,9 @@ function SportsPhysics3DStage({
       const rightNet = new THREE.Mesh(sideNetGeo, netMat);
       rightNet.position.set(3.1, 1.2, -6.6);
       scene.add(backNet, topNet, leftNet, rightNet);
-      const keeper = createCyberRunnerModel({ suitColor: 0xfacc15, accentColor: 0xef4444 }).group;
+      const keeper = createCyberRunnerModel({ suitColor: 0xfacc15, accentColor: 0xef4444, maxAnisotropy }).group;
       keeper.position.set(0, 0, -5.5);
+      keeper.rotation.y = Math.PI; // face penalty taker (+Z)
       targetGroup.add(keeper);
       ballMesh.position.set(0, 0.35, 4.5);
     } else if (v === 'pinball_surge') {
@@ -3163,15 +3221,26 @@ function SportsPhysics3DStage({
       cannonGroup.add(barrel, axle, wL, wR);
       scene.add(cannonGroup);
 
+      // Medieval stone fort battlement pedestal behind supply crates + pine trees
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+      const plinth = new THREE.Mesh(createBeveledBoxGeometry(3.4, 0.35, 2.2, 0.05), wallMat);
+      plinth.position.set(3.12, 0.17, 0);
+      plinth.receiveShadow = true;
+      scene.add(plinth);
+      const backFort = new THREE.Mesh(createBeveledBoxGeometry(5.5, 2.8, 1.2, 0.08), wallMat);
+      backFort.position.set(5.2, 1.4, -3.2);
+      scene.add(backFort);
+      [-6.5, 7.2].forEach((tx) => {
+        const pine = createPineTreeModel(5.0, false);
+        pine.position.set(tx, 0, -4.5);
+        scene.add(pine);
+      });
+
       for (let i = 0; i < 6; i++) {
-        const cm = new THREE.Mesh(
-          createBeveledBoxGeometry(0.9, 0.9, 0.9, 0.08),
-          new THREE.MeshPhysicalMaterial({ color: 0xf97316, roughness: 0.35 }),
-        );
+        const cm = createWoodenCrateModel(0.92, maxAnisotropy);
         const cx = 2.6 + (i % 2) * 1.05;
-        const cy = 0.5 + Math.floor(i / 2) * 0.95;
+        const cy = 0.78 + Math.floor(i / 2) * 0.94;
         cm.position.set(cx, cy, 0);
-        cm.castShadow = true;
         scene.add(cm);
         crates.push({ x: cx, y: cy, hit: false, mesh: cm });
       }

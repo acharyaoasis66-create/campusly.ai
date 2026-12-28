@@ -21,14 +21,15 @@ import {
   mountFlipThreeStage,
 } from '../three/flipThreeCore';
 import {
-  createBeveledBoxGeometry,
   createCityBuildingChunk,
+  createConcreteRoadBarrierModel,
   createDroneModel,
   createDuneBuggyModel,
   createKayakModel,
   createMotoModel,
   createPalmTreeModel,
   createPineTreeModel,
+  createRailBarricadeModel,
   createSaguaroCactusModel,
   createSculptedRockMesh,
   createSportsCarModel,
@@ -1434,9 +1435,8 @@ function Corridor3DRacer({
       metalness: 0.45,
       roughness: 0.25,
     });
-    const barrelMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.42, metalness: 0.2 });
-
     const isGateMode = v === 'turbo_slalom' || v === 'drone_canyon';
+    const isRoadBarrierMode = !isGateMode && !isDesert && !isKayak && !isSnow;
     const rampChevronMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       emissive: 0xf59e0b,
@@ -1498,15 +1498,26 @@ function Corridor3DRacer({
       } else if (isSnow) {
         mesh = createSculptedRockMesh(1.0, 'granite', i * 7, maxAnisotropy);
       } else {
-        // Roadwork traffic barrier / barrel
-        mesh = new THREE.Mesh(createBeveledBoxGeometry(2.1, 1.05, 1.1, 0.08), barrelMat);
+        // Real chevron A-frame steel rail barricade & poured-concrete Jersey divider (bottom pivot y = 0)
+        mesh =
+          i % 2 === 0
+            ? createRailBarricadeModel(2.2, '#dc2626', '#f8fafc', maxAnisotropy)
+            : createConcreteRoadBarrierModel(2.25, maxAnisotropy);
       }
 
       const x = isGateMode
         ? THREE.MathUtils.clamp(prevGateX + (Math.random() - 0.5) * 6.0, -4.0, 4.0)
         : (Math.random() - 0.5) * 8.4;
       if (isGateMode) prevGateX = x;
-      const y = isGateMode ? (v === 'drone_canyon' ? 2.2 : 1.45) : kind === 'ramp' ? 0.2 : 0.72;
+      const y = isGateMode
+        ? v === 'drone_canyon'
+          ? 2.2
+          : 1.45
+        : kind === 'ramp'
+          ? 0.2
+          : isRoadBarrierMode
+            ? 0
+            : 0.72;
       const z = -24 - i * 16;
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
@@ -1644,7 +1655,14 @@ function Corridor3DRacer({
 
         for (const it of items) {
           it.z += speed * dt;
-          const groundBase = it.kind === 'ramp' ? terrainYAt(it.x, distTravel - it.z) + 0.2 : it.kind === 'hazard' && !isGateMode ? terrainYAt(it.x, distTravel - it.z) + 0.7 : it.y;
+          const groundBase =
+            it.kind === 'ramp'
+              ? terrainYAt(it.x, distTravel - it.z) + 0.2
+              : it.kind === 'hazard' && isRoadBarrierMode
+                ? 0
+                : it.kind === 'hazard' && !isGateMode
+                  ? terrainYAt(it.x, distTravel - it.z) + 0.7
+                  : it.y;
           it.mesh.position.set(it.x, groundBase, it.z);
 
           const hitHalf = Math.max(1.55, speed * dt * 0.65);

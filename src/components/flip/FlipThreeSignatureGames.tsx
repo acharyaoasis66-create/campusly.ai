@@ -19,11 +19,14 @@ import {
 } from './three/flipThreeCore';
 import {
   createBeveledBoxGeometry,
+  createCatenaryGantryModel,
   createCityBuildingChunk,
+  createConcreteRoadBarrierModel,
   createCyberRunnerModel,
   createMetroTrainModel,
   createPalmTreeModel,
   createPineTreeModel,
+  createRailBarricadeModel,
   createSculptedRockMesh,
   createSportsCarModel,
   createStarfighterModel,
@@ -210,6 +213,31 @@ export function CampusDashGame({
     rightSide.receiveShadow = true;
     scene.add(leftSide, rightSide);
 
+    // Tactile yellow platform safety edge strips
+    const tactileMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
+    const tactileGeo = new THREE.BoxGeometry(0.28, 0.04, 190);
+    [-5.25, 5.25].forEach((tx) => {
+      const strip = new THREE.Mesh(tactileGeo, tactileMat);
+      strip.position.set(tx, 0.52, -75);
+      scene.add(strip);
+    });
+
+    // Overhead steel commuter-rail catenary gantry arches + power wires
+    const gantries: THREE.Group[] = [];
+    for (let gi = 0; gi < 5; gi++) {
+      const arch = createCatenaryGantryModel(11.4, 6.2);
+      arch.position.set(0, 0, -gi * 34 - 16);
+      scene.add(arch);
+      gantries.push(arch);
+    }
+    const wireMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.4 });
+    const wireGeo = new THREE.CylinderGeometry(0.02, 0.02, 190, 4).rotateX(Math.PI / 2);
+    laneXs.forEach((lx) => {
+      const wire = new THREE.Mesh(wireGeo, wireMat);
+      wire.position.set(lx, 5.38, -75);
+      scene.add(wire);
+    });
+
     // Realistic brick & glass campus high-rises + streetlamps + trees
     const scrollers: THREE.Group[] = [];
     for (let i = 0; i < 12; i++) {
@@ -242,7 +270,7 @@ export function CampusDashGame({
     const stepDust = createTrailParticleSystem(64, 0xd6d3d1, 0.48, 0.35);
     scene.add(stepDust.points);
 
-    const runner = createCyberRunnerModel({ suitColor: 0x1d4ed8, accentColor: 0xea580c });
+    const runner = createCyberRunnerModel({ suitColor: 0x1d4ed8, accentColor: 0xf97316, maxAnisotropy });
     runner.group.position.set(0, 0, 2);
     scene.add(runner.group);
     const runnerShadow = createContactShadowPlane(1.3, 1.3);
@@ -258,12 +286,6 @@ export function CampusDashGame({
       length: number;
     }
     const items: ObsItem[] = [];
-    const hurdleGeo = createBeveledBoxGeometry(2.1, 1.05, 0.55, 0.06);
-    const hurdleMat = new THREE.MeshStandardMaterial({
-      color: 0xea580c,
-      metalness: 0.3,
-      roughness: 0.42,
-    });
     const coinGeo = new THREE.TorusGeometry(0.42, 0.12, 10, 20);
     const coinMat = new THREE.MeshPhysicalMaterial({
       color: 0xfacc15,
@@ -283,13 +305,16 @@ export function CampusDashGame({
       scene.add(m);
       items.push({ type: 'train', lane: 1, z: -120, mesh: m, active: false, length: 11 });
     }
+    // Real steel chevron railway barricades & concrete Jersey dividers (grounded at y=0)
     for (let i = 0; i < 5; i++) {
-      const m = new THREE.Mesh(hurdleGeo, hurdleMat);
-      m.position.y = 0.55;
-      m.castShadow = true;
+      const m =
+        i % 2 === 0
+          ? createRailBarricadeModel(2.2, '#dc2626', '#f8fafc', maxAnisotropy)
+          : createConcreteRoadBarrierModel(2.25, maxAnisotropy);
+      m.position.y = 0;
       m.visible = false;
       scene.add(m);
-      items.push({ type: 'hurdle', lane: 1, z: -120, mesh: m, active: false, length: 0.8 });
+      items.push({ type: 'hurdle', lane: 1, z: -120, mesh: m, active: false, length: 0.85 });
     }
     for (let i = 0; i < 10; i++) {
       const m = new THREE.Mesh(coinGeo, coinMat);
@@ -386,6 +411,10 @@ export function CampusDashGame({
           sg.position.z += speed * dt;
           if (sg.position.z > 14) sg.position.z -= 12 * 14;
         }
+        for (const ga of gantries) {
+          ga.position.z += speed * dt;
+          if (ga.position.z > 16) ga.position.z -= 5 * 34;
+        }
         dust.position.z += speed * dt * 0.8;
         if (dust.position.z > 5) dust.position.z = -45;
 
@@ -408,7 +437,7 @@ export function CampusDashGame({
               hd.active = true;
               hd.lane = pickLane;
               hd.z = -95;
-              hd.mesh.position.set(laneXs[pickLane], 0.55, hd.z);
+              hd.mesh.position.set(laneXs[pickLane], 0, hd.z);
               hd.mesh.visible = true;
             }
           }
