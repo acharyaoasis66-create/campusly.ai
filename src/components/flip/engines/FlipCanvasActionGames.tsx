@@ -1899,7 +1899,6 @@ function SportsPhysicsCanvas({ game, isActive, onReward, onNextCard, onGameActiv
           }
         } else if (variant === 'blade_target') {
           wheelAng += dt * (2.2 + round * 0.28);
-          const cx = w * 0.5;
           const cy = h * 0.34;
           const discR = 54;
           if (tapped && throwingKnifeY < 0) {

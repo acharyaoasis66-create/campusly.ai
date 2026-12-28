@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Snowflake } from 'lucide-react';
 
 const CHRISTMAS_STORAGE_KEY = 'campusly_christmas_theme';
@@ -28,12 +28,15 @@ export function ChristmasThemeProvider({ children }: { children: React.ReactNode
     }
     return true;
   });
+  const isChristmasRef = useRef<boolean>(isChristmas);
+  isChristmasRef.current = isChristmas;
 
   useEffect(() => {
     applyChristmasClass(isChristmas);
   }, [isChristmas]);
 
   const setChristmas = useCallback((enabled: boolean) => {
+    isChristmasRef.current = enabled;
     setIsChristmasState(enabled);
     applyChristmasClass(enabled);
     try {
@@ -44,19 +47,10 @@ export function ChristmasThemeProvider({ children }: { children: React.ReactNode
   }, []);
 
   const toggleChristmas = useCallback((): boolean => {
-    let next = false;
-    setIsChristmasState((prev) => {
-      next = !prev;
-      applyChristmasClass(next);
-      try {
-        window.localStorage.setItem(CHRISTMAS_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+    const next = !isChristmasRef.current;
+    setChristmas(next);
     return next;
-  }, []);
+  }, [setChristmas]);
 
   const value = useMemo(
     () => ({ isChristmas, setChristmas, toggleChristmas }),

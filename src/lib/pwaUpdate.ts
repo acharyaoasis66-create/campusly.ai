@@ -150,17 +150,20 @@ export function initPwaAutoUpdater(): void {
   if ('serviceWorker' in navigator) {
     hadInitialController = Boolean(navigator.serviceWorker.controller);
 
-    // Explicitly pre-register with updateViaCache: 'none' so iOS/Android PWAs never read a cached /sw.js
-    void navigator.serviceWorker
-      .register('/sw.js', {
-        scope: '/',
-        updateViaCache: 'none',
-      })
-      .then((reg) => {
-        activeRegistration = reg;
-        void promoteWaitingWorker(reg);
-      })
-      .catch(() => {});
+    // Explicitly pre-register with updateViaCache: 'none' in production only
+    // (in dev mode /sw.js falls back to index.html text/html and fails registration)
+    if (import.meta.env.PROD) {
+      void navigator.serviceWorker
+        .register('/sw.js', {
+          scope: '/',
+          updateViaCache: 'none',
+        })
+        .then((reg) => {
+          activeRegistration = reg;
+          void promoteWaitingWorker(reg);
+        })
+        .catch(() => {});
+    }
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (hadInitialController) {
@@ -175,25 +178,26 @@ export function initPwaAutoUpdater(): void {
       }
     });
 
-    registerSW({
-      immediate: true,
-      onNeedReload() {
-        if (hadInitialController) {
-          void safeReloadForUpdate('sw-need-reload');
-        }
-      },
-      onRegisteredSW(swUrl, registration) {
-        if (!registration) return;
-        activeRegistration = registration;
+    if (import.meta.env.PROD) {
+      registerSW({
+        immediate: true,
+        onNeedReload() {
+          if (hadInitialController) {
+            void safeReloadForUpdate('sw-need-reload');
+          }
+        },
+        onRegisteredSW(swUrl, registration) {
+          if (!registration) return;
+          activeRegistration = registration;
 
-        void navigator.serviceWorker
-          .register(swUrl, {
-            scope: registration.scope || '/',
-            updateViaCache: 'none',
-          })
-          .catch(() => {});
+          void navigator.serviceWorker
+            .register(swUrl, {
+              scope: registration.scope || '/',
+              updateViaCache: 'none',
+            })
+            .catch(() => {});
 
-        void promoteWaitingWorker(registration);
+          void promoteWaitingWorker(registration);
 
         registration.addEventListener('updatefound', () => {
           const installing = registration.installing;
@@ -207,10 +211,11 @@ export function initPwaAutoUpdater(): void {
 
         void checkForPwaUpdateNow({ force: true });
       },
-      onRegisterError(err) {
-        console.warn('Service worker registration skipped:', err);
-      },
-    });
+        onRegisterError(err) {
+          console.warn('Service worker registration skipped:', err);
+        },
+      });
+    }
   }
 
   // Immediate check + fast resume checks for standalone iOS/Android PWAs & desktop tabs

@@ -11,7 +11,6 @@ import {
   Share2,
   SmilePlus,
   Trash2,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
