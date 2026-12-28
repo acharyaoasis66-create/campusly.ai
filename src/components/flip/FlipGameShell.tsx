@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Crown, LogOut, Pause, Play, RotateCcw, Swords, Trophy, X } from 'lucide-react';
+import { Crown, LogOut, Pause, Play, RotateCcw, Snowflake, Swords, Trophy, X } from 'lucide-react';
 import { FLIP_DUEL_EMOJIS } from '../../services/flipChallengeService';
+import { useChristmasTheme } from '../ChristmasTheme';
 import { useFlipChallenge } from './FlipChallengeContext';
 import type { FlipGameDef } from './flipGameCatalog';
 
@@ -44,6 +45,7 @@ export function FlipGameShell({
   children,
 }: FlipGameShellProps) {
   const challengeCtx = useFlipChallenge();
+  const { isChristmas } = useChristmasTheme();
   const activeDuel =
     challengeCtx?.challenge && challengeCtx.challenge.gameId === game.id
       ? challengeCtx.challenge
@@ -132,7 +134,7 @@ export function FlipGameShell({
       onClick={(e) => e.stopPropagation()}
       className="relative w-full h-full flex flex-col items-center justify-center select-none"
     >
-      <div className="relative w-full h-full rounded-none sm:rounded-[26px] overflow-hidden border-y sm:border border-white/18 flip-volumetric-stage shadow-2xl flex flex-col">
+      <div className="relative w-full h-full rounded-none sm:rounded-[26px] overflow-hidden border-y sm:border border-white/18 holiday-christmas-frame flip-volumetric-stage shadow-2xl flex flex-col">
         <div aria-hidden="true" className="absolute inset-0 flip-volumetric-rays z-0" />
         {showHud && (
           <div className="relative z-10 shrink-0 px-3 sm:px-5 pt-2.5 sm:pt-3 pb-2 flex items-center justify-between gap-2 border-b border-white/12 bg-[#060916]/85">
@@ -161,7 +163,7 @@ export function FlipGameShell({
                   type="button"
                   aria-label={`Challenge a friend in ${game.title}`}
                   onClick={() => challengeCtx.openChallengeModal(game, score > 0 ? score : best > 0 ? best : null)}
-                  className={`relative min-w-[40px] min-h-[40px] rounded-xl border text-white flex items-center justify-center cursor-pointer flip-3d-key ${
+                  className={`relative min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] rounded-xl border text-white flex items-center justify-center cursor-pointer flip-3d-key ${
                     activeDuel
                       ? 'bg-[#FF5C35]/28 border-[#FF5C35]/65'
                       : 'bg-white/12 border-white/20'
@@ -178,7 +180,7 @@ export function FlipGameShell({
                   type="button"
                   aria-label={`Pause ${game.title}`}
                   onClick={onPause}
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-white/12 border border-white/20 text-white flex items-center justify-center cursor-pointer flip-3d-key"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-white/12 border border-white/20 text-white flex items-center justify-center cursor-pointer flip-3d-key"
                 >
                   <Pause className="w-4 h-4" />
                 </button>
@@ -214,12 +216,12 @@ export function FlipGameShell({
                 </span>
               </span>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {activeDuel.opponentConnected && (
                 <button
                   type="button"
                   onClick={() => setEmojiPickerOpen((v) => !v)}
-                  className="px-2 py-0.5 rounded-lg bg-white/12 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
+                  className="min-w-[36px] min-h-[36px] sm:min-w-[32px] sm:min-h-[32px] px-2 rounded-lg bg-white/12 hover:bg-white/20 text-xs font-bold text-white cursor-pointer flex items-center justify-center"
                   aria-label="Send reaction emoji"
                 >
                   🔥
@@ -232,7 +234,7 @@ export function FlipGameShell({
                   setEmojiPickerOpen(false);
                   challengeCtx?.leaveChallenge();
                 }}
-                className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 text-white/75 flex items-center justify-center cursor-pointer"
+                className="min-w-[36px] min-h-[36px] sm:min-w-[28px] sm:min-h-[28px] rounded-lg bg-white/10 hover:bg-white/20 text-white/75 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -240,9 +242,9 @@ export function FlipGameShell({
           </div>
         )}
 
-        {/* Quick Duel Emoji Strip */}
+        {/* Quick Duel Emoji Strip (flow-positioned below VS strip so wrapped mobile headers never overlap it) */}
         {activeDuel?.opponentConnected && emojiPickerOpen && phase !== 'idle' && (
-          <div className="absolute top-[98px] right-3 z-30 flex items-center gap-1 px-2 py-1 rounded-full bg-[#090E22]/96 border border-white/20 shadow-lg">
+          <div className="relative z-30 shrink-0 flex items-center justify-end gap-1 px-3 py-1.5 bg-[#090E22]/96 border-b border-white/15">
             {FLIP_DUEL_EMOJIS.map((emoji) => (
               <button
                 key={emoji}
@@ -251,7 +253,7 @@ export function FlipGameShell({
                   challengeCtx?.sendDuelEmoji(emoji);
                   setEmojiPickerOpen(false);
                 }}
-                className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-base cursor-pointer"
+                className="min-w-[40px] min-h-[40px] rounded-full hover:bg-white/15 flex items-center justify-center text-base cursor-pointer"
               >
                 {emoji}
               </button>
@@ -273,14 +275,22 @@ export function FlipGameShell({
 
         {phase === 'idle' && (
           <div
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 sm:gap-4 p-4 sm:p-6 text-center overflow-y-auto"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 sm:gap-4 p-4 sm:p-6 text-center overflow-y-auto"
             style={{
-              background: `radial-gradient(80% 55% at 50% 18%, ${game.accent}24 0%, rgba(5, 8, 20, 0.72) 55%, rgba(4, 6, 16, 0.88) 100%)`,
+              background: isChristmas
+                ? `radial-gradient(80% 55% at 50% 16%, rgba(225, 29, 72, 0.2) 0%, rgba(16, 185, 129, 0.12) 38%, rgba(5, 8, 20, 0.78) 65%, rgba(4, 6, 16, 0.92) 100%)`
+                : `radial-gradient(80% 55% at 50% 18%, ${game.accent}24 0%, rgba(5, 8, 20, 0.72) 55%, rgba(4, 6, 16, 0.88) 100%)`,
             }}
           >
+            {isChristmas && (
+              <p className="text-[11px] font-bold tracking-wider uppercase text-amber-300 inline-flex items-center gap-1.5">
+                <Snowflake className="w-3.5 h-3.5 text-emerald-300" />
+                <span>Holiday Edition</span>
+              </p>
+            )}
             {activeDuel && (
               <div className="px-3.5 py-1.5 rounded-full bg-[#FF5C35]/20 border border-[#FF5C35]/50 text-xs font-extrabold text-amber-200 inline-flex items-center gap-1.5">
-                <Swords className="w-3.5 h-3.5" />
+                <Swords className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {activeDuel.opponentConnected
                     ? `1v1 Live vs ${oppLabel} · Room ${activeDuel.roomCode}`
@@ -312,18 +322,18 @@ export function FlipGameShell({
               <button
                 type="button"
                 onClick={onStart}
-                className="min-h-[50px] px-8 rounded-full bg-white text-[#0F172A] text-sm font-black inline-flex items-center gap-2 flip-3d-key flip-3d-key-light cursor-pointer"
+                className="min-h-[46px] sm:min-h-[50px] px-7 sm:px-8 rounded-full bg-white text-[#0F172A] text-sm font-black inline-flex items-center gap-2 flip-3d-key flip-3d-key-light cursor-pointer whitespace-nowrap"
               >
-                <Play className="w-4 h-4 fill-current" />
+                <Play className="w-4 h-4 fill-current shrink-0" />
                 {activeDuel ? 'Play Duel' : 'Play Now'}
               </button>
               {challengeCtx && (
                 <button
                   type="button"
                   onClick={() => challengeCtx.openChallengeModal(game, best > 0 ? best : null)}
-                  className="min-h-[50px] px-5 rounded-full bg-[#FF5C35]/24 hover:bg-[#FF5C35]/36 border border-[#FF5C35]/60 text-white text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer flip-3d-key"
+                  className="min-h-[46px] sm:min-h-[50px] px-5 rounded-full bg-[#FF5C35]/24 hover:bg-[#FF5C35]/36 border border-[#FF5C35]/60 text-white text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer flip-3d-key whitespace-nowrap"
                 >
-                  <Swords className="w-4 h-4" />
+                  <Swords className="w-4 h-4 shrink-0" />
                   {activeDuel ? 'Duel Lobby' : 'Challenge Friend'}
                 </button>
               )}

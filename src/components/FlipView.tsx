@@ -48,6 +48,7 @@ import {
 } from '../services/flipService';
 import type { Post, ReactionCounts } from '../types/campusly';
 import { Avatar } from './Avatar';
+import { ChristmasToggleButton } from './ChristmasTheme';
 import type { ChaosCardCommonProps } from './flip/FlipChaosCards';
 import { FlipChallengeProvider } from './flip/FlipChallengeContext';
 import { FlipChallengeModal } from './flip/FlipChallengeModal';
@@ -776,6 +777,7 @@ export function FlipView({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 pointer-events-auto">
+          <ChristmasToggleButton variant="compact" className="hidden min-[380px]:inline-flex" />
           <button
             type="button"
             onClick={() => {
@@ -783,7 +785,7 @@ export function FlipView({
               setLibraryOpen(true);
             }}
             aria-label="Browse all Flip games"
-            className="min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#090D1D]/85 border border-white/20 text-white text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-white/15 cursor-pointer active:scale-95 transition-transform"
+            className="min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#090D1D]/85 border border-white/20 text-white text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-white/15 cursor-pointer active:scale-95 transition-transform whitespace-nowrap shrink-0"
           >
             <Gamepad2 className="w-4 h-4 text-[#FF5C35] shrink-0" />
             <span className="tabular-nums">{FLIP_GAME_CATALOG.length}</span>
@@ -792,7 +794,7 @@ export function FlipView({
             type="button"
             onClick={handleToggleMute}
             aria-label={muted ? 'Unmute Flip sound effects' : 'Mute Flip sound effects'}
-            className="min-h-[40px] min-w-[40px] rounded-full bg-[#090D1D]/85 border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-full bg-[#090D1D]/85 border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer shrink-0"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -800,14 +802,14 @@ export function FlipView({
             type="button"
             onClick={handleReshuffle}
             aria-label="Reshuffle deck"
-            className="min-h-[40px] min-w-[40px] rounded-full bg-[#090D1D]/85 border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-full bg-[#090D1D]/85 border border-white/15 flex items-center justify-center hover:bg-white/15 cursor-pointer shrink-0"
           >
             <Shuffle className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => handleOpenPostPrompt('')}
-            className="min-h-[40px] px-2.5 sm:px-3.5 rounded-full bg-white text-[#0F172A] text-xs font-extrabold inline-flex items-center gap-1 shadow-lg active:scale-95 transition-transform cursor-pointer"
+            className="min-h-[44px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-full bg-white text-[#0F172A] text-xs font-extrabold inline-flex items-center gap-1 shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
             <span className="hidden min-[360px]:inline">Drop</span>
@@ -925,10 +927,10 @@ export function FlipView({
                 />
 
                 <div
-                  className={`relative z-10 w-full h-full md:overflow-hidden md:border md:border-white/15 md:shadow-2xl flex flex-col justify-between transition-[max-width] duration-200 ${
+                  className={`relative z-10 w-full h-full md:overflow-hidden md:border md:border-white/15 holiday-christmas-frame md:shadow-2xl flex flex-col justify-between transition-[max-width] duration-200 ${
                     isGame
-                      ? 'md:max-w-[680px] lg:max-w-[880px] xl:max-w-[1020px] md:h-[min(calc(100dvh-2.5rem),820px)] md:rounded-[28px]'
-                      : 'md:max-w-[480px] lg:max-w-[520px] md:h-[calc(100dvh-2.5rem)] md:rounded-[32px]'
+                      ? 'md:max-w-[700px] lg:max-w-[920px] xl:max-w-[1100px] md:h-[min(calc(100dvh-2.25rem),840px)] md:rounded-[28px]'
+                      : 'md:max-w-[500px] lg:max-w-[560px] md:h-[calc(100dvh-2.5rem)] md:rounded-[32px]'
                   }`}
                 >
                   {card.kind === 'post' && card.post.imageUrls?.[0] && isSafeUrl(card.post.imageUrls[0]) && (
@@ -1201,7 +1203,7 @@ export function FlipView({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 50, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-              className="w-full sm:max-w-2xl h-[88dvh] sm:h-[82dvh] rounded-t-[28px] sm:rounded-[28px] bg-[#0B1020] border border-white/15 flex flex-col overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom,0px)]"
+              className="w-full sm:max-w-3xl lg:max-w-4xl h-[90dvh] sm:h-[84dvh] rounded-t-[28px] sm:rounded-[28px] bg-[#0B1020] border border-white/15 holiday-christmas-frame flex flex-col overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom,0px)]"
             >
               <div className="shrink-0 p-4 sm:p-5 border-b border-white/10 space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -1258,7 +1260,7 @@ export function FlipView({
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 content-start pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
+              <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 content-start pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
                 {filteredCatalog.length === 0 ? (
                   <p className="col-span-full text-center text-sm text-white/60 py-10">
                     No matching games found. Try another category or keyword.

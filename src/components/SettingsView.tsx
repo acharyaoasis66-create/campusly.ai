@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme, type ThemePreference } from '../contexts/ThemeContext';
+import { ChristmasToggleButton } from './ChristmasTheme';
 import { useToast } from '../contexts/ToastContext';
 import {
   getBlockedNotificationGuidance,
@@ -366,6 +367,9 @@ export function SettingsView({ onOpenProfile }: SettingsViewProps) {
               <span>{label}</span>
             </button>
           ))}
+        </div>
+        <div className="pt-2 border-t border-[#ECEAE3] dark:border-[#1E2433]">
+          <ChristmasToggleButton variant="full" />
         </div>
       </section>
 

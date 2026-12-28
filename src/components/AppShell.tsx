@@ -29,6 +29,11 @@ import { AudioCallProvider } from '../contexts/AudioCallContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useToast } from '../contexts/ToastContext';
+import {
+  ChristmasFairyLights,
+  ChristmasSnowfall,
+  ChristmasToggleButton,
+} from './ChristmasTheme';
 import { consumeTopBackCloseHandler, useBackButtonClose } from '../lib/backNavigation';
 import { captureInviteTokenFromUrl, getPendingInviteToken } from '../lib/groupInvites';
 import { hapticTap } from '../lib/haptics';
@@ -1270,6 +1275,10 @@ export function AppShell() {
           : 'min-h-[100dvh]'
       } campus-canvas-bg text-[#0F172A] dark:text-[#F4F6FB]`}
     >
+      {/* Festive Christmas garland & gentle falling snow (paused during Flip games for clarity) */}
+      <ChristmasFairyLights className={route === 'flip' ? 'hidden' : ''} />
+      {route !== 'flip' && <ChristmasSnowfall />}
+
       {/* Compact Native-Feel Liquid Glass Mobile Top Bar (hidden on Messages so Chats has one clean full-bleed header) */}
       <header
         className={`${
@@ -1359,18 +1368,21 @@ export function AppShell() {
                 >
                   <BrandMark size="md" />
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => handleToggleTheme(e)}
-                  aria-label="Toggle light or dark theme"
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white bg-white/55 dark:bg-white/[0.08] border border-white/60 dark:border-white/[0.12] hover:scale-105 active:scale-95 transition-all cursor-pointer shadow-xs"
-                >
-                  {resolvedTheme === 'dark' ? (
-                    <Sun className="w-4 h-4 text-amber-400" />
-                  ) : (
-                    <Moon className="w-4 h-4 text-indigo-600" />
-                  )}
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <ChristmasToggleButton variant="icon" />
+                  <button
+                    type="button"
+                    onClick={(e) => handleToggleTheme(e)}
+                    aria-label="Toggle light or dark theme"
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#0F172A] dark:hover:text-white bg-white/55 dark:bg-white/[0.08] border border-white/60 dark:border-white/[0.12] hover:scale-105 active:scale-95 transition-all cursor-pointer shadow-xs"
+                  >
+                    {resolvedTheme === 'dark' ? (
+                      <Sun className="w-4 h-4 text-amber-400" />
+                    ) : (
+                      <Moon className="w-4 h-4 text-indigo-600" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {/* Primary Compose CTA */}
@@ -2059,6 +2071,7 @@ export function AppShell() {
               </div>
               <div className="space-y-2.5">
                 <PWAInstallButton variant="rail" />
+                <ChristmasToggleButton variant="full" />
                 <button
                   type="button"
                   onClick={(e) => handleToggleTheme(e)}

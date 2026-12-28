@@ -12,11 +12,16 @@ import {
   createTrailParticleSystem,
   createVolumetricBeamMesh,
   createVolumetricDustSystem,
+  makeArcheryTargetTexture,
+  makeBowlingLaneMaps,
+  makeCedarDojoWallTexture,
+  makeLunarRegolithMaps,
   makeNeonGridTexture,
   makePbrAsphaltMaps,
   makePbrPlanetMaps,
   makePbrRockMaps,
   makePbrTechPanelMaps,
+  makePinballBackglassTexture,
   makeStadiumCrowdTexture,
   makeTurfStripeTexture,
   makeWoodFloorTexture,
@@ -26,8 +31,10 @@ import {
   createBeveledBoxGeometry,
   createBowlingPinModel,
   createCavernMechModel,
+  createCityBuildingChunk,
   createCrystalPylonModel,
   createCyberRunnerModel,
+  createEarthGlobeModel,
   createFloatingSkyIsland,
   createGravityRunnerModel,
   createHelixStrikerModel,
@@ -35,9 +42,11 @@ import {
   createKnifeModel,
   createLaserBarrierModel,
   createOrbitalCapsuleModel,
+  createPaperLanternModel,
   createPineTreeModel,
   createSculptedRockMesh,
   createSkyHopperBotModel,
+  createSolarArrayModel,
   createSpikeHazardModel,
   createSportsCarModel,
   createStarfighterModel,
@@ -2009,10 +2018,20 @@ function RunnerPortal3DStage({
           tree.position.set(tx, 0, tz);
           scene.add(tree);
         }
+        const hall = createCityBuildingChunk(5.5, 11.5, 14, idx === 0 ? 'brick' : 'concrete', maxAnisotropy);
+        hall.position.set(tx * 1.48, 0, -4);
+        scene.add(hall);
         const lamp = createStreetLampModel(idx === 0 ? -1 : 1, 5.4, 0xfde68a);
         lamp.position.set(tx * 0.9, 0, -2);
         scene.add(lamp);
       });
+      // Painted campus zebra crosswalk strip
+      const xwalkMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.72 });
+      for (let zx = -6; zx <= 6; zx += 2) {
+        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.2).rotateX(-Math.PI / 2), xwalkMat);
+        stripe.position.set(zx, 0.03, 5.6);
+        scene.add(stripe);
+      }
       // Traffic sports cars ONLY belong here in crossy_campus!
       for (let i = 0; i < 7; i++) {
         const dir = i % 2 === 0 ? 1 : -1;
@@ -2025,7 +2044,7 @@ function RunnerPortal3DStage({
         scene.add(carA.group);
         lanes.push({ row: i + 1, dir, speed: 3.4 + (i % 3) * 1.4, carX: -4 + i * 1.6, mesh: carA.group });
       }
-      crossRunner = createCyberRunnerModel({ suitColor: 0x16a34a, accentColor: 0xfacc15 }).group;
+      crossRunner = createCyberRunnerModel({ suitColor: 0x16a34a, accentColor: 0xfacc15, maxAnisotropy }).group;
       crossRunner.scale.setScalar(0.68);
       scene.add(crossRunner);
       heroObj = crossRunner;
@@ -2837,49 +2856,66 @@ function SportsPhysics3DStage({
   useEffect(() => {
     if (!isNearby || !mountRef.current) return undefined;
     const v = game.variant;
-    const isField = v === 'penalty_pro' || v === 'cricket_blitz' || v === 'mini_putt';
+    const isField = v === 'penalty_pro' || v === 'cricket_blitz' || v === 'mini_putt' || v === 'archery_wind';
     const isWood = v === 'alley_bowling' || v === 'hoop_swish';
+    const isSpace = v === 'lunar_lander';
     const stage = mountFlipThreeStage(mountRef.current, {
       fov: 52,
-      bgColor: isField ? 0x133020 : 0x0b111e,
-      fogColor: isField ? 0x456b58 : 0x1e293b,
-      fogDensity: 0.0085,
-      skyColors: isField
-        ? { top: 0x1e40af, horizon: 0x93b8d4, bottom: 0x14532d, sunColor: 0xfffbeb, sunDir: [0.3, 0.35, -0.88] }
-        : { top: 0x090f1d, horizon: 0x334155, bottom: 0x070a12, sunColor: 0xfef3c7, sunDir: [-0.25, 0.2, -0.94] },
-      keyColor: 0xfffbeb,
-      keyIntensity: isField || isWood ? 1.35 : 1.48,
-      hemiIntensity: isField || isWood ? 0.42 : 0.46,
-      envIntensity: isField || isWood ? 0.28 : 0.34,
-      rimColor: 0xfacc15,
-      exposure: isField ? 0.88 : 0.92,
+      bgColor: isSpace ? 0x020510 : isField ? 0x133020 : v === 'blade_target' ? 0x1c120b : 0x0b111e,
+      fogColor: isSpace ? 0x060b1c : isField ? 0x456b58 : v === 'blade_target' ? 0x2c1b10 : 0x1e293b,
+      fogDensity: isSpace ? 0.0052 : 0.0085,
+      skyColors: isSpace
+        ? { top: 0x010208, horizon: 0x0c142e, bottom: 0x03050c, sunColor: 0xffffff, sunDir: [-0.4, 0.35, -0.85], starAmount: 1.0 }
+        : isField
+          ? { top: 0x1e40af, horizon: 0x93b8d4, bottom: 0x14532d, sunColor: 0xfffbeb, sunDir: [0.3, 0.35, -0.88] }
+          : { top: 0x090f1d, horizon: 0x334155, bottom: 0x070a12, sunColor: 0xfef3c7, sunDir: [-0.25, 0.2, -0.94] },
+      keyColor: v === 'blade_target' ? 0xffd29d : 0xfffbeb,
+      keyIntensity: isField || isWood ? 1.38 : 1.52,
+      hemiIntensity: isField || isWood ? 0.45 : isSpace ? 0.32 : 0.46,
+      envIntensity: isField || isWood ? 0.32 : 0.36,
+      rimColor: isSpace ? 0x38bdf8 : 0xfacc15,
+      exposure: isField ? 0.9 : 0.94,
       enableBloom: true,
-      bloomThreshold: isField || isWood ? 1.36 : 1.32,
-      bloomStrength: isField || isWood ? 0.16 : 0.2,
+      bloomThreshold: isField || isWood ? 1.34 : 1.28,
+      bloomStrength: isField || isWood ? 0.18 : 0.22,
     });
     const { scene, camera, maxAnisotropy } = stage;
 
     if (isField) {
       scene.add(createHorizonMountainsMesh(0x1e3a2f, 128, 13, 1.8));
+    } else if (isSpace) {
+      scene.add(createHorizonMountainsMesh(0x334155, 118, 18, 4.4));
     }
 
-    const lunarPbr = v === 'lunar_lander' ? makePbrRockMaps('granite', maxAnisotropy) : null;
+    const lunarPbr = isSpace ? makeLunarRegolithMaps(maxAnisotropy) : null;
+    const lanePbr = v === 'alley_bowling' ? makeBowlingLaneMaps(maxAnisotropy) : null;
     const floorTex =
-      v === 'alley_bowling' || v === 'hoop_swish'
-        ? makeWoodFloorTexture(maxAnisotropy)
-        : isField
-          ? makeTurfStripeTexture(maxAnisotropy)
-          : lunarPbr
-            ? lunarPbr.map
-            : makeNeonGridTexture('#60A5FA', '#090D1D', maxAnisotropy);
-    floorTex.repeat.set(3, 6);
+      lanePbr
+        ? lanePbr.map
+        : v === 'hoop_swish'
+          ? makeWoodFloorTexture(maxAnisotropy)
+          : isField
+            ? makeTurfStripeTexture(maxAnisotropy)
+            : lunarPbr
+              ? lunarPbr.map
+              : makeNeonGridTexture('#60A5FA', '#090D1D', maxAnisotropy);
+    if (lanePbr) {
+      floorTex.repeat.set(1, 1);
+    } else if (lunarPbr) {
+      floorTex.repeat.set(6, 6);
+      lunarPbr.normalMap.repeat.set(6, 6);
+      lunarPbr.roughnessMap.repeat.set(6, 6);
+    } else {
+      floorTex.repeat.set(3, 6);
+    }
     const floorMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(22, 32).rotateX(-Math.PI / 2),
+      new THREE.PlaneGeometry(v === 'alley_bowling' ? 4.4 : isSpace ? 120 : 28, v === 'alley_bowling' ? 22 : isSpace ? 120 : 38).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({
         map: floorTex,
-        normalMap: lunarPbr ? lunarPbr.normalMap : undefined,
-        roughness: v === 'alley_bowling' ? 0.16 : isField ? 0.85 : 0.72,
-        metalness: 0.1,
+        normalMap: lunarPbr ? lunarPbr.normalMap : lanePbr ? lanePbr.normalMap : undefined,
+        roughnessMap: lunarPbr ? lunarPbr.roughnessMap : lanePbr ? lanePbr.roughnessMap : undefined,
+        roughness: v === 'alley_bowling' ? 0.22 : isField ? 0.85 : isSpace ? 0.94 : 0.72,
+        metalness: v === 'alley_bowling' ? 0.14 : 0.08,
       }),
     );
     floorMesh.receiveShadow = true;
@@ -2952,6 +2988,50 @@ function SportsPhysics3DStage({
     if (v === 'alley_bowling') {
       camera.position.set(0, 2.8, 10.2);
       camera.lookAt(0, 0.5, -5);
+      // Full retro-modern neon bowling alley: gutters, glowing lane trims, pinsetter canopy, side walls, and adjacent lanes
+      const gutterMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.4 });
+      const neonTrimL = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const neonTrimR = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
+      [-2.55, 2.55].forEach((gx, idx) => {
+        const gutter = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 22), gutterMat);
+        gutter.position.set(gx, -0.06, 0);
+        const rail = new THREE.Mesh(
+          createBeveledBoxGeometry(0.32, 0.34, 22, 0.04),
+          new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.55 }),
+        );
+        rail.position.set(gx + (idx === 0 ? -0.45 : 0.45), 0.16, 0);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 22), idx === 0 ? neonTrimL : neonTrimR);
+        strip.position.set(gx + (idx === 0 ? -0.3 : 0.3), 0.34, 0);
+        scene.add(gutter, rail, strip);
+      });
+      // Pinsetter back hood, glowing strike LED marquee, and wood-slat alley side walls
+      const hoodMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.38, metalness: 0.65 });
+      const pinHood = new THREE.Mesh(createBeveledBoxGeometry(9.6, 2.2, 2.2, 0.08), hoodMat);
+      pinHood.position.set(0, 3.2, -8.8);
+      const backPit = new THREE.Mesh(
+        new THREE.PlaneGeometry(10, 4.2),
+        new THREE.MeshStandardMaterial({ color: 0x050814, roughness: 0.9 }),
+      );
+      backPit.position.set(0, 1.5, -9.8);
+      const neonArch = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, 0.16), neonTrimL);
+      neonArch.position.set(0, 2.1, -7.65);
+      const dojoWallTex = makeCedarDojoWallTexture(maxAnisotropy);
+      dojoWallTex.repeat.set(3, 1);
+      const sideWallMat = new THREE.MeshStandardMaterial({ map: dojoWallTex, roughness: 0.78 });
+      [-5.6, 5.6].forEach((wx) => {
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(24, 6.2).rotateY(wx < 0 ? Math.PI * 0.5 : -Math.PI * 0.5), sideWallMat);
+        w.position.set(wx, 2.8, -1);
+        scene.add(w);
+      });
+      scene.add(pinHood, backPit, neonArch);
+      // Warm alley floor surround
+      const loungeFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 24).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 }),
+      );
+      loungeFloor.position.set(0, -0.15, 0);
+      scene.add(loungeFloor);
+
       for (let idx = 0; idx < 10; idx++) {
         const row = idx < 1 ? 0 : idx < 3 ? 1 : idx < 6 ? 2 : 3;
         const off = idx - (row === 0 ? 0 : row === 1 ? 1 : row === 2 ? 3 : 6);
@@ -2967,12 +3047,37 @@ function SportsPhysics3DStage({
       floorMesh.visible = false;
       camera.position.set(0, 0, 10.8);
       camera.lookAt(0, 0.6, 0);
+      // Warm Japanese Cedar Dojo backdrop wall with timber beams & glowing paper lanterns
+      const cedarTex = makeCedarDojoWallTexture(maxAnisotropy);
+      cedarTex.repeat.set(2, 1);
+      const dojoWall = new THREE.Mesh(
+        new THREE.PlaneGeometry(24, 16),
+        new THREE.MeshStandardMaterial({ map: cedarTex, roughness: 0.82 }),
+      );
+      dojoWall.position.set(0, 1.0, -3.2);
+      const beamMat = new THREE.MeshStandardMaterial({ color: 0x29170c, roughness: 0.78 });
+      const topBeam = new THREE.Mesh(createBeveledBoxGeometry(22, 0.65, 0.65, 0.04), beamMat);
+      topBeam.position.set(0, 5.2, -2.5);
+      const shelf = new THREE.Mesh(createBeveledBoxGeometry(22, 0.5, 2.2, 0.05), beamMat);
+      shelf.position.set(0, -4.6, -1.8);
+      [-5.2, 5.2].forEach((lx, i) => {
+        const lan = createPaperLanternModel(i === 0 ? 0xf43f5e : 0xf59e0b);
+        lan.position.set(lx, 3.6, -2.1);
+        scene.add(lan);
+      });
+      scene.add(dojoWall, topBeam, shelf);
+
       wheelGroup.position.set(0, 1.8, 0);
       const disc = new THREE.Mesh(
         new THREE.CylinderGeometry(1.55, 1.55, 0.6, 28).rotateX(Math.PI / 2),
         new THREE.MeshPhysicalMaterial({ color: 0xb45309, roughness: 0.45, clearcoat: 0.4 }),
       );
-      wheelGroup.add(disc);
+      const ringBand = new THREE.Mesh(
+        new THREE.TorusGeometry(1.52, 0.06, 8, 32),
+        new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.88, roughness: 0.3 }),
+      );
+      ringBand.position.z = 0.25;
+      wheelGroup.add(disc, ringBand);
       stuckAngles.forEach((sa) => {
         const k = createKnifeModel();
         k.position.set(Math.cos(sa) * 1.65, Math.sin(sa) * 1.65, 0);
@@ -2987,6 +3092,16 @@ function SportsPhysics3DStage({
     } else if (v === 'lunar_lander') {
       camera.position.set(0, 3.6, 12.2);
       camera.lookAt(0, 2.5, 0);
+      // Glowing Earth rising in the starry lunar sky + solar arrays + Artemis outpost beacons
+      const earth = createEarthGlobeModel(6.2);
+      earth.position.set(-14, 15, -42);
+      scene.add(earth);
+      const solarL = createSolarArrayModel(0.95);
+      solarL.position.set(-7.2, 0, -4.5);
+      const solarR = createSolarArrayModel(0.85);
+      solarR.position.set(7.5, 0, -6.2);
+      scene.add(solarL, solarR);
+
       lander.scale.setScalar(0.62);
       lander.position.set(0, ly, 0);
       landerPlume = new THREE.Mesh(
@@ -3028,6 +3143,8 @@ function SportsPhysics3DStage({
         [4.5, 0.8, -1.8, 1.5],
         [-3.2, 0.5, 2.2, 0.9],
         [3.6, 0.55, 2.4, 1.1],
+        [-11.5, 1.2, -12, 2.6],
+        [10.8, 1.4, -14, 2.8],
       ].forEach(([rx, ry, rz, rs], idx) => {
         const rock = createSculptedRockMesh(rs, 'granite', idx + 3, maxAnisotropy);
         rock.position.set(rx, ry, rz);
@@ -3159,6 +3276,29 @@ function SportsPhysics3DStage({
     } else if (v === 'pinball_surge') {
       camera.position.set(0, 11.2, 8.2);
       camera.lookAt(0, 0, 0.5);
+      // Full arcade pinball cabinet: brushed chrome side rails, illuminated backbox marquee, slingshots & targets
+      const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9, roughness: 0.22 });
+      const glowRail = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+      [-5.3, 5.3].forEach((rx) => {
+        const sideRail = new THREE.Mesh(createBeveledBoxGeometry(0.45, 0.95, 14.5, 0.06), railMat);
+        sideRail.position.set(rx, 0.45, -0.5);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 14), glowRail);
+        strip.position.set(rx - Math.sign(rx) * 0.24, 0.65, -0.5);
+        scene.add(sideRail, strip);
+      });
+      const backboxTex = makePinballBackglassTexture(maxAnisotropy);
+      const backboxFrame = new THREE.Mesh(
+        createBeveledBoxGeometry(11.4, 5.6, 0.9, 0.1),
+        new THREE.MeshStandardMaterial({ color: 0x1e1b4b, metalness: 0.65, roughness: 0.35 }),
+      );
+      backboxFrame.position.set(0, 2.8, -7.8);
+      const backglass = new THREE.Mesh(
+        new THREE.PlaneGeometry(10.6, 4.9),
+        new THREE.MeshBasicMaterial({ map: backboxTex }),
+      );
+      backglass.position.set(0, 2.8, -7.32);
+      scene.add(backboxFrame, backglass);
+
       [
         [-1.8, -2.5],
         [1.8, -2.5],
@@ -3169,7 +3309,12 @@ function SportsPhysics3DStage({
           new THREE.MeshPhysicalMaterial({ color: 0xe879f9, emissive: 0xa21caf, emissiveIntensity: 0.45, clearcoat: 1 }),
         );
         bmp.position.set(bxp, 0.28, bzp);
-        scene.add(bmp);
+        const cap = new THREE.Mesh(
+          new THREE.TorusGeometry(0.74, 0.06, 8, 24).rotateX(Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+        );
+        cap.position.set(bxp, 0.48, bzp);
+        scene.add(bmp, cap);
       });
       const guideMat = new THREE.MeshPhysicalMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.26 });
       const guideGeo = createBeveledBoxGeometry(2.3, 0.42, 0.32, 0.05);
@@ -3281,18 +3426,76 @@ function SportsPhysics3DStage({
       by = 0.7;
       bz = -8;
       bvz = 11.5;
-    } else {
-      // mini_putt & archery_wind
+    } else if (v === 'mini_putt') {
       camera.position.set(0, 6.2, 9.2);
       camera.lookAt(0, 0.6, -2);
-      const tgt = new THREE.Mesh(
-        new THREE.TorusGeometry(0.85, 0.14, 10, 24),
+      // Full miniature golf green: wooden fairway rails, sand bunker, cup, flagstick & waving red pennant, pine backdrop
+      const woodRailMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+      [-3.8, 3.8].forEach((wx) => {
+        const rail = new THREE.Mesh(createBeveledBoxGeometry(0.35, 0.42, 13.5, 0.05), woodRailMat);
+        rail.position.set(wx, 0.21, -0.6);
+        scene.add(rail);
+      });
+      const backRail = new THREE.Mesh(createBeveledBoxGeometry(8, 0.42, 0.35, 0.05), woodRailMat);
+      backRail.position.set(0, 0.21, -7.2);
+      scene.add(backRail);
+      const bunker = new THREE.Mesh(
+        new THREE.CircleGeometry(1.6, 20).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0xe8d2a6, roughness: 0.96 }),
+      );
+      bunker.position.set(-2.2, 0.025, -2.5);
+      scene.add(bunker);
+      [-5.6, 5.8].forEach((tx) => {
+        const pine = createPineTreeModel(5.6, false);
+        pine.position.set(tx, 0, -6.5);
+        scene.add(pine);
+      });
+      const cup = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, 0.72, 24).rotateX(-Math.PI / 2),
         new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25 }),
       );
-      tgt.position.set(0, v === 'mini_putt' ? 0.12 : 2.2, -5.2);
-      if (v === 'mini_putt') tgt.rotation.x = Math.PI / 2;
-      targetGroup.add(tgt);
+      cup.position.set(0, 0.04, -5.2);
+      const flagPole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.035, 3.4, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.4, roughness: 0.3 }),
+      );
+      flagPole.position.set(0, 1.7, -5.2);
+      const pennant = new THREE.Mesh(
+        new THREE.BoxGeometry(1.05, 0.62, 0.04),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 }),
+      );
+      pennant.position.set(0.54, 3.02, -5.2);
+      targetGroup.add(cup, flagPole, pennant);
       ballMesh.position.set(0, 0.34, 4.5);
+    } else {
+      // archery_wind: tournament archery range with painted concentric target face, timber easel, and forest edge
+      camera.position.set(0, 3.2, 9.8);
+      camera.lookAt(0, 1.8, -5.2);
+      const archTex = makeArcheryTargetTexture(maxAnisotropy);
+      const bale = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.2, 1.2, 0.48, 28).rotateX(Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0xd9b372, roughness: 0.94 }),
+      );
+      bale.position.set(0, 2.2, -5.2);
+      const face = new THREE.Mesh(
+        new THREE.CircleGeometry(1.12, 28),
+        new THREE.MeshStandardMaterial({ map: archTex, roughness: 0.72 }),
+      );
+      face.position.set(0, 2.2, -4.94);
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+      [-0.75, 0.75].forEach((lx) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.8, 0.14), legMat);
+        leg.position.set(lx, 1.2, -5.4);
+        leg.rotation.z = lx > 0 ? 0.14 : -0.14;
+        targetGroup.add(leg);
+      });
+      targetGroup.add(bale, face);
+      [-7.5, -4.5, 4.5, 7.5].forEach((tx, idx) => {
+        const pine = createPineTreeModel(5.2 + (idx % 2) * 1.4, false);
+        pine.position.set(tx, 0, -9.5 - (idx % 2) * 2.5);
+        scene.add(pine);
+      });
+      ballMesh.position.set(0, 1.2, 4.5);
     }
 
     stage.startLoop((dt) => {

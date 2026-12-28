@@ -3,6 +3,7 @@ import { AppShell } from './components/AppShell';
 import { BrandMark } from './components/BrandMark';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { ChristmasThemeProvider } from './components/ChristmasTheme';
 import { ToastStack } from './components/ToastStack';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -59,13 +60,15 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <CampuslyRoot />
-            <ToastStack />
-            <OfflineIndicator />
-          </AuthProvider>
-        </ToastProvider>
+        <ChristmasThemeProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <CampuslyRoot />
+              <ToastStack />
+              <OfflineIndicator />
+            </AuthProvider>
+          </ToastProvider>
+        </ChristmasThemeProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

@@ -14,17 +14,26 @@ import {
   createTrailParticleSystem,
   createVolumetricBeamMesh,
   createVolumetricDustSystem,
+  makeBulletTrackViaductMaps,
+  makeCityNightGridTexture,
+  makeGrandPrixTrackMaps,
   makePbrAsphaltMaps,
   makePbrRockMaps,
   makePbrSandMaps,
   makePbrSnowMaps,
+  makeTurfStripeTexture,
   mountFlipThreeStage,
 } from '../three/flipThreeCore';
 import {
+  createCanyonArchModel,
+  createCatenaryGantryModel,
   createCityBuildingChunk,
   createConcreteRoadBarrierModel,
+  createDragChristmasTreeModel,
   createDroneModel,
   createDuneBuggyModel,
+  createGpStartGantryModel,
+  createGrandstandModel,
   createKayakModel,
   createMotoModel,
   createPalmTreeModel,
@@ -32,8 +41,10 @@ import {
   createRailBarricadeModel,
   createSaguaroCactusModel,
   createSculptedRockMesh,
+  createShinkansenBulletModel,
   createSportsCarModel,
   createStreetLampModel,
+  createWoodBridgeArchModel,
 } from '../three/flipThreeModels';
 
 interface EngineProps extends ChaosCardCommonProps {
@@ -191,26 +202,56 @@ function DragShift3DGame({
     road.receiveShadow = true;
     scene.add(road);
 
-    // Track concrete jersey barriers + palms + floodlight gantries
-    const barrierMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.82 });
-    [-6.1, 6.1].forEach((bx) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.85, 210), barrierMat);
-      b.position.set(bx, 0.42, -85);
-      b.receiveShadow = true;
-      scene.add(b);
+    // Drag strip concrete barriers + Christmas Tree starting gantry + spectator grandstands + lush turf apron
+    const grassTex = makeTurfStripeTexture(maxAnisotropy);
+    grassTex.repeat.set(3, 18);
+    const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.9 });
+    [-16, 16].forEach((gx) => {
+      const g = new THREE.Mesh(new THREE.PlaneGeometry(20, 210).rotateX(-Math.PI / 2), grassMat);
+      g.position.set(gx, -0.02, -85);
+      g.receiveShadow = true;
+      scene.add(g);
     });
+    const barrierMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 });
+    [-6.1, 6.1].forEach((bx) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.9, 210), barrierMat);
+      b.position.set(bx, 0.45, -85);
+      b.receiveShadow = true;
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.16, 210), stripeMat);
+      topRail.position.set(bx, 0.88, -85);
+      scene.add(b, topRail);
+    });
+
+    const xmasTree = createDragChristmasTreeModel();
+    xmasTree.position.set(-2.6, 0, -4.5);
+    scene.add(xmasTree);
 
     const arches: THREE.Group[] = [];
     for (let i = 0; i < 7; i++) {
       const ag = new THREE.Group();
-      ag.position.z = -i * 22;
-      ag.add(createStreetLampModel(-1, 6.6, 0xfef3c7));
-      ag.add(createStreetLampModel(1, 6.6, 0xfef3c7));
-      ag.children[0].position.set(-6.4, 0, 0);
-      ag.children[1].position.set(6.4, 0, 0);
-      const palm = createPalmTreeModel(8.2, i % 2 === 0 ? 0.8 : -0.8);
-      palm.position.set(i % 2 === 0 ? -9.5 : 9.5, 0, -4);
-      ag.add(palm);
+      ag.position.z = -i * 24;
+      const gantry = createGpStartGantryModel(12.6, 5.9, maxAnisotropy);
+      if (i > 0) {
+        // Keep overhead lamps/truss lighter on downstream gates
+        const lL = createStreetLampModel(-1, 6.6, 0xfef3c7);
+        const lR = createStreetLampModel(1, 6.6, 0xfef3c7);
+        lL.position.set(-6.4, 0, 0);
+        lR.position.set(6.4, 0, 0);
+        ag.add(lL, lR);
+      } else {
+        ag.add(gantry);
+      }
+      if (i % 2 === 0) {
+        const stand = createGrandstandModel(15, maxAnisotropy);
+        stand.position.set(i % 4 === 0 ? -12.5 : 12.5, 0, -6);
+        stand.rotation.y = i % 4 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        ag.add(stand);
+      } else {
+        const palm = createPalmTreeModel(8.2, i % 2 === 0 ? 0.8 : -0.8);
+        palm.position.set(i % 4 === 1 ? -9.5 : 9.5, 0, -4);
+        ag.add(palm);
+      }
       scene.add(ag);
       arches.push(ag);
     }
@@ -241,7 +282,7 @@ function DragShift3DGame({
 
         for (const ag of arches) {
           ag.position.z += speed * dt;
-          if (ag.position.z > 14) ag.position.z -= 7 * 22;
+          if (ag.position.z > 14) ag.position.z -= 7 * 24;
         }
         for (const w of dragCar.wheels) w.rotation.x -= speed * dt * 0.45;
         if (boostFlashRef.current > 0) boostFlashRef.current = Math.max(0, boostFlashRef.current - dt * 1.4);
@@ -481,10 +522,30 @@ function PitStop3DGame({
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // Pit garage backdrop building + gantry
-    const garage = createCityBuildingChunk(14, 5.5, 4, 'concrete', maxAnisotropy);
-    garage.position.set(0, 0, -8);
+    // Full F1 Pit Lane: garage bay facade, glowing canopy strip, tire stacks, pit wall, and crowd grandstand
+    const garage = createCityBuildingChunk(18, 6.5, 4.6, 'concrete', maxAnisotropy);
+    garage.position.set(0, 0, -9.2);
     scene.add(garage);
+    const canopyLight = new THREE.Mesh(
+      new THREE.BoxGeometry(15, 0.2, 0.8),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+    );
+    canopyLight.position.set(0, 4.8, -5.8);
+    scene.add(canopyLight);
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+    const tireGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.28, 16);
+    [-6.2, -5.1, 5.1, 6.2].forEach((tx) => {
+      for (let ty = 0; ty < 4; ty++) {
+        const tire = new THREE.Mesh(tireGeo, tireMat);
+        tire.position.set(tx, 0.16 + ty * 0.28, -5.6);
+        tire.castShadow = true;
+        scene.add(tire);
+      }
+    });
+    const farStand = createGrandstandModel(20, maxAnisotropy);
+    farStand.position.set(0, 0, 12.5);
+    farStand.rotation.y = Math.PI;
+    scene.add(farStand);
 
     const overheadBeam = createVolumetricBeamMesh(0xfef08a, 1.4, 4.8, 7.5, 0.16);
     overheadBeam.position.set(0, 7.2, 0);
@@ -819,12 +880,57 @@ function Wheelie3DGame({
     road.receiveShadow = true;
     scene.add(road);
 
+    // Coastal sunset ocean on left + golden sand beach shoulder + steel guardrail
+    const beachPbr = makePbrSandMaps(maxAnisotropy);
+    beachPbr.map.repeat.set(3, 18);
+    const beach = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 190).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ map: beachPbr.map, roughness: 0.94 }),
+    );
+    beach.position.set(-15.5, -0.08, -75);
+    beach.receiveShadow = true;
+    scene.add(beach);
+
+    const ocean = new THREE.Mesh(
+      new THREE.PlaneGeometry(90, 190).rotateX(-Math.PI / 2),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0c4a6e,
+        emissive: 0x7c2d12,
+        emissiveIntensity: 0.22,
+        roughness: 0.18,
+        metalness: 0.45,
+        clearcoat: 0.9,
+      }),
+    );
+    ocean.position.set(-66, -0.25, -75);
+    scene.add(ocean);
+
+    const hillMat = new THREE.MeshStandardMaterial({ color: 0x1e3a2f, roughness: 0.92 });
+    const rightHill = createDisplacedTerrainBank(1, 190, 18, hillMat, 2.8, 1.9);
+    rightHill.position.set(16, -0.2, -75);
+    scene.add(rightHill);
+
+    const guardrailMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.78, roughness: 0.34 });
+    [-7.1, 7.1].forEach((gx) => {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.34, 190), guardrailMat);
+      beam.position.set(gx, 0.65, -75);
+      scene.add(beam);
+    });
+
     const palms: THREE.Group[] = [];
     for (let i = 0; i < 10; i++) {
+      const grp = new THREE.Group();
       const p = createPalmTreeModel(7.8, i % 2 === 0 ? -0.9 : 0.9);
-      p.position.set(i % 2 === 0 ? -9 : 9, 0, -i * 18);
-      scene.add(p);
-      palms.push(p);
+      p.position.set(i % 2 === 0 ? -9.2 : 9.2, 0, 0);
+      grp.add(p);
+      if (i % 2 === 0) {
+        const lamp = createStreetLampModel(1, 6.2, 0xfde68a);
+        lamp.position.set(8.0, 0, -6);
+        grp.add(lamp);
+      }
+      grp.position.z = -i * 18;
+      scene.add(grp);
+      palms.push(grp);
     }
 
     const pivot = new THREE.Group();
@@ -1067,6 +1173,8 @@ function Corridor3DRacer({
     const isKayak = v === 'rapids_kayak';
     const isSnow = v === 'turbo_slalom' || v === 'ice_drifter';
     const isCanyonDrone = v === 'drone_canyon';
+    const isBullet = v === 'bullet_track';
+    const isGrandPrix = v === 'circuit_time';
 
     const stageCfg = isDesert
       ? {
@@ -1164,30 +1272,58 @@ function Corridor3DRacer({
                 bloomThreshold: 1.34,
                 bloomStrength: 0.18,
               }
-            : {
-                bgColor: 0x0d1321,
-                fogColor: 0x1f2b47,
-                fogDensity: 0.0085,
-                skyColors: {
-                  top: 0x091326,
-                  horizon: 0xc2410c,
-                  bottom: 0x0f172a,
-                  sunColor: 0xffd89b,
-                  sunDir: [0.22, 0.12, -0.96] as [number, number, number],
-                },
-                keyColor: 0xffe4b5,
-                keyIntensity: 1.5,
-                rimColor: 0x38bdf8,
-                hemiSkyColor: 0x93c5fd,
-                hemiGroundColor: 0x1c1917,
-                hemiIntensity: 0.44,
-                envIntensity: 0.34,
-                enableBloom: true,
-                bloomThreshold: 1.32,
-              };
+            : isBullet
+              ? {
+                  bgColor: 0x09162e,
+                  fogColor: 0x162b4d,
+                  fogDensity: 0.0048,
+                  skyColors: {
+                    top: 0x061026,
+                    horizon: 0x3b82f6,
+                    bottom: 0x0c1933,
+                    sunColor: 0x7dd3fc,
+                    sunDir: [0.26, 0.14, -0.95] as [number, number, number],
+                    starAmount: 0.65,
+                    auroraStrength: 0.35,
+                    auroraColor: 0x22d3ee,
+                  },
+                  keyColor: 0xe0f2fe,
+                  keyIntensity: 1.55,
+                  rimColor: 0x22d3ee,
+                  hemiSkyColor: 0x7dd3fc,
+                  hemiGroundColor: 0x1e293b,
+                  hemiIntensity: 0.52,
+                  envIntensity: 0.38,
+                  exposure: 0.96,
+                  enableBloom: true,
+                  bloomThreshold: 1.24,
+                  bloomStrength: 0.24,
+                }
+              : {
+                  bgColor: 0x102136,
+                  fogColor: 0x3b6380,
+                  fogDensity: 0.0062,
+                  skyColors: {
+                    top: 0x0c4a6e,
+                    horizon: 0xd97706,
+                    bottom: 0x134e4a,
+                    sunColor: 0xffedd5,
+                    sunDir: [0.28, 0.22, -0.93] as [number, number, number],
+                  },
+                  keyColor: 0xfff3d1,
+                  keyIntensity: 1.55,
+                  rimColor: 0xef4444,
+                  hemiSkyColor: 0xbae6fd,
+                  hemiGroundColor: 0x14532d,
+                  hemiIntensity: 0.5,
+                  envIntensity: 0.36,
+                  exposure: 0.94,
+                  enableBloom: true,
+                  bloomThreshold: 1.32,
+                };
 
     const stage = mountFlipThreeStage(mountRef.current, {
-      fov: 58,
+      fov: isBullet ? 60 : 58,
       ...stageCfg,
     });
     const { scene, camera, maxAnisotropy } = stage;
@@ -1267,11 +1403,107 @@ function Corridor3DRacer({
       snowGround.position.z = -80;
       snowGround.receiveShadow = true;
       scene.add(snowGround);
+    } else if (isBullet) {
+      // Dedicated Elevated Shinkansen / Maglev Viaduct with concrete ballast, steel rails, and cyan induction strips
+      const viaductPbr = makeBulletTrackViaductMaps(maxAnisotropy);
+      viaductPbr.map.repeat.set(1, 14);
+      viaductPbr.normalMap.repeat.set(1, 14);
+      viaductPbr.roughnessMap.repeat.set(1, 14);
+      scrollTexA = viaductPbr.map;
+      scrollTexB = viaductPbr.normalMap;
+      scrollTexC = viaductPbr.roughnessMap;
+
+      const deck = new THREE.Mesh(
+        new THREE.PlaneGeometry(14.6, 210).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({
+          map: viaductPbr.map,
+          normalMap: viaductPbr.normalMap,
+          normalScale: new THREE.Vector2(1.15, 1.15),
+          roughnessMap: viaductPbr.roughnessMap,
+          roughness: 0.78,
+          metalness: 0.25,
+        }),
+      );
+      deck.position.z = -82;
+      deck.receiveShadow = true;
+      scene.add(deck);
+
+      // Thick viaduct girder soffit + elevated glowing night city street carpet far below
+      const parapetMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72, metalness: 0.22 });
+      const ledStripMat = new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 1.25,
+        roughness: 0.2,
+      });
+      [-7.45, 7.45].forEach((px) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.05, 210), parapetMat);
+        wall.position.set(px, 0.45, -82);
+        const railGlow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 210), ledStripMat);
+        railGlow.position.set(px - Math.sign(px) * 0.28, 0.92, -82);
+        scene.add(wall, railGlow);
+      });
+
+      const cityGridTex = makeCityNightGridTexture(maxAnisotropy);
+      cityGridTex.repeat.set(8, 12);
+      const cityFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(220, 260).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ map: cityGridTex }),
+      );
+      cityFloor.position.set(0, -18, -90);
+      scene.add(cityFloor);
+
+      // Overhead catenary steel power wires spanning length of viaduct
+      const wireMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.45 });
+      [-4.2, 0, 4.2].forEach((wx) => {
+        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 210, 6).rotateX(Math.PI / 2), wireMat);
+        wire.position.set(wx, 5.75, -82);
+        scene.add(wire);
+      });
+    } else if (isGrandPrix) {
+      // Dedicated FIA Formula 1 Circuit with red/white apex curbs & green infield turf
+      const gpPbr = makeGrandPrixTrackMaps(maxAnisotropy);
+      gpPbr.map.repeat.set(1, 14);
+      gpPbr.normalMap.repeat.set(1, 14);
+      gpPbr.roughnessMap.repeat.set(1, 14);
+      scrollTexA = gpPbr.map;
+      scrollTexB = gpPbr.normalMap;
+      scrollTexC = gpPbr.roughnessMap;
+
+      const road = new THREE.Mesh(
+        new THREE.PlaneGeometry(15.6, 210).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({
+          map: gpPbr.map,
+          normalMap: gpPbr.normalMap,
+          roughnessMap: gpPbr.roughnessMap,
+          roughness: 0.9,
+          metalness: 0.06,
+        }),
+      );
+      road.position.z = -82;
+      road.receiveShadow = true;
+      scene.add(road);
+
+      const turfTex = makeTurfStripeTexture(maxAnisotropy);
+      turfTex.repeat.set(5, 18);
+      const turfMat = new THREE.MeshStandardMaterial({ map: turfTex, roughness: 0.92 });
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 240).rotateX(-Math.PI / 2), turfMat);
+      ground.position.set(0, -0.05, -85);
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // FIA steel safety barrier walls along runoff edge
+      const fenceMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.45 });
+      [-8.6, 8.6].forEach((fx) => {
+        const barrier = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, 210), fenceMat);
+        barrier.position.set(fx, 0.42, -82);
+        scene.add(barrier);
+      });
     } else {
       const roadPbr = makePbrAsphaltMaps(3, maxAnisotropy, 0.7);
-      roadPbr.map.repeat.set(1, 22);
-      roadPbr.normalMap.repeat.set(1, 22);
-      roadPbr.roughnessMap.repeat.set(1, 22);
+      roadPbr.map.repeat.set(1, 18);
+      roadPbr.normalMap.repeat.set(1, 18);
+      roadPbr.roughnessMap.repeat.set(1, 18);
       scrollTexA = roadPbr.map;
       scrollTexB = roadPbr.normalMap;
       scrollTexC = roadPbr.roughnessMap;
@@ -1311,16 +1543,41 @@ function Corridor3DRacer({
       flatShading: isKayak || isCanyonDrone,
     });
 
-    const leftBank = createDisplacedTerrainBank(-1, 210, 14, bankMat, isKayak || isCanyonDrone ? 3.8 : 2.6, 1.3);
-    leftBank.position.set(-14.2, -0.3, -80);
-    const rightBank = createDisplacedTerrainBank(1, 210, 14, bankMat, isKayak || isCanyonDrone ? 3.8 : 2.6, 3.7);
-    rightBank.position.set(14.2, -0.3, -80);
-    scene.add(leftBank, rightBank);
+    // Only add rugged terrain banks on natural wilderness biomes — never sink city skyscrapers in rock!
+    if (!isBullet && !isGrandPrix) {
+      const leftBank = createDisplacedTerrainBank(-1, 210, 14, bankMat, isKayak || isCanyonDrone ? 3.8 : 2.6, 1.3);
+      leftBank.position.set(-14.2, -0.3, -80);
+      const rightBank = createDisplacedTerrainBank(1, 210, 14, bankMat, isKayak || isCanyonDrone ? 3.8 : 2.6, 3.7);
+      rightBank.position.set(14.2, -0.3, -80);
+      scene.add(leftBank, rightBank);
+    }
 
-    // Scrolling high-detail biome props along banks
+    // Scrolling high-detail biome props & landmark arches
     const sideProps: THREE.Object3D[] = [];
     for (let i = 0; i < 16; i++) {
       const z = -i * 12;
+      if (isBullet && i % 2 === 0) {
+        const gantry = createCatenaryGantryModel(15.2, 6.2);
+        gantry.position.set(0, 0, z);
+        scene.add(gantry);
+        sideProps.push(gantry);
+      } else if (isGrandPrix && i % 4 === 0) {
+        const gpGantry = createGpStartGantryModel(16.8, 6.8, maxAnisotropy);
+        gpGantry.position.set(0, 0, z);
+        scene.add(gpGantry);
+        sideProps.push(gpGantry);
+      } else if (isCanyonDrone && i % 4 === 0) {
+        const arch = createCanyonArchModel(18, 9.2, maxAnisotropy);
+        arch.position.set(0, -0.2, z);
+        scene.add(arch);
+        sideProps.push(arch);
+      } else if (isKayak && i % 5 === 0) {
+        const bridge = createWoodBridgeArchModel(19, 5.4);
+        bridge.position.set(0, 0, z);
+        scene.add(bridge);
+        sideProps.push(bridge);
+      }
+
       [-1, 1].forEach((side) => {
         let prop: THREE.Object3D;
         if (isDesert) {
@@ -1342,20 +1599,36 @@ function Corridor3DRacer({
         } else if (isCanyonDrone) {
           prop = createSculptedRockMesh(2.8, 'sandstone', i * 2 + side, maxAnisotropy);
           prop.position.set(side * 10.2, 1.5, z);
+        } else if (isBullet) {
+          // Tokyo twilight skyline skyscrapers rising from the glowing city floor below (y = -18)
+          const grp = new THREE.Group();
+          const h = 28 + ((i * 7 + (side > 0 ? 5 : 2)) % 6) * 8;
+          const b = createCityBuildingChunk(
+            8.5 + (i % 3) * 2.4,
+            h,
+            8.5,
+            i % 3 === 0 ? 'glass' : i % 3 === 1 ? 'concrete' : 'brick',
+            maxAnisotropy,
+          );
+          b.position.set(side * (16 + (i % 2) * 8), -18, 0);
+          const lamp = createStreetLampModel(side as -1 | 1, 5.2, 0x38bdf8);
+          lamp.position.set(side * 7.8, 0, 0);
+          grp.add(b, lamp);
+          grp.position.set(0, 0, z);
+          prop = grp;
         } else {
-          // circuit_time / bullet_track: realistic streetlamps + palms + city buildings
-          if (i % 2 === 0) {
-            prop = createStreetLampModel(side as -1 | 1, 6.4, 0xfde68a);
-            prop.position.set(side * 8.4, 0, z);
+          // Grand Prix circuit: covered spectator grandstands, palms, and track floodlight masts
+          if (i % 3 === 0) {
+            const stand = createGrandstandModel(11.5, maxAnisotropy);
+            stand.position.set(side * 14.5, 0, z);
+            stand.rotation.y = side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+            prop = stand;
+          } else if (i % 2 === 0) {
+            prop = createStreetLampModel(side as -1 | 1, 7.2, 0xfff3d1);
+            prop.position.set(side * 9.6, 0, z);
           } else {
-            const grp = new THREE.Group();
-            const b = createCityBuildingChunk(5.2, 12 + (i % 4) * 4, 6.4, i % 3 === 0 ? 'brick' : 'glass', maxAnisotropy);
-            b.position.set(side * 3.5, 0, 0);
-            const palm = createPalmTreeModel(7.2, -side * 0.75);
-            palm.position.set(-side * 0.5, 0, 0);
-            grp.add(b, palm);
-            grp.position.set(side * 9.6, 0, z);
-            prop = grp;
+            prop = createPineTreeModel(6.4 + (i % 2) * 1.4, false);
+            prop.position.set(side * 11.8, 0, z);
           }
         }
         scene.add(prop);
@@ -1389,9 +1662,14 @@ function Corridor3DRacer({
     let kayakObj: ReturnType<typeof createKayakModel> | null = null;
     let buggyObj: ReturnType<typeof createDuneBuggyModel> | null = null;
     let carObj: ReturnType<typeof createSportsCarModel> | null = null;
+    let bulletObj: ReturnType<typeof createShinkansenBulletModel> | null = null;
     let playerGroup: THREE.Group;
 
-    if (isCanyonDrone) {
+    if (isBullet) {
+      bulletObj = createShinkansenBulletModel(0x22d3ee);
+      playerGroup = bulletObj.group;
+      playerGroup.position.set(0, 0, 2);
+    } else if (isCanyonDrone) {
       droneObj = createDroneModel(0xf59e0b);
       playerGroup = droneObj.group;
       playerGroup.position.set(0, 2.2, 2);
@@ -1404,14 +1682,13 @@ function Corridor3DRacer({
       playerGroup = buggyObj.group;
       playerGroup.position.set(0, 0, 2);
     } else {
-      const col =
-        v === 'ice_drifter' ? 0x0284c7 : v === 'bullet_track' ? 0x64748b : 0xdc2626;
+      const col = v === 'ice_drifter' ? 0x0284c7 : 0xdc2626;
       carObj = createSportsCarModel({ bodyColor: col, accentColor: 0xfacc15, withHeadlightBeams: true });
       playerGroup = carObj.group;
       playerGroup.position.set(0, 0, 2);
     }
     scene.add(playerGroup);
-    const shadow = createContactShadowPlane(2.3, 3.8);
+    const shadow = createContactShadowPlane(2.3, isBullet ? 5.2 : 3.8);
     shadow.position.set(0, 0.03, 2);
     scene.add(shadow);
 
@@ -1630,6 +1907,14 @@ function Corridor3DRacer({
         const activeWheels = buggyObj?.wheels ?? carObj?.wheels;
         if (activeWheels) {
           for (const w of activeWheels) w.rotation.x -= speed * dt * 0.42;
+        }
+        if (bulletObj) {
+          for (const t of bulletObj.thrusters) {
+            t.scale.setScalar(0.88 + Math.sin(elapsed * 28) * 0.14);
+          }
+          if (Math.random() < 0.75) {
+            trail.emit(px + (Math.random() - 0.5) * 0.8, 0.35, 4.4, (Math.random() - 0.5) * 0.8, 0.35, 8.0, 0.32);
+          }
         }
 
         // Emit tire dust / kayak river spray / snow roost

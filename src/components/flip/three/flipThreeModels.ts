@@ -2811,4 +2811,378 @@ export function createCricketStadiumModel(maxAnisotropy = 4) {
   };
 }
 
+/**
+ * Aerodynamic Japanese Shinkansen / Maglev Bullet Train nosecar player model.
+ * Pivoted at bottom-center (y = 0) facing forward down -Z.
+ */
+export function createShinkansenBulletModel(accentColor = 0x22d3ee) {
+  const group = new THREE.Group();
+
+  const pearlBodyMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.14,
+    metalness: 0.18,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+  });
+  const chassisMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.62, metalness: 0.65 });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    emissive: accentColor,
+    emissiveIntensity: 0.85,
+    roughness: 0.22,
+    metalness: 0.4,
+  });
+  const cobaltMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0284c7,
+    roughness: 0.18,
+    metalness: 0.35,
+    clearcoat: 0.9,
+  });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x071324,
+    roughness: 0.06,
+    metalness: 0.9,
+    clearcoat: 1.0,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9, roughness: 0.22 });
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+
+  // Lower maglev skirt / bogie housing
+  const skirt = new THREE.Mesh(createBeveledBoxGeometry(1.78, 0.38, 4.1, 0.08), chassisMat);
+  skirt.position.set(0, 0.24, 0.1);
+  skirt.castShadow = true;
+  group.add(skirt);
+
+  // Main streamlined carbody hull
+  const body = new THREE.Mesh(createBeveledBoxGeometry(1.9, 1.02, 3.2, 0.28), pearlBodyMat);
+  body.position.set(0, 0.82, 0.6);
+  body.castShadow = true;
+  group.add(body);
+
+  // Sculpted duck-bill Shinkansen aerodynamic nose cone pointing -Z
+  const noseProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.32, 0.12),
+    new THREE.Vector2(0.62, 0.65),
+    new THREE.Vector2(0.84, 1.35),
+    new THREE.Vector2(0.95, 2.05),
+  ];
+  const noseGeo = new THREE.LatheGeometry(noseProfile, 24);
+  noseGeo.rotateX(Math.PI * 0.5);
+  noseGeo.scale(1.0, 0.56, 1.0);
+  const nose = new THREE.Mesh(noseGeo, pearlBodyMat);
+  nose.position.set(0, 0.72, -2.95);
+  nose.castShadow = true;
+  group.add(nose);
+
+  // Side cobalt stripe + glowing cyan maglev induction rib
+  [-0.96, 0.96].forEach((sx) => {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 3.9), cobaltMat);
+    stripe.position.set(sx, 0.7, 0.2);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 3.7), accentMat);
+    glow.position.set(sx, 0.44, 0.2);
+    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 2.2), glassMat);
+    sideWin.position.set(sx, 1.02, 0.75);
+    group.add(stripe, glow, sideWin);
+  });
+
+  // Panoramic wrap-around cockpit canopy
+  const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.62, 20, 12), glassMat);
+  cockpit.scale.set(1.12, 0.52, 1.35);
+  cockpit.position.set(0, 1.16, -1.05);
+  group.add(cockpit);
+
+  // Rooftop high-voltage pantograph frame & rear spoiler fin
+  const pantoBase = new THREE.Mesh(createBeveledBoxGeometry(0.76, 0.14, 0.65, 0.03), steelMat);
+  pantoBase.position.set(0, 1.38, 1.05);
+  const pantoArm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.62, 8).rotateX(0.45), steelMat);
+  pantoArm.position.set(0, 1.66, 0.92);
+  const pantoShoe = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.05, 0.12), accentMat);
+  pantoShoe.position.set(0, 1.92, 0.76);
+  group.add(pantoBase, pantoArm, pantoShoe);
+
+  // Dual bright LED nose headlights + glowing volumetric beams
+  const beamGeo = createVolumetricBeamMesh(0x7dd3fc, 0.12, 0.95, 5.5, 0.14);
+  [-0.5, 0.5].forEach((hx) => {
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.08), lampMat);
+    lens.position.set(hx, 0.72, -1.92);
+    const beam = beamGeo.clone();
+    beam.position.set(hx, 0.68, -1.95);
+    beam.rotation.x = Math.PI * 0.5;
+    group.add(lens, beam);
+  });
+
+  // Glowing cyan tailbar visible to chase camera (+Z)
+  const tailBar = new THREE.Mesh(
+    createBeveledBoxGeometry(1.52, 0.16, 0.12, 0.03),
+    new THREE.MeshBasicMaterial({ color: 0xf43f5e }),
+  );
+  tailBar.position.set(0, 0.84, 2.2);
+  group.add(tailBar);
+
+  // Rear stabilizer fin & twin thruster glow pods
+  const thrusters: THREE.Mesh[] = [];
+  [-0.45, 0.45].forEach((tx) => {
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.22, 12).rotateX(Math.PI / 2), chassisMat);
+    nozzle.position.set(tx, 0.46, 2.22);
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.05, 0.75, 10).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: accentColor, transparent: true, opacity: 0.75 }),
+    );
+    core.position.set(tx, 0.46, 2.62);
+    group.add(nozzle, core);
+    thrusters.push(core);
+  });
+
+  return { group, thrusters };
+}
+
+/**
+ * Formula 1 / Grand Prix overhead start/finish gantry with illuminated timing banner & red start lights.
+ */
+export function createGpStartGantryModel(span = 16.5, height = 6.8, maxAnisotropy = 4): THREE.Group {
+  const g = new THREE.Group();
+  const trussMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.82, roughness: 0.34 });
+  const bannerTex = makeAdBoardTexture('GRAND PRIX · APEX LAP', '#0f172a', '#ef4444', maxAnisotropy);
+  const bannerMat = new THREE.MeshStandardMaterial({
+    map: bannerTex,
+    emissiveMap: bannerTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.38,
+    roughness: 0.35,
+  });
+
+  [-span * 0.5, span * 0.5].forEach((px) => {
+    const leg = new THREE.Mesh(createBeveledBoxGeometry(0.55, height, 0.55, 0.04), trussMat);
+    leg.position.set(px, height * 0.5, 0);
+    leg.castShadow = true;
+    const base = new THREE.Mesh(createBeveledBoxGeometry(1.1, 0.65, 1.1, 0.06), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82 }));
+    base.position.set(px, 0.32, 0);
+    g.add(leg, base);
+  });
+
+  const beam = new THREE.Mesh(createBeveledBoxGeometry(span + 0.8, 1.65, 0.9, 0.06), trussMat);
+  beam.position.set(0, height - 0.8, 0);
+  beam.castShadow = true;
+  const frontSign = new THREE.Mesh(new THREE.PlaneGeometry(span - 1.2, 1.28), bannerMat);
+  frontSign.position.set(0, height - 0.8, 0.48);
+  g.add(beam, frontSign);
+
+  // 5 iconic red FIA start gantry lights
+  const redLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  for (let i = 0; i < 5; i++) {
+    const box = new THREE.Mesh(createBeveledBoxGeometry(0.45, 0.85, 0.25, 0.03), new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.5 }));
+    box.position.set((i - 2) * 1.15, height - 2.05, 0.32);
+    const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.14, 12), redLightMat);
+    bulb.position.set(0, -0.15, 0.14);
+    box.add(bulb);
+    g.add(box);
+  }
+  return g;
+}
+
+/**
+ * Covered spectator grandstand with packed crowd texture & cantilevered roof (bottom-center pivot y = 0).
+ */
+export function createGrandstandModel(width = 16, maxAnisotropy = 4): THREE.Group {
+  const g = new THREE.Group();
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.86 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.45, roughness: 0.42 });
+  const crowdTex = makeStadiumCrowdTexture(maxAnisotropy);
+  crowdTex.repeat.set(1.5, 1);
+
+  const deck = new THREE.Mesh(createBeveledBoxGeometry(width, 2.2, 4.4, 0.08), concreteMat);
+  deck.position.set(0, 1.1, 0);
+  const crowdFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(width - 0.8, 5.2),
+    new THREE.MeshStandardMaterial({ map: crowdTex, roughness: 0.88 }),
+  );
+  crowdFace.position.set(0, 3.6, 0.8);
+  crowdFace.rotation.x = -0.35;
+  const backWall = new THREE.Mesh(createBeveledBoxGeometry(width, 6.2, 0.5, 0.05), concreteMat);
+  backWall.position.set(0, 3.1, -2.0);
+  const canopy = new THREE.Mesh(createBeveledBoxGeometry(width + 0.8, 0.38, 6.2, 0.06), roofMat);
+  canopy.position.set(0, 6.4, 0.5);
+  canopy.rotation.x = 0.08;
+  g.add(deck, crowdFace, backWall, canopy);
+  return g;
+}
+
+/**
+ * Drag strip Christmas Tree starting light gantry.
+ */
+export function createDragChristmasTreeModel(): THREE.Group {
+  const g = new THREE.Group();
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.3 });
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.4, 0.18), steelMat);
+  pole.position.y = 1.7;
+  const base = new THREE.Mesh(createBeveledBoxGeometry(0.65, 0.25, 0.65, 0.04), steelMat);
+  base.position.y = 0.12;
+  const head = new THREE.Mesh(createBeveledBoxGeometry(0.46, 2.2, 0.3, 0.04), steelMat);
+  head.position.y = 2.5;
+  const colors = [0x38bdf8, 0xfacc15, 0xfacc15, 0x22c55e, 0xef4444];
+  colors.forEach((col, i) => {
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 10, 10),
+      new THREE.MeshBasicMaterial({ color: col }),
+    );
+    bulb.position.set(0, 3.2 - i * 0.38, 0.16);
+    g.add(bulb);
+  });
+  g.add(pole, base, head);
+  return g;
+}
+
+/**
+ * Natural carved sandstone canyon rock arch framing Drone Canyon flights.
+ */
+export function createCanyonArchModel(span = 14, height = 7.5, maxAnisotropy = 4): THREE.Group {
+  const g = new THREE.Group();
+  const rockPbr = makePbrRockMaps('sandstone', maxAnisotropy);
+  const mat = new THREE.MeshStandardMaterial({
+    map: rockPbr.map,
+    normalMap: rockPbr.normalMap,
+    roughnessMap: rockPbr.roughnessMap,
+    roughness: 0.94,
+    flatShading: true,
+  });
+  const archGeo = new THREE.TorusGeometry(span * 0.5, 1.35, 7, 16, Math.PI);
+  const pos = archGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const pz = pos.getZ(i);
+    const n = 1 + Math.sin(px * 0.7 + py * 0.5) * 0.12;
+    pos.setXYZ(i, px * n, py * (height / (span * 0.5)) * n, pz * (1.2 + Math.cos(px * 0.4) * 0.15));
+  }
+  archGeo.computeVertexNormals();
+  const arch = new THREE.Mesh(archGeo, mat);
+  arch.position.y = -0.35;
+  arch.castShadow = true;
+  g.add(arch);
+  return g;
+}
+
+/**
+ * Rustic timber suspension footbridge spanning Whitewater Kayak canyon rapids.
+ */
+export function createWoodBridgeArchModel(span = 18, height = 5.6): THREE.Group {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.88 });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0xd6c3a5, roughness: 0.9 });
+  [-span * 0.5, span * 0.5].forEach((px) => {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, height + 1.8, 8), woodMat);
+    post.position.set(px, (height + 1.8) * 0.5, 0);
+    g.add(post);
+  });
+  const deck = new THREE.Mesh(createBeveledBoxGeometry(span, 0.32, 1.65, 0.04), woodMat);
+  deck.position.y = height;
+  const railL = new THREE.Mesh(new THREE.BoxGeometry(span, 0.12, 0.12), ropeMat);
+  railL.position.set(0, height + 0.9, 0.72);
+  const railR = railL.clone();
+  railR.position.z = -0.72;
+  g.add(deck, railL, railR);
+  return g;
+}
+
+/**
+ * Glowing distant Earth globe rising above Lunar Lander horizon.
+ */
+export function createEarthGlobeModel(radius = 8.5): THREE.Group {
+  const g = new THREE.Group();
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const ocean = ctx.createLinearGradient(0, 0, 0, 256);
+  ocean.addColorStop(0, '#bae6fd');
+  ocean.addColorStop(0.14, '#0284c7');
+  ocean.addColorStop(0.5, '#0369a1');
+  ocean.addColorStop(0.86, '#0c4a6e');
+  ocean.addColorStop(1, '#e0f2fe');
+  ctx.fillStyle = ocean;
+  ctx.fillRect(0, 0, 512, 256);
+  // Stylized green/ochre continents
+  ctx.fillStyle = '#22c55e';
+  [
+    [130, 105, 55, 36],
+    [260, 118, 62, 48],
+    [370, 96, 58, 32],
+    [155, 168, 28, 34],
+  ].forEach(([cx, cy, rx, ry]) => {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  // Soft cloud wisps
+  ctx.fillStyle = 'rgba(255,255,255,0.48)';
+  for (let i = 0; i < 24; i++) {
+    ctx.beginPath();
+    ctx.ellipse(Math.random() * 512, 28 + Math.random() * 200, 20 + Math.random() * 44, 6 + Math.random() * 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const globe = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 32, 24),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, emissive: 0x0c4a6e, emissiveIntensity: 0.35 }),
+  );
+  const atmo = new THREE.Mesh(
+    new THREE.SphereGeometry(radius * 1.07, 28, 20),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.16, side: THREE.BackSide }),
+  );
+  g.add(globe, atmo);
+  return g;
+}
+
+/**
+ * Apollo/Artemis style solar array wing for Lunar Lander outpost depth.
+ */
+export function createSolarArrayModel(scale = 1): THREE.Group {
+  const g = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.28 });
+  const cellMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1e3a8a,
+    metalness: 0.75,
+    roughness: 0.18,
+    clearcoat: 0.9,
+  });
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 2.1, 8), metal);
+  mast.position.y = 1.05;
+  const panel = new THREE.Mesh(createBeveledBoxGeometry(3.2, 1.15, 0.08, 0.02), cellMat);
+  panel.position.set(0, 1.85, 0);
+  panel.rotation.x = -0.55;
+  g.add(mast, panel);
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/**
+ * Glowing Japanese paper lantern (chochin) for Blade Target Dojo backdrop.
+ */
+export function createPaperLanternModel(colorHex = 0xf43f5e): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 14, 12),
+    new THREE.MeshStandardMaterial({
+      color: colorHex,
+      emissive: colorHex,
+      emissiveIntensity: 0.95,
+      roughness: 0.65,
+    }),
+  );
+  body.scale.set(0.88, 1.25, 0.88);
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x1c1411, roughness: 0.7 });
+  const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.1, 12), capMat);
+  topCap.position.y = 0.5;
+  const botCap = topCap.clone();
+  botCap.position.y = -0.5;
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 6), capMat);
+  cord.position.y = 0.95;
+  g.add(body, topCap, botCap, cord);
+  return g;
+}
+
+
 

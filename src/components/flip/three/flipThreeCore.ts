@@ -2834,3 +2834,563 @@ export function createStadiumScoreboardTexture() {
   return { texture, update };
 }
 
+/**
+ * Elevated Japanese Shinkansen / Maglev Viaduct PBR surface maps:
+ * architectural precast concrete deck, 3 gravel ballast rail beds,
+ * concrete sleepers, brushed dual steel rails, cyan maglev induction strips,
+ * and yellow tactile safety edges (replaces bare black & white road stripes!).
+ */
+export function makeBulletTrackViaductMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const S = 512;
+  const albedo = document.createElement('canvas');
+  albedo.width = S;
+  albedo.height = S;
+  const aCtx = albedo.getContext('2d')!;
+
+  const heightC = document.createElement('canvas');
+  heightC.width = S;
+  heightC.height = S;
+  const hCtx = heightC.getContext('2d')!;
+
+  const roughC = document.createElement('canvas');
+  roughC.width = S;
+  roughC.height = S;
+  const rCtx = roughC.getContext('2d')!;
+
+  // Precast light-slate concrete deck base (bright enough to read cleanly at twilight!)
+  aCtx.fillStyle = '#475569';
+  aCtx.fillRect(0, 0, S, S);
+  hCtx.fillStyle = 'rgb(120,120,120)';
+  hCtx.fillRect(0, 0, S, S);
+  rCtx.fillStyle = 'rgb(205,205,205)';
+  rCtx.fillRect(0, 0, S, S);
+
+  // Subtle concrete panel joints & mineral grain
+  for (let i = 0; i < 6500; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const lum = 60 + Math.floor(Math.random() * 38);
+    aCtx.fillStyle = `rgb(${lum},${lum + 6},${lum + 14})`;
+    aCtx.fillRect(x, y, 2, 2);
+  }
+  aCtx.strokeStyle = 'rgba(15,23,42,0.45)';
+  hCtx.strokeStyle = 'rgb(70,70,70)';
+  for (let y = 0; y < S; y += 128) {
+    aCtx.lineWidth = 3;
+    aCtx.beginPath();
+    aCtx.moveTo(0, y);
+    aCtx.lineTo(S, y);
+    aCtx.stroke();
+    hCtx.lineWidth = 4;
+    hCtx.beginPath();
+    hCtx.moveTo(0, y);
+    hCtx.lineTo(S, y);
+    hCtx.stroke();
+  }
+
+  // Side yellow tactile concrete aprons
+  aCtx.fillStyle = '#f59e0b';
+  aCtx.fillRect(8, 0, 14, S);
+  aCtx.fillRect(S - 22, 0, 14, S);
+  aCtx.fillStyle = '#1e293b';
+  aCtx.fillRect(22, 0, 6, S);
+  aCtx.fillRect(S - 28, 0, 6, S);
+
+  // 3 high-speed Shinkansen/Maglev rail corridors
+  const trackCount = 3;
+  const usableW = S - 76;
+  const laneW = usableW / trackCount;
+  for (let t = 0; t < trackCount; t++) {
+    const cx = 38 + (t + 0.5) * laneW;
+    const bedW = laneW * 0.78;
+    // Crushed warm-gray granite ballast bed
+    aCtx.fillStyle = '#334155';
+    aCtx.fillRect(cx - bedW * 0.5, 0, bedW, S);
+    for (let g = 0; g < 1800; g++) {
+      const gx = cx - bedW * 0.5 + Math.random() * bedW;
+      const gy = Math.random() * S;
+      const gv = 52 + Math.floor(Math.random() * 62);
+      aCtx.fillStyle = `rgb(${gv},${gv + 3},${gv + 8})`;
+      aCtx.fillRect(gx, gy, 3, 2);
+      const hv = 100 + Math.floor(Math.random() * 85);
+      hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+      hCtx.fillRect(gx, gy, 3, 2);
+    }
+
+    // Concrete railway sleepers/ties
+    for (let y = 12; y < S; y += 32) {
+      aCtx.fillStyle = '#64748b';
+      aCtx.fillRect(cx - bedW * 0.42, y, bedW * 0.84, 11);
+      aCtx.fillStyle = 'rgba(15,23,42,0.5)';
+      aCtx.fillRect(cx - bedW * 0.42, y + 11, bedW * 0.84, 3);
+      hCtx.fillStyle = 'rgb(190,190,190)';
+      hCtx.fillRect(cx - bedW * 0.42, y, bedW * 0.84, 11);
+      rCtx.fillStyle = 'rgb(215,215,215)';
+      rCtx.fillRect(cx - bedW * 0.42, y, bedW * 0.84, 11);
+    }
+
+    // Subtle glowing cyan maglev induction strip down center of each bed
+    aCtx.fillStyle = '#0891b2';
+    aCtx.fillRect(cx - 5, 0, 10, S);
+    aCtx.fillStyle = '#67e8f9';
+    aCtx.fillRect(cx - 2, 0, 4, S);
+    rCtx.fillStyle = 'rgb(45,45,45)';
+    rCtx.fillRect(cx - 5, 0, 10, S);
+
+    // Twin brushed steel running rails
+    const railOff = bedW * 0.27;
+    [-railOff, railOff].forEach((ro) => {
+      aCtx.fillStyle = '#94a3b8';
+      aCtx.fillRect(cx + ro - 5, 0, 10, S);
+      aCtx.fillStyle = '#e2e8f0';
+      aCtx.fillRect(cx + ro - 2, 0, 4, S);
+      hCtx.fillStyle = 'rgb(245,245,245)';
+      hCtx.fillRect(cx + ro - 4, 0, 8, S);
+      rCtx.fillStyle = 'rgb(35,35,35)'; // specular steel gleam
+      rCtx.fillRect(cx + ro - 4, 0, 8, S);
+    });
+  }
+
+  // Painted concrete walkways between tracks
+  for (let t = 1; t < trackCount; t++) {
+    const wx = 38 + t * laneW;
+    aCtx.fillStyle = '#64748b';
+    aCtx.fillRect(wx - 7, 0, 14, S);
+    aCtx.fillStyle = '#0ea5e9';
+    for (let y = 8; y < S; y += 64) {
+      aCtx.fillRect(wx - 2, y, 4, 30);
+    }
+  }
+
+  const map = new THREE.CanvasTexture(albedo);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  const normalMap = heightCanvasToNormalTexture(heightC, 2.4, maxAnisotropy);
+  return { map, normalMap, roughnessMap };
+}
+
+/**
+ * Formula 1 / Grand Prix Circuit PBR asphalt with red-and-white rumble curbs,
+ * dark rubberized racing groove, and subtle runoff borders.
+ */
+export function makeGrandPrixTrackMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const S = 512;
+  const albedo = document.createElement('canvas');
+  albedo.width = S;
+  albedo.height = S;
+  const aCtx = albedo.getContext('2d')!;
+
+  const heightC = document.createElement('canvas');
+  heightC.width = S;
+  heightC.height = S;
+  const hCtx = heightC.getContext('2d')!;
+
+  const roughC = document.createElement('canvas');
+  roughC.width = S;
+  roughC.height = S;
+  const rCtx = roughC.getContext('2d')!;
+
+  // Warm charcoal high-grip racing tarmac
+  aCtx.fillStyle = '#2d333d';
+  aCtx.fillRect(0, 0, S, S);
+  hCtx.fillStyle = 'rgb(128,128,128)';
+  hCtx.fillRect(0, 0, S, S);
+  rCtx.fillStyle = 'rgb(200,200,200)';
+  rCtx.fillRect(0, 0, S, S);
+
+  for (let i = 0; i < 9500; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const lum = 36 + Math.floor(Math.random() * 34);
+    aCtx.fillStyle = `rgb(${lum},${lum + 3},${lum + 7})`;
+    aCtx.fillRect(x, y, 2, 2);
+    const hv = 100 + Math.floor(Math.random() * 68);
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.fillRect(x, y, 2, 2);
+  }
+
+  // Subtle green Astroturf apron + red/white FIA rumble curbs
+  aCtx.fillStyle = '#15803d';
+  aCtx.fillRect(0, 0, 14, S);
+  aCtx.fillRect(S - 14, 0, 14, S);
+
+  const curbSeg = 64;
+  for (let y = 0; y < S; y += curbSeg) {
+    const isRed = Math.floor(y / curbSeg) % 2 === 0;
+    aCtx.fillStyle = isRed ? '#dc2626' : '#f8fafc';
+    aCtx.fillRect(14, y, 24, curbSeg);
+    aCtx.fillRect(S - 38, y, 24, curbSeg);
+    hCtx.fillStyle = isRed ? 'rgb(195,195,195)' : 'rgb(155,155,155)';
+    hCtx.fillRect(14, y, 24, curbSeg);
+    hCtx.fillRect(S - 38, y, 24, curbSeg);
+    rCtx.fillStyle = 'rgb(155,155,155)';
+    rCtx.fillRect(14, y, 24, curbSeg);
+    rCtx.fillRect(S - 38, y, 24, curbSeg);
+  }
+
+  // Crisp track edge white lines
+  aCtx.fillStyle = '#f1f5f9';
+  aCtx.fillRect(42, 0, 6, S);
+  aCtx.fillRect(S - 48, 0, 6, S);
+
+  // Dark rubberized sweeping racing groove down center-left & center-right
+  const g1 = aCtx.createLinearGradient(120, 0, 392, 0);
+  g1.addColorStop(0, 'rgba(15,18,22,0)');
+  g1.addColorStop(0.28, 'rgba(15,18,22,0.34)');
+  g1.addColorStop(0.5, 'rgba(15,18,22,0.12)');
+  g1.addColorStop(0.72, 'rgba(15,18,22,0.34)');
+  g1.addColorStop(1, 'rgba(15,18,22,0)');
+  aCtx.fillStyle = g1;
+  aCtx.fillRect(120, 0, 272, S);
+
+  const gr = rCtx.createLinearGradient(120, 0, 392, 0);
+  gr.addColorStop(0, 'rgba(180,180,180,0)');
+  gr.addColorStop(0.3, 'rgba(110,110,110,0.85)');
+  gr.addColorStop(0.7, 'rgba(110,110,110,0.85)');
+  gr.addColorStop(1, 'rgba(180,180,180,0)');
+  rCtx.fillStyle = gr;
+  rCtx.fillRect(120, 0, 272, S);
+
+  // Subtle painted starting grid / sector chevron hints
+  aCtx.fillStyle = 'rgba(248,250,252,0.28)';
+  aCtx.fillRect(S * 0.5 - 2, 0, 4, 34);
+  aCtx.fillRect(S * 0.5 - 2, 256, 4, 34);
+
+  const map = new THREE.CanvasTexture(albedo);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAnisotropy;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = maxAnisotropy;
+
+  const normalMap = heightCanvasToNormalTexture(heightC, 1.8, maxAnisotropy);
+  return { map, normalMap, roughnessMap };
+}
+
+/**
+ * Glowing Tokyo/metro night street grid carpet seen far below elevated viaducts.
+ */
+export function makeCityNightGridTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#070b18';
+  ctx.fillRect(0, 0, S, S);
+
+  // Glowing avenues & warm/cool city blocks
+  for (let i = 0; i < 8; i++) {
+    const p = i * 64;
+    ctx.fillStyle = i % 2 === 0 ? '#1e293b' : '#172033';
+    ctx.fillRect(p, 0, 10, S);
+    ctx.fillRect(0, p, S, 10);
+    // Streetlight amber/cyan bead trails
+    for (let k = 6; k < S; k += 18) {
+      ctx.fillStyle = (i + k) % 3 === 0 ? '#38bdf8' : '#fde68a';
+      ctx.globalAlpha = 0.72;
+      ctx.fillRect(p + 3, k, 3, 5);
+      ctx.fillRect(k, p + 3, 5, 3);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Tiny window dots inside blocks
+  for (let d = 0; d < 1200; d++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const pal = ['#fde68a', '#38bdf8', '#f472b6', '#93c5fd', '#fed7aa'];
+    ctx.fillStyle = pal[d % pal.length];
+    ctx.globalAlpha = 0.25 + Math.random() * 0.55;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Varnished maple bowling lane with planks, oil sheen, rangefinder dots, and aiming arrows.
+ */
+export function makeBowlingLaneMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const S = 512;
+  const albedo = document.createElement('canvas');
+  albedo.width = S;
+  albedo.height = S;
+  const aCtx = albedo.getContext('2d')!;
+  const roughC = document.createElement('canvas');
+  roughC.width = S;
+  roughC.height = S;
+  const rCtx = roughC.getContext('2d')!;
+  const heightC = document.createElement('canvas');
+  heightC.width = S;
+  heightC.height = S;
+  const hCtx = heightC.getContext('2d')!;
+
+  const boards = 32;
+  const bw = S / boards;
+  for (let b = 0; b < boards; b++) {
+    const hue = 33 + (b % 3) * 3;
+    const lum = 54 + Math.sin(b * 2.1) * 7 + (Math.random() - 0.5) * 4;
+    aCtx.fillStyle = `hsl(${hue}, 62%, ${lum}%)`;
+    aCtx.fillRect(b * bw, 0, bw + 0.5, S);
+    aCtx.fillStyle = 'rgba(92,45,10,0.28)';
+    aCtx.fillRect(b * bw, 0, 1.2, S);
+    // Glossy oiled maple lane center
+    const distC = Math.abs(b / boards - 0.5) * 2;
+    const rv = Math.round(35 + distC * 55);
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(b * bw, 0, bw + 0.5, S);
+    hCtx.fillStyle = 'rgb(138,138,138)';
+    hCtx.fillRect(b * bw + 1, 0, bw - 1, S);
+    hCtx.fillStyle = 'rgb(95,95,95)';
+    hCtx.fillRect(b * bw, 0, 1.5, S);
+  }
+
+  // Approach foul line & dark aiming chevron arrows
+  aCtx.fillStyle = '#0f172a';
+  aCtx.fillRect(0, S - 42, S, 8);
+  aCtx.fillStyle = '#451a03';
+  const arrowXs = [0.22, 0.31, 0.4, 0.5, 0.6, 0.69, 0.78];
+  arrowXs.forEach((nx, i) => {
+    const ax = nx * S;
+    const ay = S - 115 - Math.abs(i - 3) * 18;
+    aCtx.beginPath();
+    aCtx.moveTo(ax, ay - 20);
+    aCtx.lineTo(ax - 7, ay + 12);
+    aCtx.lineTo(ax + 7, ay + 12);
+    aCtx.closePath();
+    aCtx.fill();
+    // Range dots near foul line
+    aCtx.beginPath();
+    aCtx.arc(ax, S - 65, 4, 0, Math.PI * 2);
+    aCtx.fill();
+  });
+
+  const map = new THREE.CanvasTexture(albedo);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.anisotropy = maxAnisotropy;
+  const normalMap = heightCanvasToNormalTexture(heightC, 1.2, maxAnisotropy);
+  return { map, normalMap, roughnessMap };
+}
+
+/**
+ * Warm Japanese cedar plank dojo wall texture for Blade Target & tavern settings.
+ */
+export function makeCedarDojoWallTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  const planks = 10;
+  const ph = S / planks;
+  for (let p = 0; p < planks; p++) {
+    const shade = 44 + ((p * 7) % 16);
+    ctx.fillStyle = `rgb(${shade + 48},${shade + 12},${Math.max(12, shade - 8)})`;
+    ctx.fillRect(0, p * ph, S, ph);
+    // Fine horizontal wood grain streaks
+    ctx.fillStyle = 'rgba(25,12,4,0.16)';
+    for (let g = 0; g < 18; g++) {
+      ctx.fillRect(0, p * ph + Math.random() * ph, S, 1.2);
+    }
+    ctx.fillStyle = 'rgba(15,8,4,0.65)';
+    ctx.fillRect(0, p * ph, S, 3);
+  }
+  // Vertical timber posts framing dojo panels
+  ctx.fillStyle = '#29170c';
+  ctx.fillRect(0, 0, 26, S);
+  ctx.fillRect(S - 26, 0, 26, S);
+  ctx.fillRect(S * 0.5 - 8, 0, 16, S);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Authentic cratered lunar basaltic regolith PBR maps.
+ */
+export function makeLunarRegolithMaps(maxAnisotropy = 4): PbrSurfaceMaps {
+  const S = 512;
+  const albedo = document.createElement('canvas');
+  albedo.width = S;
+  albedo.height = S;
+  const aCtx = albedo.getContext('2d')!;
+  const heightC = document.createElement('canvas');
+  heightC.width = S;
+  heightC.height = S;
+  const hCtx = heightC.getContext('2d')!;
+  const roughC = document.createElement('canvas');
+  roughC.width = S;
+  roughC.height = S;
+  const rCtx = roughC.getContext('2d')!;
+
+  aCtx.fillStyle = '#6b7280';
+  aCtx.fillRect(0, 0, S, S);
+  hCtx.fillStyle = 'rgb(128,128,128)';
+  hCtx.fillRect(0, 0, S, S);
+  rCtx.fillStyle = 'rgb(235,235,235)';
+  rCtx.fillRect(0, 0, S, S);
+
+  for (let i = 0; i < 8000; i++) {
+    const x = Math.random() * S;
+    const y = Math.random() * S;
+    const v = 85 + Math.floor(Math.random() * 58);
+    aCtx.fillStyle = `rgb(${v},${v},${v + 3})`;
+    aCtx.fillRect(x, y, 2, 2);
+  }
+  for (let c = 0; c < 34; c++) {
+    const cx = Math.random() * S;
+    const cy = Math.random() * S;
+    const r = 10 + Math.random() * 34;
+    const ag = aCtx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r);
+    ag.addColorStop(0, 'rgba(55,60,68,0.68)');
+    ag.addColorStop(0.75, 'rgba(82,88,96,0.35)');
+    ag.addColorStop(0.88, 'rgba(185,192,202,0.55)');
+    ag.addColorStop(1, 'rgba(107,114,128,0)');
+    aCtx.fillStyle = ag;
+    aCtx.beginPath();
+    aCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    aCtx.fill();
+
+    const hg = hCtx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r);
+    hg.addColorStop(0, 'rgb(45,45,45)');
+    hg.addColorStop(0.78, 'rgb(85,85,85)');
+    hg.addColorStop(0.9, 'rgb(225,225,225)');
+    hg.addColorStop(1, 'rgba(128,128,128,0)');
+    hCtx.fillStyle = hg;
+    hCtx.beginPath();
+    hCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    hCtx.fill();
+  }
+
+  const map = new THREE.CanvasTexture(albedo);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAnisotropy;
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = maxAnisotropy;
+  const normalMap = heightCanvasToNormalTexture(heightC, 2.8, maxAnisotropy);
+  return { map, normalMap, roughnessMap };
+}
+
+/**
+ * Concentric Olympic/tournament archery target face texture.
+ */
+export function makeArcheryTargetTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  const rings: [number, string][] = [
+    [250, '#f8fafc'],
+    [200, '#0f172a'],
+    [150, '#0284c7'],
+    [100, '#dc2626'],
+    [52, '#facc15'],
+  ];
+  ctx.fillStyle = '#d6c3a5';
+  ctx.fillRect(0, 0, S, S);
+  rings.forEach(([r, col]) => {
+    ctx.beginPath();
+    ctx.arc(256, 256, r, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  });
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(246, 256);
+  ctx.lineTo(266, 256);
+  ctx.moveTo(256, 246);
+  ctx.lineTo(256, 266);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+/**
+ * Vibrant retro-futuristic pinball cabinet backbox art & scoreboard display.
+ */
+export function makePinballBackglassTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 512, 256);
+  g.addColorStop(0, '#1e1b4b');
+  g.addColorStop(0.5, '#701a75');
+  g.addColorStop(1, '#0f172a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Diagonal neon stripes
+  ctx.fillStyle = 'rgba(56,189,248,0.22)';
+  for (let i = -2; i < 8; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * 90, 256);
+    ctx.lineTo(i * 90 + 34, 256);
+    ctx.lineTo(i * 90 + 140, 0);
+    ctx.lineTo(i * 90 + 106, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 492, 236);
+
+  ctx.textAlign = 'center';
+  ctx.font = '900 58px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('HYPER PINBALL', 258, 118);
+  ctx.fillStyle = '#fef08a';
+  ctx.fillText('HYPER PINBALL', 254, 114);
+
+  ctx.fillStyle = '#050814';
+  ctx.fillRect(106, 152, 300, 62);
+  ctx.strokeStyle = '#e879f9';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(106, 152, 300, 62);
+  ctx.fillStyle = '#f472b6';
+  ctx.font = '900 30px ui-monospace, monospace';
+  ctx.fillText('OVERDRIVE · 999K', 256, 194);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+

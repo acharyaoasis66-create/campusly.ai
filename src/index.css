@@ -937,4 +937,144 @@ canvas {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  .christmas-snow-layer {
+    display: none !important;
+  }
+  .christmas-bulb {
+    animation: none !important;
+    opacity: 0.9 !important;
+  }
 }
+
+/* Toggleable Christmas / Holiday Theme (semantic CSS variables, light + dark safe) */
+:root.holiday-christmas {
+  --campus-bg: #F4F7F5;
+  --campus-surface: #FFFFFF;
+  --campus-surface-muted: #E9F0EC;
+  --campus-border: rgba(15, 81, 50, 0.12);
+  --campus-accent: #0F6A4A;
+  --campus-accent-hover: #0B5239;
+  --campus-warm: #C81E3A;
+}
+
+.dark.holiday-christmas {
+  --campus-bg: #070E0D;
+  --campus-surface: #0E1918;
+  --campus-surface-muted: #142523;
+  --campus-border: rgba(251, 191, 36, 0.14);
+  --campus-accent: #10B981;
+  --campus-accent-hover: #059669;
+  --campus-warm: #E11D48;
+}
+
+:root.holiday-christmas .campus-canvas-bg {
+  background-color: var(--campus-bg);
+  background-image:
+    radial-gradient(58% 44% at 8% 0%, rgba(16, 185, 129, 0.11) 0%, transparent 66%),
+    radial-gradient(48% 40% at 92% 4%, rgba(200, 30, 58, 0.095) 0%, transparent 62%),
+    radial-gradient(42% 38% at 78% 96%, rgba(217, 119, 6, 0.075) 0%, transparent 60%);
+}
+
+.dark.holiday-christmas .campus-canvas-bg {
+  background-color: var(--campus-bg);
+  background-image:
+    radial-gradient(60% 45% at 10% 0%, rgba(16, 185, 129, 0.16) 0%, transparent 66%),
+    radial-gradient(48% 42% at 90% 6%, rgba(225, 29, 72, 0.13) 0%, transparent 62%),
+    radial-gradient(44% 40% at 74% 96%, rgba(245, 158, 11, 0.095) 0%, transparent 62%);
+}
+
+:root.holiday-christmas .campus-brand-gradient,
+.dark.holiday-christmas .campus-brand-gradient {
+  background-image: linear-gradient(135deg, #C81E3A 0%, #E11D48 48%, #D97706 100%);
+}
+
+:root.holiday-christmas .campus-liquid-dock,
+.dark.holiday-christmas .campus-liquid-dock {
+  border-color: rgba(217, 119, 6, 0.22);
+}
+
+:root.holiday-christmas .campus-liquid-bar,
+.dark.holiday-christmas .campus-liquid-bar {
+  border-color: rgba(217, 119, 6, 0.2);
+}
+
+:root.holiday-christmas .holiday-christmas-frame,
+.dark.holiday-christmas .holiday-christmas-frame {
+  border-color: rgba(245, 158, 11, 0.36);
+  box-shadow:
+    0 0 0 1px rgba(225, 29, 72, 0.14),
+    0 24px 60px -20px rgba(0, 0, 0, 0.72);
+}
+
+/* Compositor-only falling snowfall */
+@keyframes christmas-snow-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.9;
+  }
+  88% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(var(--snow-drift, 16px), 108vh, 0);
+    opacity: 0;
+  }
+}
+
+.christmas-snowflake {
+  position: absolute;
+  top: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #FFFFFF 0%, rgba(226, 238, 255, 0.85) 65%, rgba(226, 238, 255, 0.12) 100%);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
+  will-change: transform, opacity;
+  animation-name: christmas-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+/* Subtle warm light garland at top edge */
+@keyframes christmas-bulb-glow {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.christmas-lights-wire {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.38), rgba(217, 119, 6, 0.35), rgba(15, 23, 42, 0.38));
+}
+
+.christmas-bulb {
+  position: relative;
+  margin-top: 2px;
+  width: 6px;
+  height: 8px;
+  border-radius: 40% 40% 60% 60%;
+  flex-shrink: 0;
+  will-change: opacity, transform;
+  animation: christmas-bulb-glow 3.2s ease-in-out infinite;
+}
+
+/* Short-landscape phone ergonomics (keeps games & sheets comfortable without overflow) */
+@media (max-height: 520px) and (orientation: landscape) {
+  .christmas-lights-bar {
+    display: none;
+  }
+  .flip-volumetric-stage {
+    border-radius: 16px;
+  }
+}
+
