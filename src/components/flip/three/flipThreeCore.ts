@@ -116,12 +116,22 @@ export function mountFlipThreeStage(
     }
     return baseFov;
   };
-  const computeDpr = () =>
-    isSoftwareGl
-      ? 1
-      : typeof window !== 'undefined' && window.innerWidth < 768
-        ? Math.min(window.devicePixelRatio || 1, 1.5)
-        : Math.min(window.devicePixelRatio || 1, 2);
+  const isMobileViewport =
+    typeof window !== 'undefined' &&
+    (window.innerWidth < 768 ||
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+  const isLowTierDevice =
+    isMobileViewport &&
+    typeof navigator !== 'undefined' &&
+    (((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
+      (navigator.hardwareConcurrency ?? 8) <= 4);
+
+  let dynamicDprCap = isLowTierDevice ? 1 : isMobileViewport ? 1.25 : 2;
+  const computeDpr = () => {
+    if (isSoftwareGl) return 1;
+    const raw = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    return Math.min(raw, dynamicDprCap);
+  };
 
   let cssW = Math.max(220, container.clientWidth || 320);
   let cssH = Math.max(260, container.clientHeight || 420);
@@ -134,7 +144,7 @@ export function mountFlipThreeStage(
   );
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
+    antialias: !isSoftwareGl && !isLowTierDevice,
     powerPreference: 'high-performance',
     alpha: false,
   });
@@ -146,7 +156,7 @@ export function mountFlipThreeStage(
   renderer.setPixelRatio(dpr);
   renderer.setSize(cssW, cssH, false);
   renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isMobileViewport ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
   const dom = renderer.domElement;
   dom.setAttribute('data-flip-three', 'true');
@@ -160,7 +170,10 @@ export function mountFlipThreeStage(
   });
   container.insertBefore(dom, container.firstChild);
 
-  const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+  const maxAnisotropy = Math.min(
+    isMobileViewport ? 4 : 8,
+    renderer.capabilities.getMaxAnisotropy() || 1,
+  );
 
   // Calibrated Studio + Outdoor IBL environment reflections
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -185,10 +198,17 @@ export function mountFlipThreeStage(
   keyLight.position.set(kp[0], kp[1], kp[2]);
   const ext = opts.shadowExtent ?? 22;
   keyLight.castShadow = !isSoftwareGl;
-  const shadowSize =
-    !isSoftwareGl && typeof window !== 'undefined' && window.innerWidth >= 768 ? 2048 : 1024;
+  const shadowSize = isSoftwareGl
+    ? 512
+    : isLowTierDevice
+      ? 512
+      : isMobileViewport
+        ? 512
+        : typeof window !== 'undefined' && window.innerWidth >= 1024
+          ? 2048
+          : 1024;
   keyLight.shadow.mapSize.set(shadowSize, shadowSize);
-  keyLight.shadow.radius = 3.5;
+  keyLight.shadow.radius = isMobileViewport ? 2 : 3.5;
   keyLight.shadow.camera.near = 1;
   keyLight.shadow.camera.far = 85;
   keyLight.shadow.camera.left = -ext;
@@ -225,10 +245,10 @@ export function mountFlipThreeStage(
     scene.add(dome);
   }
 
-  // Selective UnrealBloomPass for HDR emissives, thrusters, beacons & headlights
+  // Selective UnrealBloomPass on desktop GPUs; mobile skips multi-pass HDR bloom for locked 60fps
   let composer: EffectComposer | null = null;
   let bloomPass: UnrealBloomPass | null = null;
-  const useComposer = !isSoftwareGl && opts.enableBloom !== false;
+  const useComposer = !isSoftwareGl && !isMobileViewport && opts.enableBloom !== false;
   if (useComposer) {
     composer = new EffectComposer(renderer);
     composer.setPixelRatio(dpr);
@@ -379,10 +399,46 @@ export function mountFlipThreeStage(
       }
     }
     const clock = new THREE.Clock();
+    let slowFrames = 0;
+    let totalFrames = 0;
     const tick = () => {
       if (!running) return;
-      const dt = Math.min(0.04, Math.max(0.001, clock.getDelta()));
+      if (typeof document !== 'undefined' && document.hidden) {
+        clock.getDelta();
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      const rawDt = clock.getDelta();
+      const dt = Math.min(0.04, Math.max(0.001, rawDt));
       const elapsed = clock.getElapsedTime();
+
+      // Adaptive dynamic DPR step-down on mobile if sustained frame time exceeds 32ms (<31 fps)
+      if (!isSoftwareGl && isMobileViewport && dynamicDprCap > 1) {
+        totalFrames += 1;
+        if (totalFrames > 15) {
+          if (rawDt > 0.032) {
+            slowFrames += 1;
+          } else if (slowFrames > 0) {
+            slowFrames -= 1;
+          }
+          if (slowFrames >= 36) {
+            dynamicDprCap = 1;
+            const nextDpr = computeDpr();
+            if (nextDpr !== dpr) {
+              dpr = nextDpr;
+              renderer.setPixelRatio(dpr);
+              renderer.setSize(cssW, cssH, false);
+              for (let i = 0; i < activeGpuTimeMats.length; i++) {
+                const mat = activeGpuTimeMats[i];
+                if (mat.uniforms?.uPixelRatio) {
+                  mat.uniforms.uPixelRatio.value = dpr;
+                }
+              }
+            }
+          }
+        }
+      }
+
       if (skyMaterial?.uniforms?.uTime) {
         skyMaterial.uniforms.uTime.value = elapsed;
       }

@@ -95,8 +95,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = useCallback((next: ThemePreference, origin?: ThemeWipeOrigin) => {
     const nextResolved = resolveTheme(next);
+    const isMobileOrTouch =
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 1024 ||
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+        Boolean(window.matchMedia?.('(hover: none)').matches));
     const shouldWipe =
       Boolean(origin) &&
+      !isMobileOrTouch &&
       nextResolved !== resolvedRef.current &&
       typeof document !== 'undefined' &&
       typeof window !== 'undefined' &&
@@ -117,7 +123,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (!shouldWipe) {
-      commit();
+      if (typeof document !== 'undefined' && nextResolved !== resolvedRef.current) {
+        const root = document.documentElement;
+        root.classList.add('theme-switching');
+        commit();
+        window.setTimeout(() => {
+          root.classList.remove('theme-switching');
+        }, 200);
+      } else {
+        commit();
+      }
       return;
     }
 
@@ -135,7 +150,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     const safetyTimer = window.setTimeout(() => {
       root.classList.remove('theme-wiping');
-    }, 800);
+    }, 520);
 
     try {
       const docWithVt = document as Document & {

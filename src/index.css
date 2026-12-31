@@ -294,17 +294,22 @@
     0 18px 38px -14px rgba(0, 0, 0, 0.85);
 }
 
-/* Mobile & touch GPU optimization: crisp press feel while preserving full liquid glass blur */
-@media (max-width: 1023px), (hover: none) {
+/* Mobile & touch GPU optimization: lightweight frosted glass blur & crisp press feel at locked 60-120Hz */
+@media (max-width: 1023px), (hover: none), (pointer: coarse) {
   .campus-glass {
-    backdrop-filter: blur(18px) saturate(165%);
-    -webkit-backdrop-filter: blur(18px) saturate(165%);
+    background-color: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px) saturate(130%);
+    -webkit-backdrop-filter: blur(8px) saturate(130%);
+  }
+
+  .dark .campus-glass {
+    background-color: rgba(16, 21, 34, 0.94);
   }
 
   .campus-liquid-dock,
   .campus-liquid-bar {
-    backdrop-filter: blur(28px) saturate(190%);
-    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    backdrop-filter: blur(10px) saturate(135%);
+    -webkit-backdrop-filter: blur(10px) saturate(135%);
   }
 
   .campus-card-interactive:hover {
@@ -812,7 +817,28 @@ html.theme-wiping::view-transition-old(root) {
 
 html.theme-wiping::view-transition-new(root) {
   z-index: 9999;
-  animation: campus-theme-wipe-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: clip-path;
+  animation: campus-theme-wipe-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Crisp, zero-jank theme transition on mobile & pause ambient layers while switching */
+html.theme-switching,
+html.theme-switching body,
+html.theme-switching .campus-canvas-bg,
+html.theme-switching .campus-card,
+html.theme-switching .campus-liquid-dock,
+html.theme-switching .campus-liquid-bar {
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    border-color 140ms ease-out !important;
+}
+
+html.theme-wiping .christmas-snowflake,
+html.theme-wiping .christmas-bulb,
+html.theme-switching .christmas-snowflake,
+html.theme-switching .christmas-bulb {
+  animation-play-state: paused !important;
 }
 
 /* Volumetric 3D Stage & Sculpted Tabletop Depth for Flip Games */
@@ -1030,7 +1056,7 @@ canvas {
   border-radius: 9999px;
   background: radial-gradient(circle at 35% 35%, #FFFFFF 0%, rgba(226, 238, 255, 0.85) 65%, rgba(226, 238, 255, 0.12) 100%);
   box-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
-  will-change: transform, opacity;
+  will-change: transform;
   animation-name: christmas-snow-fall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
@@ -1039,12 +1065,10 @@ canvas {
 /* Subtle warm light garland at top edge */
 @keyframes christmas-bulb-glow {
   0%, 100% {
-    opacity: 0.62;
-    transform: scale(0.92);
+    opacity: 0.68;
   }
   50% {
     opacity: 1;
-    transform: scale(1.06);
   }
 }
 
@@ -1064,8 +1088,18 @@ canvas {
   height: 8px;
   border-radius: 40% 40% 60% 60%;
   flex-shrink: 0;
-  will-change: opacity, transform;
-  animation: christmas-bulb-glow 3.2s ease-in-out infinite;
+  animation: christmas-bulb-glow 3.4s ease-in-out infinite;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .christmas-snowflake {
+    box-shadow: none;
+    background: #FFFFFF;
+  }
+  .christmas-bulb {
+    animation: none;
+    box-shadow: none !important;
+  }
 }
 
 /* Short-landscape phone ergonomics (keeps games & sheets comfortable without overflow) */

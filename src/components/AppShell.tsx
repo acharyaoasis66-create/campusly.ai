@@ -1971,11 +1971,11 @@ export function AppShell() {
       {mobileMoreOpen && (
         <div
           onClick={() => setMobileMoreOpen(false)}
-          className="lg:hidden fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex items-end"
+          className="lg:hidden fixed inset-0 z-40 bg-black/52 flex items-end"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-h-[88dvh] flex flex-col overflow-hidden rounded-t-[30px] shadow-2xl animate-sheet-up nav-no-callout bg-white/95 dark:bg-[#0E1422]/95 backdrop-blur-2xl border-t border-slate-900/10 dark:border-white/12"
+            className="relative w-full max-h-[88dvh] flex flex-col overflow-hidden rounded-t-[30px] shadow-2xl animate-sheet-up nav-no-callout bg-white dark:bg-[#0E1422] border-t border-slate-900/10 dark:border-white/12"
           >
             <div className="relative z-10 px-4 sm:px-5 pt-3 pb-2.5 shrink-0 space-y-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.08]">
               <div className="w-10 h-1.5 bg-slate-300/80 dark:bg-slate-600/80 rounded-full mx-auto" />
@@ -2099,7 +2099,7 @@ export function AppShell() {
       {quickComposeOpen && (
         <div
           onClick={() => setQuickComposeOpen(false)}
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}

@@ -611,7 +611,11 @@ export function FlipView({
   const renderGameCard = (card: Extract<FlipCardItem, { kind: 'game' }>, idx: number) => {
     const common: ChaosCardCommonProps = {
       isActive: activeIndex === idx,
-      isNearby: Math.abs(idx - activeIndex) <= 1,
+      isNearby:
+        typeof window !== 'undefined' &&
+        (window.innerWidth < 768 || Boolean(window.matchMedia?.('(pointer: coarse)').matches))
+          ? activeIndex === idx
+          : Math.abs(idx - activeIndex) <= 1,
       salt: card.salt,
       onReward: (label, xp) => {
         recordLoopAction(uid, 'arena', { customLabel: label, bonusXp: xp });
@@ -1024,7 +1028,7 @@ export function FlipView({
                                   type="button"
                                   onClick={() => void handlePollVote(card.post, opt.id)}
                                   disabled={hasVoted}
-                                  className="relative w-full min-h-[46px] px-4 rounded-2xl bg-white/14 backdrop-blur-md border border-white/20 text-left text-sm font-semibold text-white overflow-hidden cursor-pointer disabled:cursor-default"
+                                  className="relative w-full min-h-[46px] px-4 rounded-2xl bg-black/45 border border-white/22 text-left text-sm font-semibold text-white overflow-hidden cursor-pointer disabled:cursor-default"
                                 >
                                   {hasVoted && (
                                     <motion.div
@@ -1086,10 +1090,10 @@ export function FlipView({
                         className="flex flex-col items-center gap-1 cursor-pointer active:scale-90 transition-transform"
                       >
                         <span
-                          className={`w-11 h-11 rounded-full backdrop-blur-md flex items-center justify-center border ${
+                          className={`w-11 h-11 rounded-full flex items-center justify-center border ${
                             likedPostIds.has(card.post.id)
                               ? 'bg-[#FF5C35] border-[#FF5C35] text-white'
-                              : 'bg-black/40 border-white/15 text-white'
+                              : 'bg-black/60 border-white/18 text-white'
                           }`}
                         >
                           <Heart
@@ -1107,7 +1111,7 @@ export function FlipView({
                         aria-label="Open comments"
                         className="flex flex-col items-center gap-1 cursor-pointer active:scale-90 transition-transform"
                       >
-                        <span className="w-11 h-11 rounded-full bg-black/40 backdrop-blur-md border border-white/15 flex items-center justify-center">
+                        <span className="w-11 h-11 rounded-full bg-black/60 border border-white/18 flex items-center justify-center">
                           <MessageCircle className="w-5 h-5" />
                         </span>
                         <span className="text-[11px] font-bold tabular-nums">
@@ -1126,7 +1130,7 @@ export function FlipView({
                         aria-label="Stitch reply"
                         className="flex flex-col items-center gap-1 cursor-pointer active:scale-90 transition-transform"
                       >
-                        <span className="w-11 h-11 rounded-full bg-black/40 backdrop-blur-md border border-white/15 flex items-center justify-center">
+                        <span className="w-11 h-11 rounded-full bg-black/60 border border-white/18 flex items-center justify-center">
                           <Repeat2 className="w-5 h-5" />
                         </span>
                         <span className="text-[11px] font-bold">Stitch</span>
@@ -1138,7 +1142,7 @@ export function FlipView({
                         aria-label="Share card"
                         className="flex flex-col items-center gap-1 cursor-pointer active:scale-90 transition-transform"
                       >
-                        <span className="w-11 h-11 rounded-full bg-black/40 backdrop-blur-md border border-white/15 flex items-center justify-center">
+                        <span className="w-11 h-11 rounded-full bg-black/60 border border-white/18 flex items-center justify-center">
                           <Share2 className="w-5 h-5" />
                         </span>
                         <span className="text-[11px] font-bold">Share</span>
@@ -1193,7 +1197,7 @@ export function FlipView({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[75] bg-black/84 flex items-end sm:items-center justify-center p-0 sm:p-4"
             onClick={() => setLibraryOpen(false)}
           >
             <motion.div
@@ -1313,7 +1317,7 @@ export function FlipView({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[70] bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
             onClick={() => setDropOpen(false)}
           >
             <motion.form
