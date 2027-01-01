@@ -24,6 +24,7 @@ import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
 import { MentionAutocomplete } from './MentionAutocomplete';
 import { MentionText } from './MentionText';
+import { VerifiedBadge } from './VerifiedBadge';
 import {
   createStory,
   deleteStory,
@@ -932,7 +933,10 @@ function StoryViewerModal({
             >
               <Avatar src={group.authorAvatarUrl} name={group.authorDisplayName} size="sm" />
               <div className="min-w-0">
-                <p className="text-xs font-bold truncate drop-shadow-xs">{group.authorDisplayName}</p>
+                <p className="text-xs font-bold truncate drop-shadow-xs flex items-center gap-1">
+                  <span className="truncate">{group.authorDisplayName}</span>
+                  <VerifiedBadge userId={group.authorId} size="xs" />
+                </p>
                 <p className="text-[11px] text-white/75 flex items-center gap-1.5">
                   <span>{formatRelativeTime(story.createdAt)}</span>
                   {story.privacy === 'followers' && (

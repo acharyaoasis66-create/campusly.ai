@@ -22,6 +22,7 @@ import { Avatar } from './Avatar';
 import { CollapsibleListItem } from './CollapsibleListItem';
 import { MentionAutocomplete } from './MentionAutocomplete';
 import { MentionText } from './MentionText';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface PostCommentsModalProps {
   open: boolean;
@@ -403,6 +404,7 @@ export function PostCommentsModal({
                   >
                     {post.authorDisplayName}
                   </button>
+                  <VerifiedBadge userId={post.authorId} size="xs" />
                   <span className="text-slate-400">@{post.authorUsername}</span>
                   <span className="text-slate-400" aria-hidden="true">·</span>
                   <span className="text-slate-400">{formatRelativeTime(post.createdAt)}</span>
@@ -710,6 +712,7 @@ function ModalCommentRow({
             >
               {comment.authorDisplayName}
             </button>
+            <VerifiedBadge userId={comment.authorId} size="xs" />
             <span className="text-[11px] text-slate-400 shrink-0">
               {formatRelativeTime(comment.createdAt)}
             </span>

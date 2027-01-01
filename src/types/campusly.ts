@@ -41,6 +41,9 @@ export interface UserProfile {
   interests: string[];
   isPrivate: boolean;
   isAdmin?: boolean;
+  isFounder?: boolean;
+  isVerified?: boolean;
+  verifiedAt?: TimestampValue;
   onboardingCompleted: boolean;
   createdAt: TimestampValue;
   updatedAt: TimestampValue;
@@ -74,6 +77,63 @@ export interface AdminAccountRecord {
   createdAt: TimestampValue;
   lastSignInAt: TimestampValue;
   totalCount: number;
+}
+
+export type ReportStatus = 'open' | 'reviewed' | 'dismissed' | 'action_taken';
+
+export interface ReportTargetPreview {
+  exists: boolean;
+  authorId?: string;
+  authorUsername?: string;
+  authorDisplayName?: string;
+  authorAvatarUrl?: string;
+  content?: string;
+  imageCount?: number;
+  imageUrl?: string;
+  postId?: string;
+  college?: string;
+  communityName?: string;
+  ownerId?: string;
+  createdAt?: TimestampValue;
+}
+
+export interface AdminReportRecord {
+  id: string;
+  reporterId: string;
+  reporterUsername: string;
+  reporterDisplayName: string;
+  reporterAvatarUrl: string;
+  targetType: 'post' | 'user' | 'comment' | 'community';
+  targetId: string;
+  reason: string;
+  details: string;
+  status: ReportStatus;
+  adminNote: string;
+  resolvedBy: string | null;
+  resolvedAt: TimestampValue;
+  createdAt: TimestampValue;
+  targetPreview: ReportTargetPreview | null;
+}
+
+export type VerificationRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface VerificationRequestRecord {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  college: string;
+  department: string;
+  isVerified: boolean;
+  isFounder: boolean;
+  reason: string;
+  portfolioUrl: string;
+  status: VerificationRequestStatus;
+  reviewerNote: string;
+  reviewedBy: string | null;
+  reviewedAt: TimestampValue;
+  createdAt: TimestampValue;
 }
 
 export interface FollowEdge {

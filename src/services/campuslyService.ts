@@ -4,9 +4,13 @@ import { extractMentionUsernames, resolveMentionsFromText } from '../lib/mention
 import { formatSupabaseError, MEDIA_BUCKET, supabase } from '../lib/supabase';
 import type {
   AdminAccountRecord,
+  AdminReportRecord,
   CallSession,
   CallStatus,
   CallType,
+  ReportStatus,
+  VerificationRequestRecord,
+  VerificationRequestStatus,
   CampusEvent,
   CampusNote,
   CommentItem,
@@ -370,6 +374,9 @@ export function mapProfile(row: any): UserProfile {
     interests: Array.isArray(row.interests) ? row.interests : [],
     isPrivate: Boolean(row.is_private),
     isAdmin: Boolean(row.is_admin),
+    isFounder: Boolean(row.is_founder),
+    isVerified: Boolean(row.is_verified || row.is_founder),
+    verifiedAt: row.verified_at ?? null,
     onboardingCompleted: Boolean(row.onboarding_completed),
     createdAt: row.created_at ?? null,
     updatedAt: row.updated_at ?? null,
@@ -3903,4 +3910,362 @@ export async function fetchAdminAccounts(params?: {
     totalCount: accounts[0]?.totalCount ?? accounts.length,
     migrationMissing: false,
   };
+}
+
+// ============================================================================
+// Batched Profile Verification & Founder Badge Cache
+// ============================================================================
+
+export interface ProfileBadgeInfo {
+  isVerified: boolean;
+  isFounder: boolean;
+}
+
+const BADGE_CACHE_TTL_MS = 120_000;
+const badgeCache = new Map<string, { info: ProfileBadgeInfo; ts: number }>();
+const badgeListeners = new Set<(updates: Record<string, ProfileBadgeInfo>) => void>();
+const pendingBadgeIds = new Set<string>();
+let badgeFlushScheduled = false;
+let badgeColumnsUnavailable = false;
+
+function isMissingColumnOrRpcError(error: unknown, needle?: string): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const errObj = error as { code?: string; message?: string; details?: string };
+  const code = errObj.code || '';
+  const msg = `${errObj.message || ''} ${errObj.details || ''}`.toLowerCase();
+  if (code === 'PGRST202' || code === 'PGRST204' || code === 'PGRST205' || code === '42703' || code === '42P01') {
+    return true;
+  }
+  if (msg.includes('could not find the function') || msg.includes('could not find the table')) {
+    return true;
+  }
+  if (needle && msg.includes(needle.toLowerCase()) && (msg.includes('does not exist') || msg.includes('not found'))) {
+    return true;
+  }
+  return false;
+}
+
+export function getCachedProfileBadge(userId: string): ProfileBadgeInfo | null {
+  if (!userId) return null;
+  const entry = badgeCache.get(userId);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > BADGE_CACHE_TTL_MS) return null;
+  return entry.info;
+}
+
+export function seedProfileBadgeCache(userId: string, info: ProfileBadgeInfo): void {
+  if (!userId) return;
+  badgeCache.set(userId, { info, ts: Date.now() });
+}
+
+export function invalidateProfileBadge(userId: string, nextInfo?: ProfileBadgeInfo): void {
+  if (!userId) return;
+  if (nextInfo) {
+    badgeCache.set(userId, { info: nextInfo, ts: Date.now() });
+    badgeListeners.forEach((cb) => cb({ [userId]: nextInfo }));
+  } else {
+    badgeCache.delete(userId);
+  }
+}
+
+export function subscribeProfileBadges(
+  listener: (updates: Record<string, ProfileBadgeInfo>) => void,
+): () => void {
+  badgeListeners.add(listener);
+  return () => {
+    badgeListeners.delete(listener);
+  };
+}
+
+async function flushPendingBadges(): Promise<void> {
+  badgeFlushScheduled = false;
+  if (badgeColumnsUnavailable || pendingBadgeIds.size === 0) {
+    pendingBadgeIds.clear();
+    return;
+  }
+  const batch = Array.from(pendingBadgeIds).slice(0, 80);
+  batch.forEach((id) => pendingBadgeIds.delete(id));
+  if (pendingBadgeIds.size > 0 && !badgeFlushScheduled) {
+    badgeFlushScheduled = true;
+    queueMicrotask(() => {
+      void flushPendingBadges();
+    });
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, is_verified, is_founder')
+      .in('id', batch);
+
+    if (error) {
+      if (isMissingColumnOrRpcError(error, 'is_verified') || isMissingColumnOrRpcError(error, 'is_founder')) {
+        badgeColumnsUnavailable = true;
+      }
+      return;
+    }
+
+    const now = Date.now();
+    const updates: Record<string, ProfileBadgeInfo> = {};
+    const seen = new Set<string>();
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const row of (data || []) as any[]) {
+      const id = String(row.id || '');
+      if (!id) continue;
+      seen.add(id);
+      const info: ProfileBadgeInfo = {
+        isFounder: Boolean(row.is_founder),
+        isVerified: Boolean(row.is_verified || row.is_founder),
+      };
+      badgeCache.set(id, { info, ts: now });
+      updates[id] = info;
+    }
+
+    for (const id of batch) {
+      if (!seen.has(id)) {
+        badgeCache.set(id, { info: { isFounder: false, isVerified: false }, ts: now });
+      }
+    }
+
+    if (Object.keys(updates).length > 0) {
+      badgeListeners.forEach((cb) => cb(updates));
+    }
+  } catch {
+    // Non-blocking decorative badge lookup
+  }
+}
+
+export function requestProfileBadge(userId: string): void {
+  if (!userId || badgeColumnsUnavailable) return;
+  if (getCachedProfileBadge(userId)) return;
+  pendingBadgeIds.add(userId);
+  if (!badgeFlushScheduled) {
+    badgeFlushScheduled = true;
+    queueMicrotask(() => {
+      void flushPendingBadges();
+    });
+  }
+}
+
+// ============================================================================
+// Admin Reports & Moderation Service
+// ============================================================================
+
+export interface FetchAdminReportsResult {
+  reports: AdminReportRecord[];
+  migrationMissing: boolean;
+}
+
+export async function fetchAdminReports(
+  status: ReportStatus | 'all' = 'all',
+  limit = 100,
+): Promise<FetchAdminReportsResult> {
+  const { data, error } = await supabase.rpc('admin_list_reports', {
+    p_status: status,
+    p_limit: Math.min(Math.max(limit, 1), 250),
+  });
+
+  if (error) {
+    if (isMissingColumnOrRpcError(error, 'admin_list_reports')) {
+      return { reports: [], migrationMissing: true };
+    }
+    throw new Error(formatSupabaseError(error, 'Unable to load reported content.'));
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = Array.isArray(data) ? (data as any[]) : [];
+  const reports: AdminReportRecord[] = rows.map((row) => ({
+    id: String(row.id || ''),
+    reporterId: String(row.reporter_id || ''),
+    reporterUsername: String(row.reporter_username || ''),
+    reporterDisplayName: String(row.reporter_display_name || 'Campus Student'),
+    reporterAvatarUrl: String(row.reporter_avatar_url || ''),
+    targetType: (row.target_type || 'post') as AdminReportRecord['targetType'],
+    targetId: String(row.target_id || ''),
+    reason: String(row.reason || 'Policy concern'),
+    details: String(row.details || ''),
+    status: (row.status || 'open') as ReportStatus,
+    adminNote: String(row.admin_note || ''),
+    resolvedBy: row.resolved_by ?? null,
+    resolvedAt: row.resolved_at ?? null,
+    createdAt: row.created_at ?? null,
+    targetPreview: row.target_preview && typeof row.target_preview === 'object' ? row.target_preview : null,
+  }));
+
+  return { reports, migrationMissing: false };
+}
+
+export async function resolveAdminReport(
+  reportId: string,
+  status: ReportStatus,
+  adminNote = '',
+): Promise<void> {
+  const { error } = await supabase.rpc('admin_resolve_report', {
+    p_report_id: reportId,
+    p_status: status,
+    p_admin_note: adminNote.trim().slice(0, 500),
+  });
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to update report status.'));
+}
+
+export async function deleteReportedTarget(
+  reportId: string,
+  adminNote = '',
+): Promise<void> {
+  const { error } = await supabase.rpc('admin_delete_reported_target', {
+    p_report_id: reportId,
+    p_admin_note: adminNote.trim().slice(0, 500),
+  });
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to delete reported content.'));
+}
+
+// ============================================================================
+// Verification Tick Applications & Founder Approval Service
+// ============================================================================
+
+export async function fetchMyVerificationRequest(
+  userId: string,
+): Promise<{ request: VerificationRequestRecord | null; migrationMissing: boolean }> {
+  if (!userId) return { request: null, migrationMissing: false };
+
+  const { data, error } = await supabase
+    .from('verification_requests')
+    .select('id, user_id, reason, portfolio_url, status, reviewer_note, reviewed_by, reviewed_at, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingColumnOrRpcError(error, 'verification_requests')) {
+      return { request: null, migrationMissing: true };
+    }
+    throw new Error(formatSupabaseError(error, 'Unable to check verification status.'));
+  }
+
+  if (!data) return { request: null, migrationMissing: false };
+
+  return {
+    migrationMissing: false,
+    request: {
+      id: String(data.id || ''),
+      userId: String(data.user_id || userId),
+      username: '',
+      displayName: '',
+      avatarUrl: '',
+      college: '',
+      department: '',
+      isVerified: false,
+      isFounder: false,
+      reason: String(data.reason || ''),
+      portfolioUrl: String(data.portfolio_url || ''),
+      status: (data.status || 'pending') as VerificationRequestStatus,
+      reviewerNote: String(data.reviewer_note || ''),
+      reviewedBy: data.reviewed_by ?? null,
+      reviewedAt: data.reviewed_at ?? null,
+      createdAt: data.created_at ?? null,
+    },
+  };
+}
+
+export async function submitVerificationRequest(
+  reason: string,
+  portfolioUrl = '',
+): Promise<{ id: string; status: VerificationRequestStatus }> {
+  const cleanReason = reason.trim();
+  const cleanUrl = portfolioUrl.trim();
+  if (cleanReason.length < 10) {
+    throw new Error('Please write at least 10 characters explaining why you should be verified.');
+  }
+  if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+    throw new Error('Proof link must start with https:// or http://');
+  }
+
+  const { data, error } = await supabase.rpc('submit_verification_request', {
+    p_reason: cleanReason.slice(0, 500),
+    p_portfolio_url: cleanUrl.slice(0, 300),
+  });
+
+  if (error) {
+    if (isMissingColumnOrRpcError(error, 'submit_verification_request')) {
+      throw new Error('Verification applications are being activated. Ask the Campusly founder to run the latest database migration.');
+    }
+    throw new Error(formatSupabaseError(error, 'Unable to submit verification request.'));
+  }
+
+  const raw = (data || {}) as { id?: string; status?: string };
+  return {
+    id: String(raw.id || ''),
+    status: (raw.status || 'pending') as VerificationRequestStatus,
+  };
+}
+
+export async function fetchAdminVerificationRequests(
+  status: VerificationRequestStatus | 'all' = 'all',
+  limit = 100,
+): Promise<{ requests: VerificationRequestRecord[]; migrationMissing: boolean }> {
+  const { data, error } = await supabase.rpc('admin_list_verification_requests', {
+    p_status: status,
+    p_limit: Math.min(Math.max(limit, 1), 250),
+  });
+
+  if (error) {
+    if (isMissingColumnOrRpcError(error, 'admin_list_verification_requests')) {
+      return { requests: [], migrationMissing: true };
+    }
+    throw new Error(formatSupabaseError(error, 'Unable to load verification requests.'));
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = Array.isArray(data) ? (data as any[]) : [];
+  const requests: VerificationRequestRecord[] = rows.map((row) => ({
+    id: String(row.id || ''),
+    userId: String(row.user_id || ''),
+    username: String(row.username || ''),
+    displayName: String(row.display_name || 'Campus Student'),
+    avatarUrl: String(row.avatar_url || ''),
+    college: String(row.college || ''),
+    department: String(row.department || ''),
+    isVerified: Boolean(row.is_verified || row.is_founder),
+    isFounder: Boolean(row.is_founder),
+    reason: String(row.reason || ''),
+    portfolioUrl: String(row.portfolio_url || ''),
+    status: (row.status || 'pending') as VerificationRequestStatus,
+    reviewerNote: String(row.reviewer_note || ''),
+    reviewedBy: row.reviewed_by ?? null,
+    reviewedAt: row.reviewed_at ?? null,
+    createdAt: row.created_at ?? null,
+  }));
+
+  return { requests, migrationMissing: false };
+}
+
+export async function reviewVerificationRequest(
+  requestId: string,
+  decision: 'approved' | 'rejected',
+  note = '',
+  applicantUserId?: string,
+): Promise<void> {
+  const { error } = await supabase.rpc('admin_review_verification_request', {
+    p_request_id: requestId,
+    p_decision: decision,
+    p_note: note.trim().slice(0, 300),
+  });
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to review verification request.'));
+  if (applicantUserId && decision === 'approved') {
+    invalidateProfileBadge(applicantUserId, { isVerified: true, isFounder: false });
+  }
+}
+
+export async function setUserVerifiedStatus(
+  userId: string,
+  verified: boolean,
+): Promise<void> {
+  const { error } = await supabase.rpc('admin_set_user_verified', {
+    p_user_id: userId,
+    p_verified: verified,
+  });
+  if (error) throw new Error(formatSupabaseError(error, 'Unable to update verification badge.'));
+  invalidateProfileBadge(userId, { isVerified: verified, isFounder: false });
 }

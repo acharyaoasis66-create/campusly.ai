@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
+  BadgeCheck,
   Bookmark,
   Check,
+  Clock,
   Edit3,
+  Flag,
   Lock,
   MessageSquare,
   Share2,
@@ -24,19 +27,33 @@ import {
 } from '../lib/constants';
 import {
   ensureConversation,
+  fetchAdminReports,
+  fetchAdminVerificationRequests,
   fetchBookmarkedPosts,
   fetchFeedPosts,
   fetchFollowersAndFollowing,
+  fetchMyVerificationRequest,
   fetchUserProfile,
   respondToFollowRequest,
   toggleFollowUser,
   uploadMediaFile,
 } from '../services/campuslyService';
 import { fetchUserQuestStats } from '../services/questsService';
-import type { FollowEdge, Post, UserProfile, UserQuestStats } from '../types/campusly';
+import type {
+  FollowEdge,
+  Post,
+  UserProfile,
+  UserQuestStats,
+  VerificationRequestRecord,
+} from '../types/campusly';
+import { AdminReportsPanel } from './AdminReportsPanel';
+import { AdminVerificationPanel } from './AdminVerificationPanel';
 import { Avatar } from './Avatar';
 import { CollapsibleListItem } from './CollapsibleListItem';
+import { FounderProfileHero } from './FounderProfileHero';
 import { PostCard } from './PostCard';
+import { VerificationRequestModal } from './VerificationRequestModal';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface ProfileViewProps {
   targetUid: string;
@@ -70,7 +87,7 @@ export function ProfileView({
   const [followers, setFollowers] = useState<FollowEdge[]>([]);
   const [following, setFollowing] = useState<FollowEdge[]>([]);
   const [pendingRequests, setPendingRequests] = useState<FollowEdge[]>([]);
-  const [activeTab, setActiveTab] = useState<'posts' | 'bookmarks'>('posts');
+  const [activeTab, setActiveTab] = useState<'posts' | 'bookmarks' | 'reports' | 'verification'>('posts');
   const [listModal, setListModal] = useState<'followers' | 'following' | 'requests' | null>(null);
   const [listProfiles, setListProfiles] = useState<UserProfile[]>([]);
   const [editOpen, setEditOpen] = useState(false);
@@ -78,6 +95,10 @@ export function ProfileView({
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
   const [questStats, setQuestStats] = useState<UserQuestStats | null>(null);
+  const [openReportsCount, setOpenReportsCount] = useState<number>(0);
+  const [pendingVerificationsCount, setPendingVerificationsCount] = useState<number>(0);
+  const [myVerificationReq, setMyVerificationReq] = useState<VerificationRequestRecord | null>(null);
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
 
   // Edit profile form state
   const [editForm, setEditForm] = useState({
@@ -159,6 +180,48 @@ export function ProfileView({
     fetchBookmarkedPosts(Array.from(bookmarkedPostIds)).then(setBookmarkedPosts);
   }, [isOwn, activeTab, bookmarkedPostIds]);
 
+  // Preload open report & pending verification badge counts for admin's own profile
+  useEffect(() => {
+    if (!isOwn || !currentUser?.isAdmin) return;
+    let active = true;
+    fetchAdminReports('open', 100)
+      .then((res) => {
+        if (active && !res.migrationMissing) setOpenReportsCount(res.reports.length);
+      })
+      .catch(() => {
+        // Non-blocking badge count
+      });
+    fetchAdminVerificationRequests('pending', 100)
+      .then((res) => {
+        if (active && !res.migrationMissing) setPendingVerificationsCount(res.requests.length);
+      })
+      .catch(() => {
+        // Non-blocking badge count
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOwn, currentUser?.isAdmin]);
+
+  // Load current member's verification application status if not already verified
+  useEffect(() => {
+    if (!isOwn || !currentUser || currentUser.isVerified || currentUser.isFounder) {
+      setMyVerificationReq(null);
+      return;
+    }
+    let active = true;
+    fetchMyVerificationRequest(currentUser.uid)
+      .then((res) => {
+        if (active && !res.migrationMissing) setMyVerificationReq(res.request);
+      })
+      .catch(() => {
+        // Non-blocking lookup
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOwn, currentUser]);
+
   const openListModal = async (type: 'followers' | 'following' | 'requests') => {
     setListModal(type);
     const uids =
@@ -182,6 +245,8 @@ export function ProfileView({
 
   const isFollowing = followingIds.has(viewedProfile.uid);
   const isPending = pendingFollowIds.has(viewedProfile.uid);
+  const isFounder = Boolean(viewedProfile.isFounder);
+  const isAdminSelf = isOwn && Boolean(currentUser?.isAdmin);
   const canViewPrivatePosts = isOwn || !viewedProfile.isPrivate || isFollowing;
 
   const handleFollowToggle = async () => {
@@ -252,9 +317,46 @@ export function ProfileView({
     }
   };
 
+  const handleShareProfile = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/?u=${viewedProfile.username}`);
+      setCopiedShare(true);
+      if (copiedShareTimerRef.current) window.clearTimeout(copiedShareTimerRef.current);
+      copiedShareTimerRef.current = window.setTimeout(() => setCopiedShare(false), 1800);
+      showToast({ id: 'profile-copy', title: 'Profile link copied', tone: 'success' });
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
   return (
     <div className="space-y-5">
-      <section className="campus-card rounded-[28px] overflow-hidden">
+      {isFounder ? (
+        <FounderProfileHero
+          profile={viewedProfile}
+          isOwn={isOwn}
+          isAdminSelf={isAdminSelf}
+          isFollowing={isFollowing}
+          isPending={isPending}
+          followersCount={followers.length}
+          followingCount={following.length}
+          postsCount={posts.length}
+          pendingFollowRequestsCount={pendingRequests.length}
+          openReportsCount={openReportsCount}
+          pendingVerificationsCount={pendingVerificationsCount}
+          questStats={questStats}
+          copiedShare={copiedShare}
+          actionError={actionError}
+          activeTab={activeTab}
+          onFollowToggle={handleFollowToggle}
+          onMessageClick={handleMessageClick}
+          onEditClick={openEditor}
+          onShareClick={handleShareProfile}
+          onOpenList={openListModal}
+          onSelectTab={setActiveTab}
+        />
+      ) : (
+      <section className="campus-card rounded-[28px] overflow-hidden relative">
         {/* Cover Banner */}
         <div className="h-40 sm:h-52 w-full campus-brand-gradient relative overflow-hidden">
           {isSafeUrl(viewedProfile.coverUrl) ? (
@@ -290,6 +392,29 @@ export function ProfileView({
                     >
                       {pendingRequests.length} follow{' '}
                       {pendingRequests.length === 1 ? 'request' : 'requests'}
+                    </button>
+                  )}
+                  {!viewedProfile.isVerified && !isFounder && (
+                    <button
+                      type="button"
+                      onClick={() => setVerifyModalOpen(true)}
+                      className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                        myVerificationReq?.status === 'pending'
+                          ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-300/60 dark:border-amber-700/60'
+                          : 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-300/60 dark:border-sky-700/60 hover:bg-sky-100 dark:hover:bg-sky-900/40'
+                      }`}
+                    >
+                      {myVerificationReq?.status === 'pending' ? (
+                        <>
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Pending tick</span>
+                        </>
+                      ) : (
+                        <>
+                          <BadgeCheck className="w-3.5 h-3.5" />
+                          <span>{myVerificationReq?.status === 'rejected' ? 'Reapply' : 'Get verified'}</span>
+                        </>
+                      )}
                     </button>
                   )}
                   <button
@@ -341,19 +466,7 @@ export function ProfileView({
 
               <button
                 type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(
-                      `${window.location.origin}/?u=${viewedProfile.username}`,
-                    );
-                    setCopiedShare(true);
-                    if (copiedShareTimerRef.current) window.clearTimeout(copiedShareTimerRef.current);
-                    copiedShareTimerRef.current = window.setTimeout(() => setCopiedShare(false), 1800);
-                    showToast({ id: 'profile-copy', title: 'Profile link copied', tone: 'success' });
-                  } catch {
-                    // Ignore
-                  }
-                }}
+                onClick={handleShareProfile}
                 aria-label="Share profile"
                 className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -369,8 +482,14 @@ export function ProfileView({
           <div className="mt-3 space-y-2">
             {actionError && <p className="text-xs text-rose-600">{actionError}</p>}
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-                {viewedProfile.displayName}
+              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <span>{viewedProfile.displayName}</span>
+                <VerifiedBadge
+                  userId={viewedProfile.uid}
+                  isVerified={viewedProfile.isVerified}
+                  isFounder={false}
+                  size="lg"
+                />
               </h1>
               {viewedProfile.isPrivate && (
                 <span className="inline-flex items-center gap-1 text-xs text-slate-500">
@@ -450,38 +569,110 @@ export function ProfileView({
           </div>
         </div>
       </section>
+      )}
 
       {/* Profile Tabs */}
       {isOwn && (
-        <div className="flex items-center gap-1 p-1 bg-[#EEF1F7] dark:bg-[#101522] rounded-2xl w-fit border border-slate-900/[0.05] dark:border-white/[0.07]">
+        <div
+          className={`flex items-center gap-1 p-1 rounded-2xl w-fit max-w-full overflow-x-auto no-scrollbar border ${
+            isFounder
+              ? 'bg-[#0B101D] border-amber-400/25 shadow-md'
+              : 'bg-[#EEF1F7] dark:bg-[#101522] border-slate-900/[0.05] dark:border-white/[0.07]'
+          }`}
+        >
           <button
             type="button"
             onClick={() => setActiveTab('posts')}
-            className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeTab === 'posts'
-                ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
+                ? isFounder
+                  ? 'bg-gradient-to-r from-amber-300 to-amber-500 text-slate-950 font-bold shadow-sm'
+                  : 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                : isFounder
+                  ? 'text-slate-300 hover:text-amber-200'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
-            Posts
+            {isFounder ? 'Dispatches' : 'Posts'}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('bookmarks')}
-            className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all cursor-pointer ${
               activeTab === 'bookmarks'
-                ? 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
+                ? isFounder
+                  ? 'bg-gradient-to-r from-amber-300 to-amber-500 text-slate-950 font-bold shadow-sm'
+                  : 'bg-white dark:bg-[#1A2236] text-[#0F172A] dark:text-white shadow-sm'
+                : isFounder
+                  ? 'text-slate-300 hover:text-amber-200'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
             <Bookmark className="w-3.5 h-3.5" />
             <span>Saved ({bookmarkedPostIds.size})</span>
           </button>
+          {isAdminSelf && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('reports')}
+                className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all cursor-pointer ${
+                  activeTab === 'reports'
+                    ? isFounder
+                      ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40 shadow-sm'
+                      : 'bg-white dark:bg-[#1A2236] text-rose-700 dark:text-rose-300 shadow-sm'
+                    : isFounder
+                      ? 'text-slate-300 hover:text-rose-200'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
+                }`}
+              >
+                <Flag className="w-3.5 h-3.5" />
+                <span>Reports</span>
+                {openReportsCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white tabular-nums">
+                    {openReportsCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('verification')}
+                className={`min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all cursor-pointer ${
+                  activeTab === 'verification'
+                    ? isFounder
+                      ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40 shadow-sm'
+                      : 'bg-white dark:bg-[#1A2236] text-sky-700 dark:text-sky-300 shadow-sm'
+                    : isFounder
+                      ? 'text-slate-300 hover:text-sky-200'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
+                }`}
+              >
+                <BadgeCheck className="w-3.5 h-3.5" />
+                <span>Verification</span>
+                {pendingVerificationsCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-600 text-white tabular-nums">
+                    {pendingVerificationsCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
         </div>
       )}
 
-      {/* Profile Feed or Private Gate */}
-      {!canViewPrivatePosts ? (
+      {/* Profile Feed, Admin Panels, or Private Gate */}
+      {isAdminSelf && activeTab === 'reports' ? (
+        <AdminReportsPanel
+          onOpenProfile={onOpenProfile}
+          onOpenCommunity={onOpenCommunity}
+          onOpenCountChange={setOpenReportsCount}
+        />
+      ) : isAdminSelf && activeTab === 'verification' ? (
+        <AdminVerificationPanel
+          onOpenProfile={onOpenProfile}
+          onPendingCountChange={setPendingVerificationsCount}
+        />
+      ) : !canViewPrivatePosts ? (
         <div className="bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
           <Lock className="w-6 h-6 text-slate-400 mx-auto" />
           <h3 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -574,7 +765,15 @@ export function ProfileView({
                     >
                       <Avatar src={u.avatarUrl} name={u.displayName} size="sm" />
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold truncate">{u.displayName}</p>
+                        <p className="text-sm font-semibold truncate flex items-center gap-1">
+                          <span className="truncate">{u.displayName}</span>
+                          <VerifiedBadge
+                            userId={u.uid}
+                            isVerified={u.isVerified}
+                            isFounder={u.isFounder}
+                            size="xs"
+                          />
+                        </p>
                         <p className="text-xs text-slate-500 truncate">@{u.username}</p>
                       </div>
                     </button>
@@ -892,6 +1091,24 @@ export function ProfileView({
             </div>
           </form>
         </div>
+      )}
+
+      {isOwn && currentUser && (
+        <VerificationRequestModal
+          open={verifyModalOpen}
+          existingRequest={myVerificationReq}
+          userId={currentUser.uid}
+          onClose={() => setVerifyModalOpen(false)}
+          onSubmitted={(req) => {
+            setMyVerificationReq(req);
+            setVerifyModalOpen(false);
+            showToast({
+              id: 'ver-submitted',
+              title: 'Verification request submitted for review',
+              tone: 'success',
+            });
+          }}
+        />
       )}
     </div>
   );

@@ -34,6 +34,7 @@ import { ImageLightbox } from './ImageLightbox';
 import { MentionAutocomplete } from './MentionAutocomplete';
 import { MentionText } from './MentionText';
 import { PostCommentsModal } from './PostCommentsModal';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface PostCardProps {
   post: Post;
@@ -369,6 +370,7 @@ export const PostCard = memo(function PostCard({
               >
                 {post.authorDisplayName}
               </button>
+              <VerifiedBadge userId={post.authorId} size="sm" />
               <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
                 @{post.authorUsername}
               </span>

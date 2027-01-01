@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BadgeCheck,
   BookOpen,
   Briefcase,
   Building2,
@@ -28,6 +27,7 @@ import { AdminAccountsPanel } from './AdminAccountsPanel';
 import { Avatar } from './Avatar';
 import { CollapsibleListItem } from './CollapsibleListItem';
 import { PostCard } from './PostCard';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface ExploreViewProps {
   initialQuery?: string;
@@ -309,9 +309,12 @@ export function ExploreView({
             <span className="text-sm font-bold text-[#0F172A] dark:text-slate-100 truncate group-hover:underline">
               {student.displayName}
             </span>
-            {student.collegeVerified && (
-              <BadgeCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" aria-label="Verified campus account" />
-            )}
+            <VerifiedBadge
+              userId={student.uid}
+              isVerified={Boolean(student.isVerified || student.collegeVerified)}
+              isFounder={student.isFounder}
+              size="sm"
+            />
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate w-full">
             @{student.username}

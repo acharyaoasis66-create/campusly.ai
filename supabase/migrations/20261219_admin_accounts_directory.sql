@@ -17,7 +17,7 @@ update public.profiles p
 set is_admin = true
 from auth.users u
 where p.id = u.id
-  and lower(u.email) = 'thesven45@gmail.com'
+  and lower(u.email) = 'gamingboss848@gmail.com'
   and p.is_admin = false;
 
 drop function if exists public.admin_list_accounts(text, integer, integer);
