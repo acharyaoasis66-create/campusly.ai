@@ -1,4 +1,5 @@
 import { EMPTY_REACTIONS } from '../lib/constants';
+import { convertImageToWebp, presetForFolder } from '../lib/imageOptimizer';
 import { extractMentionUsernames, resolveMentionsFromText } from '../lib/mentions';
 import { formatSupabaseError, MEDIA_BUCKET, supabase } from '../lib/supabase';
 import type {
@@ -799,18 +800,29 @@ function mapEventRsvp(row: any): EventRsvp {
 // Media Upload (Supabase Storage)
 // ============================================================================
 export async function uploadMediaFile(uid: string, folder: string, file: File): Promise<string> {
-  if (file.size > 5 * 1024 * 1024) {
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error('Image must be smaller than 20 MB.');
+  }
+  const optimizedFile = file.type.startsWith('image/')
+    ? await convertImageToWebp(file, presetForFolder(folder))
+    : file;
+  if (optimizedFile.size > 5 * 1024 * 1024) {
     throw new Error('Image must be smaller than 5 MB.');
   }
   const safeFolder = folder.replace(/[^a-zA-Z0-9_-]/g, '') || 'uploads';
+  const fallbackExt = optimizedFile.type === 'image/webp' ? 'webp' : 'jpg';
   const safeExt =
-    (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) || 'jpg';
+    optimizedFile.type === 'image/webp'
+      ? 'webp'
+      : (optimizedFile.name.split('.').pop() || fallbackExt)
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .slice(0, 6) || fallbackExt;
   const path = `${uid}/${safeFolder}/${makeId('media')}.${safeExt}`;
 
-  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file, {
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, optimizedFile, {
     cacheControl: '3600',
     upsert: false,
-    contentType: file.type || undefined,
+    contentType: optimizedFile.type || undefined,
   });
   if (error) {
     throw new Error(formatSupabaseError(error, 'Unable to upload image.'));
@@ -829,20 +841,28 @@ export async function uploadStoryMediaFile(
   if (!isVideo && !isImage) {
     throw new Error('Please choose an image (JPG, PNG, WebP) or video (MP4, WebM, MOV) file.');
   }
+  const rawMaxBytes = isVideo ? 25 * 1024 * 1024 : 20 * 1024 * 1024;
+  if (file.size > rawMaxBytes) {
+    throw new Error(isVideo ? 'Story video must be under 25 MB.' : 'Story image must be under 20 MB.');
+  }
+  const optimizedFile = isImage ? await convertImageToWebp(file, 'story') : file;
   const maxBytes = isVideo ? 25 * 1024 * 1024 : 8 * 1024 * 1024;
-  if (file.size > maxBytes) {
+  if (optimizedFile.size > maxBytes) {
     throw new Error(isVideo ? 'Story video must be under 25 MB.' : 'Story image must be under 8 MB.');
   }
-  const fallbackExt = isVideo ? 'mp4' : 'jpg';
+  const fallbackExt = isVideo ? 'mp4' : optimizedFile.type === 'image/webp' ? 'webp' : 'jpg';
   const safeExt =
-    (file.name.split('.').pop() || fallbackExt).replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) ||
-    fallbackExt;
+    !isVideo && optimizedFile.type === 'image/webp'
+      ? 'webp'
+      : (optimizedFile.name.split('.').pop() || fallbackExt)
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .slice(0, 6) || fallbackExt;
   const path = `${uid}/stories/${makeId('story')}.${safeExt}`;
 
-  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file, {
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, optimizedFile, {
     cacheControl: '3600',
     upsert: false,
-    contentType: file.type || undefined,
+    contentType: optimizedFile.type || undefined,
   });
   if (error) {
     throw new Error(formatSupabaseError(error, 'Unable to upload story media.'));
@@ -856,21 +876,32 @@ export async function uploadAttachmentFile(
   uid: string,
   file: File,
 ): Promise<{ url: string; name: string; size: number; type: string }> {
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error('File attachment must be smaller than 10 MB.');
+  const isImage = file.type.startsWith('image/');
+  if (file.size > (isImage ? 20 : 10) * 1024 * 1024) {
+    throw new Error(isImage ? 'Image attachment must be smaller than 20 MB.' : 'File attachment must be smaller than 10 MB.');
   }
   const blockedExts = new Set(['exe', 'bat', 'cmd', 'sh', 'msi', 'js', 'html', 'htm', 'svg']);
-  const rawExt = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (blockedExts.has(rawExt)) {
+  const origRawExt = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (blockedExts.has(origRawExt)) {
     throw new Error('This file type cannot be sent for security reasons.');
   }
-  const safeExt = rawExt.slice(0, 8) || 'bin';
+  const optimizedFile = isImage ? await convertImageToWebp(file, 'message') : file;
+  if (optimizedFile.size > 10 * 1024 * 1024) {
+    throw new Error('File attachment must be smaller than 10 MB.');
+  }
+  const safeExt =
+    isImage && optimizedFile.type === 'image/webp'
+      ? 'webp'
+      : (optimizedFile.name.split('.').pop() || 'bin')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '')
+          .slice(0, 8) || 'bin';
   const path = `${uid}/attachments/${makeId('file')}.${safeExt}`;
 
-  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file, {
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, optimizedFile, {
     cacheControl: '3600',
     upsert: false,
-    contentType: file.type || 'application/octet-stream',
+    contentType: optimizedFile.type || 'application/octet-stream',
   });
   if (error) {
     throw new Error(formatSupabaseError(error, 'Unable to upload attachment.'));
@@ -879,9 +910,9 @@ export async function uploadAttachmentFile(
   const { data } = supabase.storage.from(MEDIA_BUCKET).getPublicUrl(path);
   return {
     url: data.publicUrl,
-    name: file.name.slice(0, 120),
-    size: file.size,
-    type: file.type || 'application/octet-stream',
+    name: optimizedFile.name.slice(0, 120),
+    size: optimizedFile.size,
+    type: optimizedFile.type || 'application/octet-stream',
   };
 }
 
@@ -3347,12 +3378,14 @@ export async function createStory(input: {
   mediaType: StoryMediaType;
   caption?: string;
   privacy?: EphemeralPrivacy;
+  mentions?: MentionRef[];
 }): Promise<StoryItem> {
   const id = makeId('story');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
   const privacy: EphemeralPrivacy =
     input.privacy || (input.author.isPrivate ? 'followers' : 'everyone');
+  const trimmedCaption = (input.caption || '').trim().slice(0, 220);
 
   const { data, error } = await supabase
     .from('stories')
@@ -3364,7 +3397,7 @@ export async function createStory(input: {
       author_avatar_url: input.author.avatarUrl || '',
       media_url: input.mediaUrl.slice(0, 1024),
       media_type: input.mediaType,
-      caption: (input.caption || '').trim().slice(0, 220),
+      caption: trimmedCaption,
       privacy,
       views_count: 0,
       expires_at: expiresAt,
@@ -3372,6 +3405,42 @@ export async function createStory(input: {
     .select('*')
     .single();
   if (error) throw new Error(formatSupabaseError(error, 'Unable to publish story.'));
+
+  // Notify any @mentioned classmates in the story caption (non-blocking)
+  if (trimmedCaption.includes('@')) {
+    void (async () => {
+      try {
+        const resolvedMentions = await resolveMentionsFromText(
+          trimmedCaption,
+          input.mentions || [],
+          input.author.uid,
+        );
+        if (resolvedMentions.length > 0) {
+          const uniqueRecipientIds = new Set(
+            resolvedMentions
+              .map((m) => m.userId)
+              .filter((uid) => uid && uid !== input.author.uid && uid !== 'followers'),
+          );
+          await Promise.all(
+            Array.from(uniqueRecipientIds).map((recipientId) =>
+              createNotification({
+                recipientId,
+                actor: input.author,
+                type: 'mention',
+                title: `${input.author.displayName} mentioned you in a story`,
+                body: trimmedCaption.slice(0, 90),
+                targetType: 'story',
+                targetId: id,
+              }).catch(() => {}),
+            ),
+          );
+        }
+      } catch {
+        // Non-fatal if mention lookup/notification fails
+      }
+    })();
+  }
+
   return mapStory(data);
 }
 

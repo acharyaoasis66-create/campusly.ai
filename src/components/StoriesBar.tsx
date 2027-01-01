@@ -19,8 +19,11 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useMentionInput } from '../hooks/useMentionInput';
 import { useBackButtonClose } from '../lib/backNavigation';
 import { formatRelativeTime, isSafeUrl } from '../lib/constants';
+import { MentionAutocomplete } from './MentionAutocomplete';
+import { MentionText } from './MentionText';
 import {
   createStory,
   deleteStory,
@@ -299,6 +302,10 @@ function StoryComposerModal({
   const [error, setError] = useState<string | null>(null);
   const previewUrlRef = useRef('');
   previewUrlRef.current = previewUrl;
+  const captionMention = useMentionInput({
+    value: caption,
+    onChange: setCaption,
+  });
 
   useBackButtonClose(true, onClose);
 
@@ -331,8 +338,8 @@ function StoryComposerModal({
       return;
     }
     const isVid = picked.type.startsWith('video/');
-    if (picked.size > (isVid ? 25 : 8) * 1024 * 1024) {
-      setError(isVid ? 'Videos must be under 25 MB.' : 'Images must be under 8 MB.');
+    if (picked.size > (isVid ? 25 : 20) * 1024 * 1024) {
+      setError(isVid ? 'Videos must be under 25 MB.' : 'Images must be under 20 MB.');
       return;
     }
     if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
@@ -354,7 +361,9 @@ function StoryComposerModal({
         mediaType: uploaded.mediaType,
         caption,
         privacy,
+        mentions: captionMention.mentions,
       });
+      captionMention.resetMentions();
       onCreated(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to publish story.');
@@ -447,14 +456,28 @@ function StoryComposerModal({
           </label>
         )}
 
-        {/* Caption */}
-        <div>
+        {/* Caption with @mention autocomplete & link support */}
+        <div className="relative">
+          <MentionAutocomplete
+            range={captionMention.range}
+            currentUid={profile?.uid}
+            placement="top"
+            selectedIndex={captionMention.selectedIndex}
+            onSelectIndexChange={captionMention.setSelectedIndex}
+            onCandidatesChange={captionMention.setCandidates}
+            onSelect={captionMention.pickCandidate}
+          />
           <input
+            ref={captionMention.inputRef as React.RefObject<HTMLInputElement | null>}
             type="text"
             maxLength={220}
             value={caption}
-            onChange={(e) => setCaption(e.target.value)}
-            placeholder="Add a short caption... (optional)"
+            onChange={captionMention.handleChange}
+            onClick={captionMention.handleSelectOrClick}
+            onKeyUp={captionMention.handleSelectOrClick}
+            onKeyDown={captionMention.handleKeyDown}
+            onBlur={captionMention.closeMenu}
+            placeholder="Caption, @mention someone, or paste a link..."
             className="w-full min-h-[44px] px-3.5 py-2 text-[16px] sm:text-sm rounded-xl border border-slate-900/12 dark:border-white/12 bg-[#F7F6F2] dark:bg-[#0D111A] text-[#121417] dark:text-white focus:outline-none focus:border-[#2553FF]"
           />
         </div>
@@ -976,8 +999,13 @@ function StoryViewerModal({
           style={{ paddingBottom: 'max(0.9rem, env(safe-area-inset-bottom, 0px))' }}
         >
           {story.caption && (
-            <p className="text-sm leading-snug text-white/95 drop-shadow-sm text-center px-2">
-              {story.caption}
+            <p className="text-sm leading-snug text-white/95 drop-shadow-sm text-center px-2 pointer-events-auto">
+              <MentionText
+                text={story.caption}
+                onOpenProfile={onOpenProfile}
+                variant="onDark"
+                linkifyUrls
+              />
             </p>
           )}
 

@@ -59,6 +59,7 @@ import {
   type FlipGameCategory,
 } from './flip/flipGameCatalog';
 import { FlipGameRouter } from './flip/FlipGameRouter';
+import { MentionText } from './MentionText';
 import { PostCommentsModal } from './PostCommentsModal';
 
 interface FlipViewProps {
@@ -1012,7 +1013,13 @@ export function FlipView({
                                 : 'text-xl sm:text-2xl line-clamp-8'
                           }`}
                         >
-                          {card.post.content}
+                          <MentionText
+                            text={card.post.content}
+                            mentions={card.post.mentions}
+                            onOpenProfile={onOpenProfile}
+                            variant="onDark"
+                            linkifyUrls
+                          />
                         </p>
 
                         {card.post.pollOptions && card.post.pollOptions.length > 0 && (

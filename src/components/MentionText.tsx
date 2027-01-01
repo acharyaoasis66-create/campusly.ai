@@ -7,27 +7,27 @@ interface MentionTextProps {
   text: string;
   mentions?: MentionRef[];
   onOpenProfile?: (uid: string) => void;
-  /** Also turn http(s) URLs into safe external links (e.g. inside messages) */
+  /** Also turn http(s) and www. URLs into safe external links */
   linkifyUrls?: boolean;
-  /** Visual variant: 'default' for light/dark surfaces, 'inverted' for outgoing blue chat bubbles */
-  variant?: 'default' | 'inverted';
+  /** Visual variant: 'default' for light/dark surfaces, 'inverted' for blue bubbles, 'onDark' for dark media overlays (stories/Flip) */
+  variant?: 'default' | 'inverted' | 'onDark';
   className?: string;
 }
 
 type Segment =
   | { kind: 'text'; value: string }
-  | { kind: 'url'; value: string }
+  | { kind: 'url'; value: string; label: string }
   | { kind: 'mention'; raw: string; username: string; mentionRef?: MentionRef };
 
-// Combined matcher for URLs and @mentions (pure JS parsing, zero innerHTML)
+// Combined matcher for URLs (http/https/www.) and @mentions (pure JS parsing, zero innerHTML)
 const COMBINED_RE =
-  /(https?:\/\/[^\s<>()]+)|((?:^|[\s([{"'])@[a-zA-Z0-9_.]{2,30})/g;
+  /((?:https?:\/\/|www\.)[^\s<>()]+)|((?:^|[\s([{"'])@[a-zA-Z0-9_.]{2,30})/g;
 
 export function MentionText({
   text,
   mentions,
   onOpenProfile,
-  linkifyUrls = false,
+  linkifyUrls = true,
   variant = 'default',
   className,
 }: MentionTextProps) {
@@ -58,16 +58,17 @@ export function MentionText({
 
       if (match[1] && linkifyUrls) {
         // Strip trailing punctuation from URLs
-        let url = match[1];
+        let rawUrl = match[1];
         let trailing = '';
-        while (url.length > 0 && /[.,!?;:]$/.test(url)) {
-          trailing = url[url.length - 1] + trailing;
-          url = url.slice(0, -1);
+        while (rawUrl.length > 0 && /[.,!?;:)\]}]$/.test(rawUrl)) {
+          trailing = rawUrl[rawUrl.length - 1] + trailing;
+          rawUrl = rawUrl.slice(0, -1);
         }
-        if (isSafeUrl(url)) {
-          out.push({ kind: 'url', value: url });
+        const href = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+        if (isSafeUrl(href)) {
+          out.push({ kind: 'url', value: href, label: rawUrl });
         } else {
-          out.push({ kind: 'text', value: url });
+          out.push({ kind: 'text', value: rawUrl });
         }
         if (trailing) {
           out.push({ kind: 'text', value: trailing });
@@ -118,17 +119,23 @@ export function MentionText({
   const mentionClass =
     variant === 'inverted'
       ? 'font-semibold text-white underline decoration-white/60 hover:decoration-white underline-offset-2 cursor-pointer'
-      : 'font-semibold text-[#2553FF] dark:text-[#7A9CFF] hover:text-[#1B42D8] dark:hover:text-[#9BB5FF] hover:underline underline-offset-2 cursor-pointer';
+      : variant === 'onDark'
+        ? 'font-bold text-amber-300 hover:text-amber-200 underline decoration-amber-300/60 underline-offset-2 cursor-pointer'
+        : 'font-semibold text-[#2553FF] dark:text-[#7A9CFF] hover:text-[#1B42D8] dark:hover:text-[#9BB5FF] hover:underline underline-offset-2 cursor-pointer';
 
   const unknownMentionClass =
     variant === 'inverted'
       ? 'font-medium text-white/90'
-      : 'font-medium text-slate-600 dark:text-slate-300';
+      : variant === 'onDark'
+        ? 'font-semibold text-amber-200/95 hover:text-amber-100 underline decoration-amber-200/50 underline-offset-2 cursor-pointer'
+        : 'font-medium text-slate-600 dark:text-slate-300';
 
   const urlClass =
     variant === 'inverted'
       ? 'underline decoration-white/65 hover:decoration-white break-all'
-      : 'text-[#2553FF] dark:text-[#7A9CFF] underline underline-offset-2 break-all';
+      : variant === 'onDark'
+        ? 'text-sky-300 hover:text-sky-200 underline decoration-sky-300/75 underline-offset-2 break-all'
+        : 'text-[#2553FF] dark:text-[#7A9CFF] hover:text-[#1B42D8] dark:hover:text-[#9BB5FF] underline underline-offset-2 break-all';
 
   const handleMentionClick = async (
     e: React.MouseEvent,
@@ -166,7 +173,7 @@ export function MentionText({
               onClick={(e) => e.stopPropagation()}
               className={urlClass}
             >
-              {seg.value}
+              {seg.label}
             </a>
           );
         }
