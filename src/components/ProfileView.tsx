@@ -249,6 +249,18 @@ export function ProfileView({
   const isAdminSelf = isOwn && Boolean(currentUser?.isAdmin);
   const canViewPrivatePosts = isOwn || !viewedProfile.isPrivate || isFollowing;
 
+  // Lightweight body class toggle (avoids costly CSS :has() invalidations during scroll/hover)
+  useEffect(() => {
+    if (!isFounder) {
+      document.body.classList.remove('is-founder-profile');
+      return;
+    }
+    document.body.classList.add('is-founder-profile');
+    return () => {
+      document.body.classList.remove('is-founder-profile');
+    };
+  }, [isFounder]);
+
   const handleFollowToggle = async () => {
     if (!currentUser) return;
     const currentlyActive = isFollowing || isPending;
@@ -731,7 +743,7 @@ export function ProfileView({
       {listModal && (
         <div
           onClick={() => setListModal(null)}
-          className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 h-[100dvh] bg-black/65 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -857,7 +869,7 @@ export function ProfileView({
           onClick={() => {
             if (canCloseEdit) setEditOpen(false);
           }}
-          className="fixed inset-0 z-50 h-[100dvh] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 h-[100dvh] bg-black/65 sm:backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
             onSubmit={handleSaveProfile}

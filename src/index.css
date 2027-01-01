@@ -1113,75 +1113,81 @@ canvas {
 }
 
 /* ==========================================================================
-   Founder Edition Full-Page Golden & Obsidian Theme
-   Activated exclusively while viewing the Founder's profile via :has().
+   Founder Edition Full-Page Golden & Obsidian Theme (60fps-optimized)
+   Driven by body.is-founder-profile toggled via React effect (zero :has() lag)
+   and crisp flat obsidian-gold surfaces so mobile & desktop scroll smoothly.
    ========================================================================== */
 
-body:has(.founder-profile-shell) {
-  background-color: #090704 !important;
-  background-image:
-    radial-gradient(ellipse 90% 60% at 50% -10%, rgba(245, 158, 11, 0.3), transparent 62%),
-    radial-gradient(ellipse 65% 50% at 88% 45%, rgba(217, 119, 6, 0.16), transparent 65%),
-    radial-gradient(ellipse 60% 45% at 10% 85%, rgba(251, 191, 36, 0.14), transparent 65%),
-    linear-gradient(180deg, #100B04 0%, #090704 55%, #0D0903 100%) !important;
+body.is-founder-profile {
+  background-color: #0B0804 !important;
+  background-image: linear-gradient(180deg, #130D05 0%, #0B0804 55%, #0F0A04 100%) !important;
   color: #FEF3C7 !important;
 }
 
-body:has(.founder-profile-shell) .campus-glass {
-  background: linear-gradient(160deg, rgba(28, 20, 8, 0.92), rgba(14, 10, 4, 0.92)) !important;
-  border-color: rgba(251, 191, 36, 0.38) !important;
-  color: #FEF3C7 !important;
-  box-shadow: 0 14px 36px -16px rgba(245, 158, 11, 0.25) !important;
+@media (min-width: 768px) {
+  body.is-founder-profile {
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(245, 158, 11, 0.24), transparent 62%),
+      linear-gradient(180deg, #130D05 0%, #0B0804 55%, #0F0A04 100%) !important;
+  }
 }
 
-body:has(.founder-profile-shell) aside,
-body:has(.founder-profile-shell) header,
-body:has(.founder-profile-shell) nav {
+body.is-founder-profile .campus-glass {
+  background-color: #161006 !important;
+  border-color: rgba(251, 191, 36, 0.36) !important;
+  color: #FEF3C7 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body.is-founder-profile aside,
+body.is-founder-profile header,
+body.is-founder-profile nav {
   color: #FDE68A;
 }
 
-body:has(.founder-profile-shell) aside button:hover,
-body:has(.founder-profile-shell) header button:hover {
+body.is-founder-profile aside button:hover,
+body.is-founder-profile header button:hover {
   background-color: rgba(251, 191, 36, 0.14) !important;
 }
 
-body:has(.founder-profile-shell) aside [class*="text-[#0F172A]"],
-body:has(.founder-profile-shell) aside [class*="text-slate-900"],
-body:has(.founder-profile-shell) header [class*="text-[#0F172A]"],
-body:has(.founder-profile-shell) header [class*="text-slate-900"] {
+body.is-founder-profile aside [class*="text-[#0F172A]"],
+body.is-founder-profile aside [class*="text-slate-900"],
+body.is-founder-profile header [class*="text-[#0F172A]"],
+body.is-founder-profile header [class*="text-slate-900"] {
   color: #FEF3C7 !important;
 }
 
-body:has(.founder-profile-shell) aside [class*="text-slate-600"],
-body:has(.founder-profile-shell) aside [class*="text-slate-500"],
-body:has(.founder-profile-shell) header [class*="text-slate-600"],
-body:has(.founder-profile-shell) header [class*="text-slate-500"] {
-  color: rgba(253, 230, 138, 0.72) !important;
+body.is-founder-profile aside [class*="text-slate-600"],
+body.is-founder-profile aside [class*="text-slate-500"],
+body.is-founder-profile header [class*="text-slate-600"],
+body.is-founder-profile header [class*="text-slate-500"] {
+  color: #D4B46A !important;
 }
 
-body:has(.founder-profile-shell) aside input {
-  background: rgba(20, 14, 5, 0.92) !important;
-  border-color: rgba(251, 191, 36, 0.42) !important;
+body.is-founder-profile aside input {
+  background-color: #100B04 !important;
+  border-color: rgba(251, 191, 36, 0.4) !important;
   color: #FEF9E7 !important;
 }
 
-body:has(.founder-profile-shell) aside input::placeholder {
-  color: rgba(253, 230, 138, 0.52) !important;
+body.is-founder-profile aside input::placeholder {
+  color: #A88D4C !important;
 }
 
 .founder-profile-shell {
   color: #FEF3C7;
 }
 
-/* Every post card, report card, and verification card radiates warm gold & obsidian */
+/* Golden obsidian post cards & admin panels — flat crisp GPU-friendly layers */
 .founder-profile-shell .campus-card {
   position: relative;
-  background: linear-gradient(155deg, #1E1608 0%, #110C05 58%, #1A1206 100%) !important;
-  border: 1px solid rgba(251, 191, 36, 0.52) !important;
-  box-shadow:
-    0 18px 44px -20px rgba(245, 158, 11, 0.34),
-    0 8px 24px -12px rgba(0, 0, 0, 0.85),
-    0 0 0 1px rgba(254, 243, 199, 0.08) inset !important;
+  background-color: #171107 !important;
+  background-image: none !important;
+  border: 1px solid rgba(251, 191, 36, 0.48) !important;
+  box-shadow: 0 4px 16px -8px rgba(0, 0, 0, 0.7) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: #FEF9E7 !important;
 }
 
@@ -1193,20 +1199,19 @@ body:has(.founder-profile-shell) aside input::placeholder {
   right: 20px;
   height: 2px;
   border-radius: 9999px;
-  background: linear-gradient(90deg, transparent 0%, #FDE68A 25%, #F59E0B 50%, #FDE68A 75%, transparent 100%);
-  opacity: 0.9;
+  background: linear-gradient(90deg, transparent 0%, #FDE68A 30%, #F59E0B 50%, #FDE68A 70%, transparent 100%);
   pointer-events: none;
 }
 
-.founder-profile-shell .campus-card:hover {
-  border-color: rgba(252, 211, 77, 0.78) !important;
-  box-shadow:
-    0 20px 50px -18px rgba(245, 158, 11, 0.44),
-    0 8px 24px -12px rgba(0, 0, 0, 0.85),
-    0 0 0 1px rgba(252, 211, 77, 0.2) inset !important;
+@media (hover: hover) and (pointer: fine) {
+  .founder-profile-shell .campus-card {
+    transition: border-color 140ms ease;
+  }
+  .founder-profile-shell .campus-card:hover {
+    border-color: rgba(252, 211, 77, 0.78) !important;
+  }
 }
 
-/* Warm golden typography hierarchy inside posts & panels */
 .founder-profile-shell .campus-card [class*="text-slate-900"],
 .founder-profile-shell .campus-card [class*="text-[#0F172A]"],
 .founder-profile-shell .campus-card [class*="text-slate-800"] {
@@ -1220,7 +1225,7 @@ body:has(.founder-profile-shell) aside input::placeholder {
 
 .founder-profile-shell .campus-card [class*="text-slate-500"],
 .founder-profile-shell .campus-card [class*="text-slate-400"] {
-  color: rgba(252, 211, 77, 0.72) !important;
+  color: #C9AB63 !important;
 }
 
 .founder-profile-shell .campus-card [class*="text-indigo-"],
@@ -1228,13 +1233,12 @@ body:has(.founder-profile-shell) aside input::placeholder {
   color: #FBBF24 !important;
 }
 
-/* Golden borders, dividers, reaction bars, poll fills, and inner preview boxes */
 .founder-profile-shell .campus-card [class*="border-slate-200"],
 .founder-profile-shell .campus-card [class*="border-slate-900"],
 .founder-profile-shell .campus-card [class*="border-slate-700"],
 .founder-profile-shell .campus-card [class*="border-slate-800"],
 .founder-profile-shell .campus-card [class*="border-white"] {
-  border-color: rgba(251, 191, 36, 0.3) !important;
+  border-color: rgba(251, 191, 36, 0.28) !important;
 }
 
 .founder-profile-shell .campus-card [class*="bg-slate-50"],
@@ -1242,82 +1246,90 @@ body:has(.founder-profile-shell) aside input::placeholder {
 .founder-profile-shell .campus-card [class*="bg-[#EEF1F7]"],
 .founder-profile-shell .campus-card [class*="bg-[#0D1320]"],
 .founder-profile-shell .campus-card [class*="bg-white"] {
-  background: linear-gradient(155deg, rgba(45, 32, 10, 0.72), rgba(20, 14, 5, 0.88)) !important;
+  background-color: #21180A !important;
   color: #FEF3C7 !important;
 }
 
 .founder-profile-shell .campus-card [class*="bg-indigo-"],
 .founder-profile-shell .campus-card [class*="bg-blue-"] {
-  background-color: rgba(245, 158, 11, 0.22) !important;
-  border-color: rgba(251, 191, 36, 0.45) !important;
+  background-color: rgba(245, 158, 11, 0.2) !important;
+  border-color: rgba(251, 191, 36, 0.42) !important;
 }
 
 .founder-profile-shell .campus-card svg[class*="text-slate-"] {
-  color: rgba(252, 211, 77, 0.8) !important;
+  color: #D4B46A !important;
 }
 
-/* Post avatars & images framed softly in gold */
 .founder-profile-shell .campus-card img {
-  border-color: rgba(251, 191, 36, 0.38) !important;
+  border-color: rgba(251, 191, 36, 0.35) !important;
 }
 
-/* Inputs, textareas, and selects inside founder profile cards */
 .founder-profile-shell .campus-card input:not([type="checkbox"]):not([type="file"]),
 .founder-profile-shell .campus-card textarea,
 .founder-profile-shell .campus-card select {
   background-color: #0D0903 !important;
-  border-color: rgba(251, 191, 36, 0.42) !important;
+  border-color: rgba(251, 191, 36, 0.4) !important;
   color: #FFFBEB !important;
 }
 
 .founder-profile-shell .campus-card input::placeholder,
 .founder-profile-shell .campus-card textarea::placeholder {
-  color: rgba(253, 230, 138, 0.5) !important;
+  color: #9E8547 !important;
 }
 
 .founder-profile-shell .campus-card [class*="hover:bg-slate-50"]:hover,
 .founder-profile-shell .campus-card [class*="hover:bg-slate-100"]:hover,
 .founder-profile-shell .campus-card [class*="hover:bg-slate-800"]:hover,
 .founder-profile-shell .campus-card [class*="hover:bg-slate-900"]:hover {
-  background-color: rgba(251, 191, 36, 0.18) !important;
+  background-color: #2E210D !important;
 }
 
 .founder-profile-shell .campus-card button[class*="bg-slate-900"],
 .founder-profile-shell .campus-card .campus-btn-primary {
-  background: linear-gradient(90deg, #FDE68A, #F59E0B) !important;
+  background-color: #F59E0B !important;
+  background-image: linear-gradient(90deg, #FDE68A, #F59E0B) !important;
   color: #0F0A02 !important;
   border-color: transparent !important;
 }
 
 .founder-profile-shell .founder-empty-state {
-  background: linear-gradient(155deg, #1E1608 0%, #100B04 100%) !important;
-  border: 1px solid rgba(251, 191, 36, 0.45) !important;
+  background-color: #171107 !important;
+  border: 1px solid rgba(251, 191, 36, 0.42) !important;
   color: #FDE68A !important;
-  box-shadow: 0 14px 36px -18px rgba(245, 158, 11, 0.25) !important;
 }
 
 .founder-profile-shell .founder-modal-surface {
-  background: linear-gradient(160deg, #1F1708 0%, #0D0903 100%) !important;
-  border-color: rgba(251, 191, 36, 0.52) !important;
+  background-color: #181107 !important;
+  border-color: rgba(251, 191, 36, 0.48) !important;
   color: #FEF3C7 !important;
-  box-shadow: 0 24px 64px -20px rgba(0, 0, 0, 0.92), 0 0 32px -12px rgba(245, 158, 11, 0.35) !important;
 }
 
 .founder-profile-shell .founder-modal-surface input:not([type="checkbox"]):not([type="file"]),
 .founder-profile-shell .founder-modal-surface textarea,
 .founder-profile-shell .founder-modal-surface select {
-  background-color: #0A0702 !important;
-  border-color: rgba(251, 191, 36, 0.42) !important;
+  background-color: #0C0803 !important;
+  border-color: rgba(251, 191, 36, 0.4) !important;
   color: #FFFBEB !important;
 }
 
-/* Override mobile/desktop shell top/bottom bars softly with warm gold obsidian on Founder profile */
-body:has(.founder-profile-shell) .founder-nav-tint,
-body:has(.founder-profile-shell) [class*="bg-white/9"],
-body:has(.founder-profile-shell) [class*="bg-[#F6F8FC]"] {
-  background-color: rgba(14, 10, 4, 0.94) !important;
-  border-color: rgba(251, 191, 36, 0.34) !important;
+body.is-founder-profile .founder-nav-tint,
+body.is-founder-profile [class*="bg-white/9"],
+body.is-founder-profile [class*="bg-[#F6F8FC]"] {
+  background-color: #120D05 !important;
+  border-color: rgba(251, 191, 36, 0.3) !important;
   color: #FEF3C7 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .founder-profile-shell .campus-card {
+    box-shadow: none !important;
+  }
+  .founder-profile-shell .campus-card::before {
+    left: 14px;
+    right: 14px;
+  }
 }
 
 

@@ -75,8 +75,8 @@ export function FounderProfileHero({
   const hasCover = isSafeUrl(profile.coverUrl);
 
   return (
-    <section className="relative rounded-[30px] overflow-hidden bg-[#120D05] text-amber-50 border border-amber-400/60 shadow-[0_26px_76px_-22px_rgba(245,158,11,0.48),0_12px_36px_-18px_rgba(0,0,0,0.88)]">
-      {/* Ambient architectural background layers */}
+    <section className="relative rounded-[24px] sm:rounded-[30px] overflow-hidden bg-[#120D05] text-amber-50 border border-amber-400/55 shadow-lg sm:shadow-[0_20px_50px_-22px_rgba(245,158,11,0.38)]">
+      {/* Ambient architectural background layers (lightweight on mobile) */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         {hasCover && (
           <img
@@ -84,17 +84,18 @@ export function FounderProfileHero({
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover opacity-25 scale-105"
+            className="w-full h-full object-cover opacity-20"
           />
         )}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(251,191,36,0.38),transparent_52%),radial-gradient(ellipse_at_bottom_left,rgba(217,119,6,0.24),transparent_52%),linear-gradient(155deg,#181106_0%,#120D05_48%,#241806_100%)]" />
-        <div className="absolute inset-0 opacity-[0.14] bg-[linear-gradient(to_right,rgba(251,191,36,0.5)_1px,transparent_1px),linear-gradient(to_bottom,rgba(251,191,36,0.5)_1px,transparent_1px)] bg-[size:36px_36px]" />
-        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-amber-400/22 blur-3xl" />
-        <div className="absolute top-0 inset-x-0 h-[2.5px] bg-gradient-to-r from-transparent via-amber-200 to-transparent opacity-95" />
+        <div className="absolute inset-0 bg-[linear-gradient(155deg,#181106_0%,#120D05_52%,#221706_100%)]" />
+        <div className="hidden sm:block absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(251,191,36,0.32),transparent_52%),radial-gradient(ellipse_at_bottom_left,rgba(217,119,6,0.18),transparent_52%)]" />
+        <div className="hidden sm:block absolute inset-0 opacity-[0.12] bg-[linear-gradient(to_right,rgba(251,191,36,0.45)_1px,transparent_1px),linear-gradient(to_bottom,rgba(251,191,36,0.45)_1px,transparent_1px)] bg-[size:36px_36px]" />
+        <div className="hidden md:block absolute -top-24 -right-24 w-72 h-72 rounded-full bg-amber-400/20 blur-3xl" />
+        <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-amber-200 to-transparent opacity-95" />
       </div>
 
       {/* Content */}
-      <div className="relative z-10 p-5 sm:p-8 space-y-6">
+      <div className="relative z-10 p-4 sm:p-7 md:p-8 space-y-5 sm:space-y-6">
         {/* Top Editorial Signature Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-amber-400/20">
           <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-mono font-semibold tracking-[0.2em] uppercase text-amber-300/95">
@@ -108,31 +109,31 @@ export function FounderProfileHero({
         </div>
 
         {/* Main Centerpiece Hero */}
-        <div className="flex flex-col md:flex-row md:items-center gap-6 md:gap-8">
+        <div className="flex flex-col md:flex-row md:items-center gap-5 sm:gap-6 md:gap-8">
           {/* Beveled Gold Framed Portrait */}
-          <div className="relative shrink-0 self-start md:self-center">
-            <div className="absolute -inset-2.5 rounded-[30px] border border-amber-400/35 bg-gradient-to-br from-amber-400/20 via-transparent to-orange-500/15 pointer-events-none" />
-            <div className="absolute -top-1 -left-1 w-3.5 h-3.5 border-t-2 border-l-2 border-amber-300 rounded-tl-md pointer-events-none" />
-            <div className="absolute -top-1 -right-1 w-3.5 h-3.5 border-t-2 border-r-2 border-amber-300 rounded-tr-md pointer-events-none" />
-            <div className="absolute -bottom-1 -left-1 w-3.5 h-3.5 border-b-2 border-l-2 border-amber-300 rounded-bl-md pointer-events-none" />
-            <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 border-b-2 border-r-2 border-amber-300 rounded-br-md pointer-events-none" />
+          <div className="relative shrink-0 self-start md:self-center ml-1 mt-1 md:ml-0 md:mt-0">
+            <div className="absolute -inset-2 rounded-[26px] border border-amber-400/40 pointer-events-none" />
+            <div className="absolute -top-1 -left-1 w-3 h-3 border-t-2 border-l-2 border-amber-300 rounded-tl-md pointer-events-none" />
+            <div className="absolute -top-1 -right-1 w-3 h-3 border-t-2 border-r-2 border-amber-300 rounded-tr-md pointer-events-none" />
+            <div className="absolute -bottom-1 -left-1 w-3 h-3 border-b-2 border-l-2 border-amber-300 rounded-bl-md pointer-events-none" />
+            <div className="absolute -bottom-1 -right-1 w-3 h-3 border-b-2 border-r-2 border-amber-300 rounded-br-md pointer-events-none" />
 
             <Avatar
               src={profile.avatarUrl}
               name={profile.displayName}
               size="xl"
-              className="w-24 h-24 sm:w-28 sm:h-28 text-2xl sm:text-3xl rounded-[24px] ring-2 ring-amber-300/80 shadow-[0_0_40px_rgba(245,158,11,0.35)]"
+              className="w-20 h-20 sm:w-28 sm:h-28 text-xl sm:text-3xl rounded-[22px] ring-2 ring-amber-300/85"
             />
             <span
               title="Verified Campusly Founder"
-              className="absolute -bottom-2.5 -right-2.5 w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 text-slate-950 flex items-center justify-center ring-2 ring-[#070A12] shadow-[0_6px_20px_rgba(245,158,11,0.55)]"
+              className="absolute -bottom-2 -right-2 w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 text-slate-950 flex items-center justify-center ring-2 ring-[#120D05]"
             >
-              <Crown className="w-4 h-4" strokeWidth={2.6} />
+              <Crown className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2.6} />
             </span>
           </div>
 
           {/* Editorial Name, Handle & Actions */}
-          <div className="flex-1 min-w-0 space-y-3.5">
+          <div className="flex-1 min-w-0 space-y-3">
             {actionError && (
               <p className="text-xs font-medium text-rose-300 bg-rose-500/15 border border-rose-500/30 rounded-xl px-3 py-2">
                 {actionError}
@@ -140,8 +141,8 @@ export function FounderProfileHero({
             )}
 
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-none bg-gradient-to-r from-[#FFFBEB] via-[#FDE68A] to-[#F59E0B] bg-clip-text text-transparent">
+              <div className="flex items-center gap-2 flex-wrap min-w-0">
+                <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-tight break-words bg-gradient-to-r from-[#FFFBEB] via-[#FDE68A] to-[#F59E0B] bg-clip-text text-transparent">
                   {profile.displayName}
                 </h1>
                 <VerifiedBadge
@@ -149,7 +150,7 @@ export function FounderProfileHero({
                   isVerified={true}
                   isFounder={true}
                   size="lg"
-                  className="scale-110 sm:scale-125"
+                  className="sm:scale-115"
                 />
                 {profile.isPrivate && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-amber-200/70">
@@ -280,16 +281,16 @@ export function FounderProfileHero({
         </div>
 
         {/* Architectural Metric Deck */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 pt-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 pt-1">
           <button
             type="button"
             onClick={() => onOpenList('followers')}
-            className="text-left rounded-2xl p-3.5 sm:p-4 bg-white/[0.045] hover:bg-white/[0.08] border border-amber-400/20 hover:border-amber-400/45 transition-all cursor-pointer"
+            className="text-left rounded-2xl p-3 sm:p-4 bg-[#1D1508] hover:bg-[#271C0B] active:scale-[0.99] border border-amber-400/28 transition-colors cursor-pointer"
           >
-            <p className="font-display text-2xl sm:text-3xl font-black tabular-nums text-white leading-none">
+            <p className="font-display text-xl sm:text-3xl font-black tabular-nums text-amber-50 leading-none">
               {followersCount}
             </p>
-            <p className="mt-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-200/75">
+            <p className="mt-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-200/80">
               Followers
             </p>
           </button>
@@ -297,33 +298,33 @@ export function FounderProfileHero({
           <button
             type="button"
             onClick={() => onOpenList('following')}
-            className="text-left rounded-2xl p-3.5 sm:p-4 bg-white/[0.045] hover:bg-white/[0.08] border border-amber-400/20 hover:border-amber-400/45 transition-all cursor-pointer"
+            className="text-left rounded-2xl p-3 sm:p-4 bg-[#1D1508] hover:bg-[#271C0B] active:scale-[0.99] border border-amber-400/28 transition-colors cursor-pointer"
           >
-            <p className="font-display text-2xl sm:text-3xl font-black tabular-nums text-white leading-none">
+            <p className="font-display text-xl sm:text-3xl font-black tabular-nums text-amber-50 leading-none">
               {followingCount}
             </p>
-            <p className="mt-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-200/75">
+            <p className="mt-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-200/80">
               Following
             </p>
           </button>
 
-          <div className="rounded-2xl p-3.5 sm:p-4 bg-white/[0.045] border border-amber-400/20">
-            <p className="font-display text-2xl sm:text-3xl font-black tabular-nums text-white leading-none">
+          <div className="rounded-2xl p-3 sm:p-4 bg-[#1D1508] border border-amber-400/28">
+            <p className="font-display text-xl sm:text-3xl font-black tabular-nums text-amber-50 leading-none">
               {postsCount}
             </p>
-            <p className="mt-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-200/75">
+            <p className="mt-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-200/80">
               Dispatches
             </p>
           </div>
 
-          <div className="rounded-2xl p-3.5 sm:p-4 bg-gradient-to-br from-amber-400/18 via-amber-500/10 to-orange-500/12 border border-amber-300/40">
+          <div className="rounded-2xl p-3 sm:p-4 bg-[#2A1D07] border border-amber-300/45">
             <div className="flex items-center gap-1.5 text-amber-300">
-              <ShieldCheck className="w-5 h-5" />
-              <span className="font-display text-base sm:text-lg font-black leading-none">
+              <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span className="font-display text-sm sm:text-lg font-black leading-none truncate">
                 Verified
               </span>
             </div>
-            <p className="mt-2 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-200/85">
+            <p className="mt-1.5 text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-200/85">
               Official Account
             </p>
           </div>
