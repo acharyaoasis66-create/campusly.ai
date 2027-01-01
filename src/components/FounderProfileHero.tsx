@@ -75,7 +75,7 @@ export function FounderProfileHero({
   const hasCover = isSafeUrl(profile.coverUrl);
 
   return (
-    <section className="relative rounded-[30px] overflow-hidden bg-[#070A12] text-white border border-amber-400/40 shadow-[0_24px_70px_-22px_rgba(245,158,11,0.38),0_12px_36px_-18px_rgba(0,0,0,0.85)]">
+    <section className="relative rounded-[30px] overflow-hidden bg-[#120D05] text-amber-50 border border-amber-400/60 shadow-[0_26px_76px_-22px_rgba(245,158,11,0.48),0_12px_36px_-18px_rgba(0,0,0,0.88)]">
       {/* Ambient architectural background layers */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         {hasCover && (
@@ -87,10 +87,10 @@ export function FounderProfileHero({
             className="w-full h-full object-cover opacity-25 scale-105"
           />
         )}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(245,158,11,0.32),transparent_52%),radial-gradient(ellipse_at_bottom_left,rgba(217,119,6,0.18),transparent_50%),linear-gradient(155deg,#070A12_0%,#0E1320_48%,#1B1408_100%)]" />
-        <div className="absolute inset-0 opacity-[0.11] bg-[linear-gradient(to_right,rgba(251,191,36,0.45)_1px,transparent_1px),linear-gradient(to_bottom,rgba(251,191,36,0.45)_1px,transparent_1px)] bg-[size:36px_36px]" />
-        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-amber-400/15 blur-3xl" />
-        <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-amber-300 to-transparent opacity-90" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(251,191,36,0.38),transparent_52%),radial-gradient(ellipse_at_bottom_left,rgba(217,119,6,0.24),transparent_52%),linear-gradient(155deg,#181106_0%,#120D05_48%,#241806_100%)]" />
+        <div className="absolute inset-0 opacity-[0.14] bg-[linear-gradient(to_right,rgba(251,191,36,0.5)_1px,transparent_1px),linear-gradient(to_bottom,rgba(251,191,36,0.5)_1px,transparent_1px)] bg-[size:36px_36px]" />
+        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-amber-400/22 blur-3xl" />
+        <div className="absolute top-0 inset-x-0 h-[2.5px] bg-gradient-to-r from-transparent via-amber-200 to-transparent opacity-95" />
       </div>
 
       {/* Content */}

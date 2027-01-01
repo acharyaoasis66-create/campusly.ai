@@ -330,7 +330,7 @@ export function ProfileView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className={`space-y-5 ${isFounder ? 'founder-profile-shell pb-6' : ''}`}>
       {isFounder ? (
         <FounderProfileHero
           profile={viewedProfile}
@@ -673,18 +673,18 @@ export function ProfileView({
           onPendingCountChange={setPendingVerificationsCount}
         />
       ) : !canViewPrivatePosts ? (
-        <div className="bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
-          <Lock className="w-6 h-6 text-slate-400 mx-auto" />
-          <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+        <div className={`${isFounder ? 'founder-empty-state' : 'bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800'} rounded-2xl p-8 text-center space-y-2`}>
+          <Lock className={`w-6 h-6 mx-auto ${isFounder ? 'text-amber-400/80' : 'text-slate-400'}`} />
+          <h3 className={`text-base font-semibold ${isFounder ? 'text-amber-50' : 'text-slate-900 dark:text-white'}`}>
             This student profile is private
           </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className={`text-sm ${isFounder ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
             Follow @{viewedProfile.username} to view their posts and updates once approved.
           </p>
         </div>
       ) : activeTab === 'bookmarks' ? (
         bookmarkedPosts.length === 0 ? (
-          <div className="bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-500">
+          <div className={`${isFounder ? 'founder-empty-state text-amber-100/75' : 'bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 text-slate-500'} rounded-2xl p-8 text-center text-sm`}>
             No bookmarked posts yet. Save posts from your feed to revisit them here.
           </div>
         ) : (
@@ -707,8 +707,8 @@ export function ProfileView({
           </div>
         )
       ) : posts.length === 0 ? (
-        <div className="bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center text-sm text-slate-500">
-          No posts published yet.
+        <div className={`${isFounder ? 'founder-empty-state text-amber-100/75' : 'bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 text-slate-500'} rounded-2xl p-8 text-center text-sm`}>
+          {isFounder ? 'No founder dispatches published yet.' : 'No posts published yet.'}
         </div>
       ) : (
         <div className="space-y-4">
@@ -735,7 +735,11 @@ export function ProfileView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-t-[28px] sm:rounded-3xl p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
+            className={`w-full sm:max-w-md border rounded-t-[28px] sm:rounded-3xl p-5 pb-sheet-safe sm:pb-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up ${
+              isFounder
+                ? 'founder-modal-surface'
+                : 'bg-white dark:bg-[#131822] border-slate-200 dark:border-slate-800'
+            }`}
           >
             <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
             <div className="flex items-center justify-between gap-2">
@@ -858,7 +862,11 @@ export function ProfileView({
           <form
             onSubmit={handleSaveProfile}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg bg-white dark:bg-[#131822] border border-slate-200 dark:border-slate-800 rounded-t-[28px] sm:rounded-3xl p-5 sm:p-6 pb-sheet-safe sm:pb-6 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up"
+            className={`w-full sm:max-w-lg border rounded-t-[28px] sm:rounded-3xl p-5 sm:p-6 pb-sheet-safe sm:pb-6 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain-sheet animate-sheet-up ${
+              isFounder
+                ? 'founder-modal-surface'
+                : 'bg-white dark:bg-[#131822] border-slate-200 dark:border-slate-800'
+            }`}
           >
             <div className="sm:hidden w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto -mt-1" />
             <div className="flex items-center justify-between gap-2">
