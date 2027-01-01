@@ -222,6 +222,19 @@ export function ProfileView({
     };
   }, [isOwn, currentUser]);
 
+  // Lightweight body class toggle (must stay ABOVE early returns to keep hook order stable)
+  const isFounderProfile = Boolean(viewedProfile?.isFounder);
+  useEffect(() => {
+    if (!isFounderProfile) {
+      document.body.classList.remove('is-founder-profile');
+      return;
+    }
+    document.body.classList.add('is-founder-profile');
+    return () => {
+      document.body.classList.remove('is-founder-profile');
+    };
+  }, [isFounderProfile]);
+
   const openListModal = async (type: 'followers' | 'following' | 'requests') => {
     setListModal(type);
     const uids =
@@ -245,21 +258,9 @@ export function ProfileView({
 
   const isFollowing = followingIds.has(viewedProfile.uid);
   const isPending = pendingFollowIds.has(viewedProfile.uid);
-  const isFounder = Boolean(viewedProfile.isFounder);
+  const isFounder = isFounderProfile;
   const isAdminSelf = isOwn && Boolean(currentUser?.isAdmin);
   const canViewPrivatePosts = isOwn || !viewedProfile.isPrivate || isFollowing;
-
-  // Lightweight body class toggle (avoids costly CSS :has() invalidations during scroll/hover)
-  useEffect(() => {
-    if (!isFounder) {
-      document.body.classList.remove('is-founder-profile');
-      return;
-    }
-    document.body.classList.add('is-founder-profile');
-    return () => {
-      document.body.classList.remove('is-founder-profile');
-    };
-  }, [isFounder]);
 
   const handleFollowToggle = async () => {
     if (!currentUser) return;

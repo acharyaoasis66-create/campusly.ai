@@ -803,6 +803,40 @@ export function MessagesView({
     }, 450);
   };
 
+  const sortedAndFilteredConversations = useMemo(() => {
+    if (!profile) return [];
+    const uid = profile.uid;
+    const q = searchQuery.trim().toLowerCase();
+    return [...conversations]
+      .filter((c) => {
+        if (inboxFilter === 'unread' && (c.unreadCounts?.[uid] || 0) === 0) {
+          return false;
+        }
+        if (inboxFilter === 'groups' && !c.isGroup) {
+          return false;
+        }
+        if (!q) return true;
+        if (c.groupName?.toLowerCase().includes(q)) return true;
+        if (c.lastMessageText?.toLowerCase().includes(q)) return true;
+        return c.participantIds.some((pid) => {
+          if (pid === uid) return false;
+          const p = c.participantProfiles?.[pid];
+          return (
+            p?.displayName?.toLowerCase().includes(q) ||
+            p?.username?.toLowerCase().includes(q)
+          );
+        });
+      })
+      .sort((a, b) => {
+        const pinA = convPrefs[a.id]?.isPinned ? 1 : 0;
+        const pinB = convPrefs[b.id]?.isPinned ? 1 : 0;
+        if (pinA !== pinB) return pinB - pinA;
+        const tA = toDateObj(a.lastMessageAt || a.updatedAt)?.getTime() || 0;
+        const tB = toDateObj(b.lastMessageAt || b.updatedAt)?.getTime() || 0;
+        return tB - tA;
+      });
+  }, [conversations, convPrefs, inboxFilter, searchQuery, profile?.uid]);
+
   if (!profile) return null;
 
   const isGroupConv = Boolean(activeConv?.isGroup);
@@ -823,38 +857,6 @@ export function MessagesView({
     (c) => (c.unreadCounts?.[profile.uid] || 0) > 0,
   ).length;
   const groupConvCount = conversations.filter((c) => Boolean(c.isGroup)).length;
-
-  const sortedAndFilteredConversations = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return [...conversations]
-      .filter((c) => {
-        if (inboxFilter === 'unread' && (c.unreadCounts?.[profile.uid] || 0) === 0) {
-          return false;
-        }
-        if (inboxFilter === 'groups' && !c.isGroup) {
-          return false;
-        }
-        if (!q) return true;
-        if (c.groupName?.toLowerCase().includes(q)) return true;
-        if (c.lastMessageText?.toLowerCase().includes(q)) return true;
-        return c.participantIds.some((pid) => {
-          if (pid === profile.uid) return false;
-          const p = c.participantProfiles?.[pid];
-          return (
-            p?.displayName?.toLowerCase().includes(q) ||
-            p?.username?.toLowerCase().includes(q)
-          );
-        });
-      })
-      .sort((a, b) => {
-        const pinA = convPrefs[a.id]?.isPinned ? 1 : 0;
-        const pinB = convPrefs[b.id]?.isPinned ? 1 : 0;
-        if (pinA !== pinB) return pinB - pinA;
-        const tA = toDateObj(a.lastMessageAt || a.updatedAt)?.getTime() || 0;
-        const tB = toDateObj(b.lastMessageAt || b.updatedAt)?.getTime() || 0;
-        return tB - tA;
-      });
-  }, [conversations, convPrefs, inboxFilter, searchQuery, profile.uid]);
 
   const handleTogglePref = async (
     conversationId: string,
